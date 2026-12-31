@@ -42,7 +42,7 @@ let rec pattern env ?(sure = false) ?(free = []) ?(again = []) ?(instead = "writ
           let is_of key kind = match look kind with Con (name, _) -> name = key | _ -> false in
           let has_it kind = match look kind with Con (key, _) -> case_in env.world.table key name <> None | _ -> false in
           (match List.filter has_it (kinds_in env ty) with
-          | [] -> inside (is_of (find_case_in_pattern env p.ppos (fresh ()) name).type_name)
+          | [] -> inside (is_of (find_case_in_pattern env p.ppos ty name).type_name)
           | [ _ ] -> inside has_it
           | several ->
               let one kind = (match look kind with Con (key, _) -> written env.world "type" key (plain key) | _ -> "") ^ "." ^ name in

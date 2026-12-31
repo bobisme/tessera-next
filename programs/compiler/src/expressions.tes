@@ -5,7 +5,7 @@
 use self.arithmetic (arithmetic, negative, product, square)
 use self.arguments (Argument, after, apply, asValue, fits, libraryCall)
 use self.calls (call, memberValue, moduleConstant, value)
-use self.fit (expect, intoKinds, isOutcome, isUnknown, kindsIn, leave, needInside, resultIntoKinds, textOf)
+use self.fit (expect, intoKinds, isOutcome, kindsIn, leave, needInside, resultIntoKinds, textOf)
 use self.functions (moduleFunction)
 use self.lexer (Mistake, Place, once)
 use self.names (resolveIn)
@@ -17,7 +17,7 @@ use self.sides (inWords)
 use self.short_functions (accessor, callOfEach, each, needWhole, reading, theItem, withGap)
 use self.syntax
 use self.typed
-use self.types (Type, array, bool, f64, i64, result, rune, string, unit)
+use self.types (Type, array, bool, f64, i64, isUnknown, result, rune, string, unit)
 use self.ways (forEach, givenBack, tryValue)
 
 make(at: Place, ty: Type, shape: typed.ExprShape) → typed.Expr ← ⟨shape, ty, at⟩

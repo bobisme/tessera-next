@@ -80,9 +80,7 @@ oneKind(scope: Scope, state: State, ty: Type, pattern: syntax.Pattern) → Resul
           Con(own, _) → map(caseIn(scope.world, own, name), .owner)
           _ → None)
         owner ← match having
-          [] →
-            (open, after) ← unknown(state)
-            caseInPattern(scope.world, after.store, pattern.at, open, name)?.owner
+          [] → caseInPattern(scope.world, store, pattern.at, ty, name)?.owner
           [one] → one
           _ →
             types ← join(map(having, key ↦ f"{typeName(scope.world, key)}.{name}"), " or ")

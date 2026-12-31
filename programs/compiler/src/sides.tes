@@ -2,13 +2,13 @@
 # item. Nothing here may be looked at twice where once is enough: at each step of a long chain, that would double.
 
 use self.arguments (Argument, after, open, waits)
-use self.fit (expect, hasKinds, inside, intoKinds, isUnknown, kindsIn, needInside, resultIntoKinds)
+use self.fit (expect, hasKinds, inside, intoKinds, kindsIn, needInside, resultIntoKinds)
 use self.lexer (Mistake, Place, quoted)
 use self.own_first (isCalculation, knowsItself, looksIn, mostHints, near, stops, takesHint, tooManyHints)
 use self.scope (Checked, Scope, Signature, State, fromRight, hasOwner, operator, ownOperator, short, signText)
 use self.syntax
 use self.typed
-use self.types (Store, Type, empty, f64, i64)
+use self.types (Store, Type, empty, f64, i64, isUnknown)
 use self.whole_arrays (innermost, itemType)
 
 pub isDecimal(e: syntax.Expr) → Bool ← e.shape is Decimal(_) | Negative(⟨shape: Decimal(_), at: _⟩)

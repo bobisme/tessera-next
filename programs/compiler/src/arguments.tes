@@ -1,13 +1,13 @@
 # The arguments of a function that is known, and the call with them. Which one is meant is found out in calls.tes, functions.tes and own_first.tes.
 
 use self.cases (Case)
-use self.fit (expect, inside, isUnknown, needInside)
+use self.fit (expect, inside, needInside)
 use self.impossible (checkReason, impossibleId)
 use self.lexer (Mistake, Place)
 use self.scope (Checked, Demand, Scope, Signature, State, inTurn, isUpperName, libraryFunction, short)
 use self.syntax
 use self.typed
-use self.types (Type)
+use self.types (Type, isUnknown)
 use self.whole_arrays (sumOf)
 
 ## What is done with a value whose type is the wanted one.

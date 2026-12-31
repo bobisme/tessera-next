@@ -1,14 +1,14 @@
 # Ways out of a function in its middle: ? and guard, also from the lines of a `for`. The lines of a `for` are a function that the library calls for each
 # item. If there is a ? in them, that function returns the error, and the ? around the whole hands it on. With a guard in them see `leave` in fit.tes.
 
-use self.fit (isOutcome, isUnknown, kindsIn, leave, mismatch, needInside, resultIntoKinds)
+use self.fit (isOutcome, kindsIn, leave, mismatch, needInside, resultIntoKinds)
 use self.lexer (Mistake, Place)
 use self.patterns (sure)
 use self.scope (Checked, Scope, State, bound, isNotBuilt)
 use self.short_functions (noTry)
 use self.syntax
 use self.typed
-use self.types (Type, result, unit)
+use self.types (Type, isUnknown, result, unit)
 
 make(at: Place, ty: Type, shape: typed.ExprShape) → typed.Expr ← ⟨shape, ty, at⟩
 

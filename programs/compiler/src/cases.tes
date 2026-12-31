@@ -4,7 +4,7 @@ use self.lexer (Mistake, Place)
 use self.scope (
   World, has, imported, inFile, isForeign, isHidden, isPub, isUpperName, needModule, needPub, ofFile, opaqueWords,
   isJson, isUnnamed, recordWords, splitName, Signature)
-use self.types (Store, Type, belowId, isKinds, splitFile)
+use self.types (Store, Type, belowId, isKinds, isUnknown, splitFile)
 
 ## owner: the type that it belongs to, and vars the parameters of that.
 pub type Case ← ⟨owner: String, vars: Array String, tag: I64, parts: Array Type⟩
@@ -187,7 +187,7 @@ pub findCase(world: World, store: Store, at: Place, want: Type, name: String) �
         all ← [..mine, ..library]
         if isEmpty(all) then Err(noCase(world, at, name, true)) else refused(ways(world, own, all))
 
-## A case in a pattern for a value of the type ty: Skip, and Edge.Skip too. If the type is not known yet, the name has to tell it.
+## A case in a pattern for a value of the type ty: Skip, and Edge.Skip too. The known type decides; if it is not known yet, the full name has to stand there.
 pub caseInPattern(world: World, store: Store, at: Place, ty: Type, name: String) → Result Case Mistake ←
   (front, own) ← splitName(name)
   wrong(message: String) → Result Case Mistake ← Err(⟨at, message⟩)
@@ -207,17 +207,17 @@ pub caseInPattern(world: World, store: Store, at: Place, ty: Type, name: String)
     _ → byName(world, store, at, ty, name)
 
 byName(world: World, store: Store, at: Place, ty: Type, name: String) → Result Case Mistake ←
-  (front, own) ← splitName(name)
+  (_, own) ← splitName(name)
   (mine, library) ← typesWithCase(world, own)
   all ← if isEmpty(mine) then library else mine
-  isOpen ← look(store, ty) is Unknown(_)
   ask(some: Array (String, String)) → Result Case Mistake ←
     Err(⟨at, message: f"the type of this value is not known here; write {join(map(some, ((typ, _)) ↦ f"{typ}.{own}"), " or ")}"⟩)
   match (shortCase(world, at, name, false)?, all)
-    # The only case of Leaf fits, and Tree has a Leaf too.
-    (Some(case), _) if front = "" ∧ isOpen ∧ own ∉ alwaysShort ∧ any(all, ((_, key)) ↦ key ≠ case.owner) → ask(sort(distinct([(own, case.owner), ..all])))
+    # Some, or Cents as the only case of Cents: that is its full name, also if other types have such a case.
     (Some(case), _) → Ok(case)
     (None, []) → Err(noCase(world, at, name, false))
+    # Never a search: another type with this case, added somewhere, would change what a good program means or stop it.
+    _ if isUnknown(store, ty) → ask([..mine, ..library])
+    # From here on it is a mistake: what fits says which.
     (None, [(_, key)]) → Ok(must(caseIn(world, key, own)))
-    _ if isOpen → ask(all)
     _ → Err(⟨at, message: f"{show(store, ty)} has no case {own}"⟩)

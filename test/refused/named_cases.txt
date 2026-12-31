@@ -118,19 +118,6 @@ type Shape ← Circle(I64) | Dot
 a: Shape ← .Dot
 -- 2:13: write the type in front of a case, as in Type.Dot; a field begins with a small letter
 
-== the only case of a type, and another type with that case, for a value of unknown type
-type Leaf ← Leaf(I64)
-type Tree ← Leaf(I64) | Node(Tree, Tree)
-a ← t ↦ match t
-  Leaf(n) → n
-  _ → 0
-b(t: Tree) → I64 ← match t
-  Leaf(n) → n
-  _ → 0
-c(t: Leaf) → I64 ← match t
-  Leaf(n) → n
--- 4:3: the type of this value is not known here; write Leaf.Leaf or Tree.Leaf
-
 == a case without what it holds, and a second name without cases
 type Shape ← Circle(I64) | Dot
 type Row ← Array Shape
@@ -154,3 +141,68 @@ a ← stencil([1], [1], Skip, (x, _) ↦ x)
 b ← stencil([1], [1], Wrap, (x, _) ↦ x)
 -- 3:23: there is no case Skip
 -- 4:23: write Side.Wrap: a case is made with its type in front
+
+== a case for a value whose type is not known yet, also if only one type has it, and one of the library with an own type beside it
+use self.shapes
+type Color ← Red | Green(I64)
+type Lost ← NotFound | Gone
+type Way ← ⟨go: I64⟩
+a ← x ↦ match x
+  Green(n) → n
+  _ → 0
+b ← x ↦ match x
+  NotFound → 1
+  _ → 0
+c ← x ↦ match x
+  Denied → 1
+  _ → 0
+d ← x ↦ x is Red
+e ← x ↦ match x
+  Some(Green(n)) → n
+  _ → 0
+f ← x ↦ match x
+  shapes.Dot → 1
+  _ → 0
+g ← x ↦ match x
+  Blue → 1
+  _ → 0
+=== shapes.tes
+pub type Shape ← Dot | Ring
+-- 6:3: the type of this value is not known here; write Color.Green
+-- 9:3: the type of this value is not known here; write Lost.NotFound or IOError.NotFound
+-- 12:3: the type of this value is not known here; write IOError.Denied
+-- 14:14: the type of this value is not known here; write Color.Red
+-- 16:8: the type of this value is not known here; write Color.Green
+-- 19:3: the type of this value is not known here; write shapes.Shape.Dot
+-- 22:3: there is no case Blue
+
+== a case that the known type does not have, of one other type, of two, and of none of several errors
+type Color ← Red | Green(I64)
+type Light ← Red | Off
+a(n: I64) → I64 ← match n
+  Green(k) → k
+  _ → 0
+b(n: I64) → I64 ← match n
+  Red → 1
+  _ → 0
+c(r: Result I64 (IOError | NumberError)) → I64 ← match r
+  Ok(n) → n
+  Err(Green(k)) → k
+  _ → 0
+-- 4:3: expected I64, got Color
+-- 7:3: I64 has no case Red
+-- 11:7: expected (IOError | NumberError), got Color
+
+== the only case of a type is its full name, also if a type that is added has such a case
+type Leaf ← Leaf(I64)
+type Tree ← Leaf(I64) | Node(Tree, Tree)
+a ← t ↦ match t
+  Leaf(n) → n
+b(t: Tree) → I64 ← match t
+  Leaf(n) → n
+  _ → 0
+c ← a(Tree.Leaf(1))
+d ← t ↦ match t
+  Node(_, _) → 0
+-- 8:7: expected Leaf, got Tree
+-- 10:3: the type of this value is not known here; write Tree.Node

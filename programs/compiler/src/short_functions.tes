@@ -1,14 +1,14 @@
 # Functions that are written short: .price, items[].price and join(_, ", "). The tree gets a function with a parameter for each of them.
 
 use self.arguments (Argument, fits, libraryCall)
-use self.fit (expect, inside, isUnknown, needInside)
+use self.fit (expect, inside, needInside)
 use self.lexer (Mistake, Place)
 use self.sides (inWords)
 use self.records (innermost)
 use self.scope (Checked, Local, Scope, State, bound, imported, isFunctionLocal, isUpperName, libraryFunction, ownFunction, typesWith)
 use self.syntax
 use self.typed
-use self.types (Type, belowId)
+use self.types (Type, belowId, isUnknown)
 
 ## Names that no program can write.
 itemName ← "the item"

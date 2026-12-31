@@ -1,14 +1,13 @@
 # Which function does a name mean? One of this file or of another one, of a module, or one below a type; and what is said if there is none. Its arguments
 # are looked at in calls.tes.
 
-use self.fit (isUnknown)
 use self.lexer (Mistake, Place)
 use self.names (named, resolve, variables)
 use self.scope (
   Later, Scope, Signature, State, World, below, elsewhere, imported, libraryFunction, modules, needModule, needPub, ofLibrary, ownFunction, ownersOf,
   recordWords, typeName, typesWith, usedFile)
 use self.syntax
-use self.types (Type, belowId, plain, splitFile)
+use self.types (Type, belowId, isUnknown, plain, splitFile)
 use self.words (parseOf)
 
 # ---------------------------------------------------------------- by a short name

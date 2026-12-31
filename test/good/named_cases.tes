@@ -49,3 +49,33 @@ how(r: Result I64 (Early | Late)) → I64 ← match r
 test "two errors with a case of the same name"
   results: Array (Result I64 (Early | Late)) ← [Ok(1), Err(Early.Bad(2)), Err(Late.Bad(3)), Err(Early.Never), Err(Late.Lost)]
   assert map(results, how) = [1, 2, 30, 100, 200]
+
+# Never a search among types: Fleaf has a Leaf too, and Lost a NotFound, and that changes nothing here.
+type Leaf ← Leaf(I64)
+type Fleaf ← Leaf(I64) | Bare
+type Lost ← NotFound | Gone
+
+test "a value whose type is not known yet"
+  held ← leaf ↦ match leaf
+    Leaf(n) → n
+  pair ← ((Leaf(a), Leaf(b))) ↦ a + b
+  lost ← why ↦ match why
+    Lost.NotFound → 1
+    _ → 2
+  io ← why ↦ match why
+    IOError.NotFound → 3
+    _ → 4
+  assert held(Leaf(5)) = 5
+  assert pair((Leaf(5), Leaf(6))) = 11
+  assert map([Lost.NotFound, Lost.Gone], lost) = [1, 2]
+  assert map([IOError.NotFound, IOError.Denied], io) = [3, 4]
+
+bare(f: Fleaf) → I64 ← match f
+  Leaf(n) → n
+  Bare → 0
+
+missing(e: IOError) → Bool ← e is NotFound
+
+test "the known type decides"
+  assert map([Fleaf.Leaf(3), Fleaf.Bare], bare) = [3, 0]
+  assert map([IOError.NotFound, IOError.Denied], missing) = [true, false]

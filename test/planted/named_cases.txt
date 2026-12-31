@@ -1,7 +1,37 @@
 == a pattern for a value of unknown type takes one of several types
 src/scope.ml
---         | None, all when is_unknown ty -> ask all
-++         | None, (_, key) :: _ when is_unknown ty -> Option.get (case_in env.world.table key own)
+--         | None, _ when is_unknown ty -> ask (mine @ library)
+++         | None, _ :: _ :: _ when is_unknown ty -> ask (mine @ library)
+
+== the same in Tessera
+programs/compiler/src/cases.tes
+--     _ if isUnknown(store, ty) → ask([..mine, ..library])
+++     (None, [_, _, .._]) if isUnknown(store, ty) → ask([..mine, ..library])
+
+== the case of an own type hides that of the library where the type is not known
+src/scope.ml
+-- is_unknown ty -> ask (mine @ library)
+++ is_unknown ty -> ask (if mine = [] then library else mine)
+
+== the same in Tessera, for the library
+programs/compiler/src/cases.tes
+-- → ask([..mine, ..library])
+++ → ask(all)
+
+== the only case of a type is no full name if another type has it too
+src/scope.ml
+--         | Some case, _ -> case
+++         | Some case, _ -> if is_unknown ty && List.length mine > 1 then ask mine else case
+
+== the same in Tessera, for the only case
+programs/compiler/src/cases.tes
+--     (Some(case), _) → Ok(case)
+++     (Some(case), [] | [_]) → Ok(case)
+
+== a case that none of several errors has is said to be of an unknown type
+src/patterns.ml
+-- (is_of (find_case_in_pattern env p.ppos ty name)
+++ (is_of (find_case_in_pattern env p.ppos (fresh ()) name)
 
 == the case of a pattern is that of another type
 src/scope.ml
@@ -54,16 +84,6 @@ programs/compiler/src/cases.tes
 programs/compiler/src/cases.tes
 --  ∧ ¬hides(world, typ))
 ++  ∧ (hides(world, typ) ∨ ¬hides(world, typ)))
-
-== the only case of a type is taken for a value of unknown type, though another type has it
-src/scope.ml
---         | Some case, all when front = "" && is_unknown ty
-++         | Some case, all when front = "" && false && is_unknown ty
-
-== the checker in Tessera takes the only case of a type for a value of unknown type, though another type has it
-programs/compiler/src/cases.tes
---     (Some(case), _) if front = "" ∧ isOpen
-++     (Some(case), _) if front = "" ∧ false ∧ isOpen
 
 == the checker in Tessera takes the first of several errors that have this case
 programs/compiler/src/patterns.tes

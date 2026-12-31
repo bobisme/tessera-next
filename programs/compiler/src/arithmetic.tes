@@ -1,13 +1,13 @@
 # + - × ÷ // ² @ and - in front of a value: numbers, what stands below a type, and whole arrays, item by item. What the two sides are is found out in sides.tes.
 
 use self.arguments (Argument, apply, fits, libraryCall)
-use self.fit (expect, isOfProgram, isUnknown, needInside)
+use self.fit (expect, isOfProgram, needInside)
 use self.lexer (Mistake, Place)
 use self.scope (Checked, Demand, Local, Scope, State, bound, operator, ownNegative, ownOperator, ownWords, signText, typeName)
 use self.sides (Asks, Sides, factor, inWords, isDecimal, isLiteral, operands, ownSign)
 use self.syntax
 use self.typed
-use self.types (Store, Type, array, f64, i64, unit)
+use self.types (Store, Type, array, f64, i64, isUnknown, unit)
 use self.whole_arrays (Source, anyUnit, behind, called, depth, innermost, itemType, loop, named, sourceOf)
 
 ## What an item of a side is called: no name of a program has a space.

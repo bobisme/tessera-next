@@ -3,7 +3,7 @@
 
 use self.cases (caseIn)
 use self.cover (anything, isReached)
-use self.fit (isUnknown, kindsIn)
+use self.fit (kindsIn)
 use self.impossible (together)
 use self.lexer (Mistake, Place, once)
 use self.own_first (stops)
@@ -12,7 +12,7 @@ use self.scope (Checked, Local, Scope, Signature, State, World, bound, inTurn, s
 use self.syntax
 use self.typed
 use self.typed (Expr, Pattern, placeOf)
-use self.types (Store, Type, bool, plain, string)
+use self.types (Store, Type, bool, isUnknown, plain, string)
 
 wrong(at: Place, message: String) → Result a Mistake ← Err(⟨at, message⟩)
 

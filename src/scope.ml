@@ -109,6 +109,7 @@ let made what = rename ("?" ^ what)
 (* The type of an expression, and the expression with it. `want` is the type that is wanted at this place, or an unknown one. *)
 let expr env want e = env.expr env want e
 
+(* Is the type not known here yet? Then a record and the case of a pattern need their full names; nothing is searched for. *)
 let is_unknown ty = match look ty with Unknown _ -> true | _ -> false
 
 let instantiate names = List.map (fun name -> (name, fresh ())) names
@@ -393,7 +394,8 @@ let find_case env ?want pos name =
           | None, [] -> no_case ~making:true env pos name
           | None, all -> refuse (ways env own all)))
 
-(* A case in a pattern for a value of type `ty`: Skip, and Edge.Skip too. If the type is not known yet, the name has to tell it. *)
+(* A case in a pattern for a value of type `ty`: Skip, and Edge.Skip too. The known type decides; if it is not known yet, the
+   full name has to stand there. *)
 let find_case_in_pattern env pos ty name =
   match split_case name with
   | Some (typ, own) -> case_of_type env pos typ own
@@ -403,13 +405,13 @@ let find_case_in_pattern env pos ty name =
       let by_name () =
         let mine, library = types_with_case env own in
         match (short_case env pos name, if mine = [] then library else mine) with
-        (* The only case of Leaf fits, and Tree has a Leaf too. *)
-        | Some case, all when front = "" && is_unknown ty && (not (List.mem_assoc own always_short)) && List.exists (fun (_, key) -> key <> case.type_name) all ->
-            ask (List.sort_uniq compare ((own, case.type_name) :: all))
+        (* Some, or Cents as the only case of Cents: that is its full name, also if other types have such a case. *)
         | Some case, _ -> case
         | None, [] -> no_case env pos name
+        (* Never a search: another type with this case, added somewhere, would change what a good program means or stop it. *)
+        | None, _ when is_unknown ty -> ask (mine @ library)
+        (* From here on it is a mistake: what fits says which. *)
         | None, [ (_, key) ] -> Option.get (case_in env.world.table key own)
-        | None, all when is_unknown ty -> ask all
         | None, _ -> error pos "%s has no case %s" (show ty) own
       in
       match look ty with

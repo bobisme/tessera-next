@@ -7,14 +7,12 @@ use self.scope (Demand, Locals, Names, Scope, State, below, isForeign, isJson, n
 use self.syntax
 use self.typed
 use self.typed (Expr)
-use self.types (Declared, Lacks, Shape, Store, Table, Type, array, bool, empty, f64, heldBy, i64, isKinds, kinds, mostTypes, option, plain, result, string, unit, withFile, within)
+use self.types (Declared, Lacks, Shape, Store, Table, Type, array, bool, empty, f64, heldBy, i64, isKinds, isUnknown, kinds, mostTypes, option, plain, result, string, unit, withFile, within)
 
 ## I64 for an Option I64 or a Result I64 e.
 pub inside(store: Store, ty: Type) → Option Type ← match look(store, ty)
   Con("Option", [good]) | Con("Result", [good, _]) → Some(good)
   _ → None
-
-pub isUnknown(store: Store, ty: Type) → Bool ← look(store, ty) is Unknown(_)
 
 ## How to get at the value in an Option or a Result, at this place.
 pub takeOut(scope: Scope, store: Store, ty: Type) → String ←

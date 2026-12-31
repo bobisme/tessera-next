@@ -154,6 +154,9 @@ pub withFile(name: String) → String ← replace(withoutMark(name), "/", ".")
 ## The name of a type for several kinds of errors.
 pub isKinds(name: String) → Bool ← startsWith(name, "(")
 
+## Is the type not known here yet? Then a record and the case of a pattern need their full names; nothing is searched for.
+pub isUnknown(store: Store, ty: Type) → Bool ← look(store, ty) is Unknown(_)
+
 ## Several kinds of errors have a case for each type: the text of cli.Exit is Exit.
 pub caseText(name: String) → String ← match cut(name, ".")
   Some((_, own)) → own
