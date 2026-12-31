@@ -3,7 +3,7 @@
 #     planted [--again] [WORDS]             those whose name or file has these words
 #     planted [--again] --changed COMMIT    those in files that differ from this commit, and new ones
 #     planted --changed COMMIT --since TESTED    of those only what differs from TESTED too, where all were found. ./finish asks so behind a merge, and others wait for it
-#     planted --count ...                   says only whether these are none, few or many, or in turn (--since): ./check chooses its lock by that
+#     planted --count ...                   says only whether these are none, few, many or all, or in turn (--since): ./check chooses its lock by that
 #     planted --names ...                   says only which these are
 
 ## What found a mistake the last time, the digest of all files with which it did, and when.
@@ -29,6 +29,8 @@ type Size ← ⟨copies: I64, whole: I64⟩
 many: Size ← ⟨copies: 16, whole: 6⟩
 ## Behind the last merge of a landing, for which others wait. ./check gives it a lock of its own, so it can run beside many.
 inTurn: Size ← ⟨copies: 6, whole: 3⟩
+## All mistakes, twice a day on main, and nobody waits for that. It has a lock of its own too, so that no landing waits for it.
+onMain: Size ← ⟨copies: 8, whole: 3⟩
 ## So few entries get two copies.
 few ← 12
 day ← 86_400
@@ -334,10 +336,11 @@ main() → Result Unit (std.cli.Exit | IOError)
   wanted ← mapErr(chosen(words), why ↦ std.cli.exit(1, why))?
   isSmall ← length(wanted) ≤ few
   isInTurn ← get(words, 2) = Some("--since")
+  isAll ← isEmpty(words)
   if "--count" ∈ options then
     std.io.print(
       if isEmpty(wanted) then "none"
-      else if isInTurn then "turn" else if isSmall then "few" else "many"
+      else if isInTurn then "turn" else if isAll then "all" else if isSmall then "few" else "many"
     )
   else if "--names" ∈ options then map(tryMap(wanted, entry ↦ std.io.print(entry.name)), _ ↦ ())
   else if isEmpty(wanted) then
@@ -360,7 +363,7 @@ main() → Result Unit (std.cli.Exit | IOError)
           whatIsKept(),
           "--again" ∈ options,
           wanted,
-          if isInTurn then inTurn else many,
+          if isInTurn then inTurn else if isAll then onMain else many,
         ),
       (old, _) ↦ self.copies.cleanUp(old),
     )

@@ -56,6 +56,8 @@ FEW = 12
 COPIES, COPIES_FOR_FEW = 16, 2
 # Behind the last merge of a landing, for which others wait. ./check gives it a lock of its own, so it can run beside many.
 COPIES_IN_TURN, MEMORY_IN_TURN = 6, 24
+# All mistakes, twice a day on main: nobody waits for that, and with a lock of its own no landing waits for it.
+COPIES_FOR_ALL, MEMORY_FOR_ALL = 8, 24
 # In GB, for all tests that run at the same time: as much as six complete runs with 8 each. One part of the suite needs far less than 2; if it is
 # ended for that, a complete run decides.
 MEMORY, WHOLE, PART, FOR_MADE = 48, 8, 2, 4
@@ -538,6 +540,8 @@ rest = [w for w in sys.argv[1:] if w not in ("--again", "--count")]
 in_turn = rest[:1] == ["--changed"] and rest[2:3] == ["--since"]
 if in_turn:
     MEMORY = MEMORY_IN_TURN
+if not rest:
+    MEMORY = MEMORY_FOR_ALL
 if rest[:1] == ["--changed"]:
     if len(rest) != (4 if in_turn else 2):
         sys.exit("write ./check planted --changed main, or ./check planted --changed main --since COMMIT")
@@ -550,7 +554,7 @@ else:
     wanted = [e for e in entries() if not is_asleep(e) and (words in e[0] or words in e[1] or words == e[4] != "tests")]
 if "--count" in sys.argv:
     # For ./check, which chooses the lock.
-    print("turn" if in_turn else "few" if len(wanted) <= FEW else "many")
+    print("turn" if in_turn else "all" if not rest else "few" if len(wanted) <= FEW else "many")
     sys.exit()
 if not wanted:
     sys.exit(f"no planted mistake has '{words}' in its name or file")
@@ -586,7 +590,7 @@ with own_folder.folder("planted") as FOLDER:
         if len(wanted) > FEW:
             base_test.result()
             BASE_IS_TESTED = True
-        copies = min(COPIES_FOR_FEW if len(wanted) <= FEW else COPIES_IN_TURN if in_turn else COPIES, len(to_run))
+        copies = min(COPIES_FOR_FEW if len(wanted) <= FEW else COPIES_IN_TURN if in_turn else COPIES_FOR_ALL if not rest else COPIES, len(to_run))
         # Those with Rust need its large folder, so only a few of the copies have it.
         rust = [e for e in to_run if is_of_rust(e)]
         for_rust = min(len(rust), max(1, copies // 4)) if rust else 0

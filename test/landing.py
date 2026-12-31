@@ -23,11 +23,15 @@ CHECK = """#!/bin/sh
 work=$(git rev-parse --path-format=absolute --git-common-dir)/../../work
 name=$(basename "$PWD")
 echo "$name $*" >> "$work/log"
+# This one runs beside `planted`, so it has a script of its own.
+if [ "$1" = beside ]; then [ ! -f "$work/$name.beside" ] || sh "$work/$name.beside" || exit 1; exit 0; fi
 if [ -f "$work/$name" ]; then mv "$work/$name" "$work/$name.now"; sh "$work/$name.now" "$work/../repo" || exit 1; fi
 [ ! -f broken ]
 """
 # In the place of test/planted.py. ./finish asks it whether the entries are up to date.
 COUNT = "print('few')\n"
+# In the place of test/once.py, which has cases of its own below: ./check runs each time.
+ALWAYS = "import os\nos.execv('./check', ['./check'])\n"
 
 
 class Wrong(Exception):
@@ -47,10 +51,13 @@ class Repository:
             self.git("config", key, value)
         self.git("remote", "add", "origin", "../origin.git")
         self.started = []
-        for name, path in scripts.items():
-            shutil.copy(path, os.path.join(self.root, name))
+        self.once = scripts["once.py"]
+        # What passed in another case must not count here.
+        self.env = {**os.environ, "XDG_CACHE_HOME": os.path.join(self.top, "cache"), "TESSERA_FINISH_SAID": os.path.join(self.top, "said")}
+        for name in "land", "finish":
+            shutil.copy(scripts[name], os.path.join(self.root, name))
         os.mkdir(os.path.join(self.root, "test"))
-        for name, text in {"check": CHECK, "test/planted.py": COUNT, "one": "1\n2\n3\n4\n5\n6\n7\n8\n", "two": "2\n", ".bones/events/1.events": "first\n", ".bones/lock": ""}.items():
+        for name, text in {"../work/log": "", "check": CHECK, "test/planted.py": COUNT, "test/once.py": ALWAYS, "one": "1\n2\n3\n4\n5\n6\n7\n8\n", "two": "2\n", ".bones/events/1.events": "first\n", ".bones/lock": ""}.items():
             self.write(name, text)
         os.chmod(os.path.join(self.root, "check"), 0o755)
         self.commit("the first")
@@ -70,7 +77,9 @@ class Repository:
         return self.run("git", *words, at=at).strip()
 
     def write(self, name, text, at=None):
-        with open(os.path.join(at or self.root, name), "w") as file:
+        path = os.path.join(at or self.root, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as file:
             file.write(text)
 
     def commit(self, message, at=None):
@@ -92,11 +101,11 @@ class Repository:
         self.write(f"../work/{name}", script)
 
     def start(self, name):
-        return subprocess.Popen(["./land", name, f"message of {name}"], cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        return subprocess.Popen(["./land", name, f"message of {name}"], cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=self.env)
 
     def finish(self, name, seconds=60, tested=False):
         words = [os.path.join(self.root, "finish"), *(["--tested"] if tested else []), name, f"message of {name}"]
-        env = {**os.environ, "TESSERA_FINISH_SAID": os.path.join(self.top, "said"), "TESSERA_TURN_SECONDS": str(seconds)}
+        env = {**self.env, "TESSERA_TURN_SECONDS": str(seconds)}
         self.started.append(subprocess.Popen(words, cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, start_new_session=True))
         return self.started[-1]
 
@@ -375,8 +384,8 @@ def three_at_once(repo):
     want(said, [fine for fine, _ in ended.values()], [True] * 3)
     pushed(repo, {"new_a": "a\n", "new_b": "b\n", "new_c": "c\n", "one": "A\n2\n3\nB\n5\n6\n7\nC\n"}, said)
     first, *others = repo.landed()
-    want("how often the first one was tested", repo.runs(f"{first} all"), 1)
-    want("how often the others were tested", [repo.runs(f"{name} all") for name in others], [2, 2])
+    want("how often the first one was tested", repo.runs(f"{first} all suite"), 1)
+    want("how often the others were tested", [repo.runs(f"{name} all suite") for name in others], [2, 2])
     want("the tickets", repo.tickets(), [])
 
 
@@ -478,7 +487,7 @@ def past_the_turns(repo):
     fine, said = repo.end(repo.finish("a"))
     want(said, (fine, "main has moved" in said), (True, True))
     pushed(repo, {"new_a": "a\n", "src/moved": "m\n"}, said)
-    want("how often it was tested", repo.runs("a all"), 2)
+    want("how often it was tested", repo.runs("a all suite"), 2)
 
 
 def only_notes(repo):
@@ -488,7 +497,7 @@ def only_notes(repo):
     fine, said = repo.end(repo.finish("a"))
     want(said, fine, True)
     pushed(repo, {"new_a": "a\n", "notes/n.md": "n\n"}, said)
-    want("how often it was tested", repo.runs("a all"), 1)
+    want("how often it was tested", repo.runs("a all suite"), 1)
 
 
 def conflict(repo):
@@ -538,7 +547,9 @@ def what_the_turn_tests(repo):
     repo.when("a", MOVE)
     fine, said = repo.end(repo.finish("a"))
     want(said, fine, True)
-    want("what it asked for", repo.log("a"), ["all", "planted --changed main", "all", f"planted --changed main --since {tested}", ""])
+    # It has asked for `beside` at the same time as for `planted`.
+    want("what it asked for", [one for one in repo.log("a") if one != "beside"], ["all suite", "planted --changed main", "all suite", f"planted --changed main --since {tested}", ""])
+    want("and beside it", repo.log("a").count("beside"), 2)
 
 
 def committed_while_it_waits(repo):
@@ -632,9 +643,12 @@ def stops(repo):
         ("./land ended with 1", {}, later("a", 2, "echo 'land: f does not have all of main, FAILED'; exit 1\n"), None),
         ("changes that are not committed", {}, None, "new_a"),
         ("marks of a conflict", {"new_a": "<<<<<<< a\n"}, None, None),
+        ("./check beside", {}, None, None),
     ]
     for number, (why, files, script, dirty) in enumerate(cases):
-        name = "abcdefgh"[number]
+        name = "abcdefghi"[number]
+        if why == "./check beside":
+            repo.when(f"{name}.beside", fail)
         repo.workspace(name, {"new_a": "a\n", **files})
         if script:
             repo.when(name, script.replace("work/a", f"work/{name}"))
@@ -718,7 +732,7 @@ def costly_at_first(repo):
     want(said, [one in said for one in (COSTLY[3], MADE, "4123 functions got new machine code: once more", "58.0 G")], [True] * 4)
     with open(os.path.join(repo.top, "said/all-a.txt.first")) as file:
         want("what the first run said", file.read(), "\n".join(COSTLY) + "\n")
-    want("how often it was tested", repo.runs("a all"), 2)
+    want("how often it was tested", repo.runs("a all suite"), 2)
     pushed(repo, {"new_a": "a\n"}, said)
 
 
@@ -728,7 +742,7 @@ def costly_in_its_turn(repo):
     # all, planted, and in the turn all twice, planted.
     repo.when("a", then("a", MOVE, ":\n", says(COSTLY), CHEAP))
     fine, said = repo.end(repo.finish("a"))
-    want(said, (fine, "once more" in said, repo.runs("a all")), (True, True, 3))
+    want(said, (fine, "once more" in said, repo.runs("a all suite")), (True, True, 3))
     pushed(repo, {"new_a": "a\n", "src/moved": "m\n"}, said)
 
 
@@ -737,18 +751,18 @@ def costly_too_often(repo):
     repo.workspace("a", {"new_a": "a\n"})
     repo.when("a", then("a", says(COSTLY), says(COSTLY)))
     fine, said = repo.end(repo.finish("a"))
-    want(said, (fine, "STOP: ./check all" in said, repo.runs("a all")), (False, True, 2))
+    want(said, (fine, "STOP: ./check all" in said, repo.runs("a all suite")), (False, True, 2))
     # Of that, the one that counts most: the second run has to pass like any other.
     for second in ["FAILED a test", "suite: 4405 checks passed, 1 failed; 0 of 296 programs unchanged, not run again"], ["check: FAILED (the Rust part)"]:
-        before = repo.runs("a all")
+        before = repo.runs("a all suite")
         repo.when("a", then("a", says(COSTLY), says(second)))
         fine, said = repo.end(repo.finish("a"))
-        want(said, (fine, "STOP: ./check all" in said, repo.runs("a all") - before), (False, True, 2))
+        want(said, (fine, "STOP: ./check all" in said, repo.runs("a all suite") - before), (False, True, 2))
     repo.workspace("b", {"new_b": "b\n"})
     # all twice, planted, and in the turn all.
     repo.when("b", then("b", says(COSTLY), MOVE, ":\n", says(COSTLY)))
     fine, said = repo.end(repo.finish("b"))
-    want(said, (fine, "STOP: ./check all" in said, repo.runs("b all")), (False, True, 3))
+    want(said, (fine, "STOP: ./check all" in said, repo.runs("b all suite")), (False, True, 3))
     pushed(repo, {"src/moved": "m\n"}, said)
 
 
@@ -778,7 +792,7 @@ def costly_for_another_reason(repo):
     for n, (what, lines) in enumerate(others.items()):
         repo.when("a", says(lines))
         fine, said = repo.end(repo.finish("a"))
-        want(f"{what}: {said}", (fine, "once more" in said, repo.runs("a all")), (False, False, n + 1))
+        want(f"{what}: {said}", (fine, "once more" in said, repo.runs("a all suite")), (False, False, n + 1))
     pushed(repo, {}, said)
 
 
@@ -805,9 +819,166 @@ def broken_ticket(repo):
     pushed(repo, {"new_a": "a\n"}, said)
 
 
+def notes_alone(repo):
+    """A landing with nothing but notes: only ./check links, and if that fails it stops"""
+    repo.workspace("a", {"notes/a.md": "a\n", "AGENTS.md": "a\n"})
+    fine, said = repo.end(repo.finish("a"))
+    want(said, (fine, repo.log("a")), (True, ["links", ""]))
+    pushed(repo, {"notes/a.md": "a\n", "AGENTS.md": "a\n"}, said)
+    repo.workspace("b", {"notes/b.md": "b\n"})
+    repo.when("b", "exit 1\n")
+    fine, said = repo.end(repo.finish("b"))
+    want(said, (fine, "STOP: ./check links" in said), (False, True))
+    # A program among the notes is none.
+    repo.workspace("c", {"notes/c.tes": "c\n"})
+    fine, said = repo.end(repo.finish("c"))
+    want(said, (fine, "all suite" in repo.log("c")), (True, True))
+
+
+def compiler_changed(repo):
+    """Only if the compiler has changed it asks for the heavy ones, before its turn and in ./land"""
+    for name, file in ("a", "src/a"), ("b", "lib/b"), ("c", "programs/compiler/c"), ("d", "programs/d"):
+        repo.workspace(name, {file: "x\n"})
+        fine, said = repo.end(repo.finish(name))
+        want(said, (fine, [one for one in repo.log(name) if "beside" in one]), (True, ["beside"] if name == "d" else ["beside heavy"] * 2))
+    repo.workspace("e", {"src/e": "x\n"})
+    repo.when("e.beside", "echo FAILED; exit 1\n")
+    fine, said = repo.land("e")
+    want(said, (fine, "beside heavy fails" in said), (False, True))
+
+
+# ---- test/once.py
+
+def real(repo):
+    """The real one, and no maw in the way."""
+    shutil.copy(repo.once, os.path.join(repo.root, "test/once.py"))
+    repo.write("../tools/opam", "#!/bin/sh\necho 1\n")
+    os.chmod(os.path.join(repo.top, "tools/opam"), 0o755)
+    repo.write(".gitignore", ".maw/\nold/\n__pycache__/\n")
+    repo.write("programs/x/a", "a\n")
+    repo.commit("the real one")
+    repo.run("maw", "epoch", "sync")
+    repo.git("push", "-q")
+    repo.env["PATH"] = f"{repo.top}/tools:{repo.env['PATH']}"
+
+
+def once(repo, name, at=None):
+    """Whether it ran, and whether it passed."""
+    where = at or repo.root
+    folder = os.path.basename(where)
+    before = len(repo.log(folder))
+    done = subprocess.run([sys.executable, "test/once.py", name], cwd=where, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=repo.env, timeout=60)
+    return len(repo.log(folder)) > before, done.returncode == 0
+
+
+def once_only(repo):
+    """What passed for the same files does not run again, also elsewhere; every change that it can see counts"""
+    real(repo)
+    want("the first", once(repo, "held"), (True, True))
+    want("the same", once(repo, "held"), (False, True))
+    repo.workspace("a", {"programs/x/a": "b\n", "notes/n.md": "n\n", "test/parts/p": "p\n"})
+    want("nothing that it sees", once(repo, "held", repo.space("a")), (False, True))
+    want("but for others", once(repo, "values", repo.space("a")), (True, True))
+    want("another piece", once(repo, "proven"), (True, True))
+    for what, change in {
+        "a file that is not committed": lambda: repo.write("src/new", "x\n"),
+        "a file that changed": lambda: repo.write("two", "3\n"),
+        "a file that Git ignores": lambda: (os.mkdir(os.path.join(repo.root, "old")), repo.write("old/x", "x\n")),
+        "a change that Git does not look for": lambda: (repo.git("update-index", "--assume-unchanged", "two"), repo.write("two", "3\n")),
+    }.items():
+        change()
+        want(what, [once(repo, "held"), once(repo, "held")], [(True, True)] * 2)
+        repo.git("update-index", "--no-assume-unchanged", "two")
+        repo.git("checkout", "-q", "two")
+        repo.git("clean", "-qfdx", "src", "old")
+        want(f"{what}, and it is gone", once(repo, "held"), (False, True))
+    repo.write("two", "3\n")
+    repo.commit("three")
+    want("another commit", once(repo, "held"), (True, True))
+    repo.env["TESSERA_FLAT"] = "0"
+    os.symlink("programs/x/a", os.path.join(repo.root, "link"))
+    repo.commit("a link")
+    want("a link", [once(repo, "held"), once(repo, "held")], [(True, True)] * 2)
+    repo.git("rm", "-q", "link")
+    repo.commit("no link")
+    want("another setting", once(repo, "held"), (True, True))
+    repo.env["DUNE_PROFILE"] = "release"
+    want("a setting of dune", once(repo, "held"), (True, True))
+    repo.write("../tools/opam", "#!/bin/sh\necho 2\n")
+    want("another version of a tool", once(repo, "held"), (True, True))
+
+
+def once_failed(repo):
+    """What failed is not kept, nor is what passed before it; and nothing is older than a day"""
+    real(repo)
+    repo.when("repo", "exit 1\n")
+    want("it fails", once(repo, "held"), (True, False))
+    want("again", once(repo, "held"), (True, True))
+    folder = os.path.join(repo.top, "cache/tessera/landings")
+    [kept] = os.listdir(folder)
+    os.utime(os.path.join(folder, kept), (0, time.time() - 24 * 3600 - 5))
+    repo.when("repo", "exit 1\n")
+    want("too old", once(repo, "held"), (True, False))
+    want("and gone", os.listdir(folder), [])
+
+
+# access() does not say from which folder it looks.
+ABOVE = "python3 -c 'import os; os.chdir(\"..\"); os.access(\"repo/programs/x/a\", 4)'"
+BY_NUMBER = "python3 -c 'import os; os.fchdir(os.open(\"test\", 0)); os.access(\"good/a\", 4)'"
+
+
+def once_blind(repo):
+    """A piece that reads what is said to be invisible to it: nothing is kept"""
+    real(repo)
+    for script in "cat programs/x/a", "ls programs/x", "cd programs && cat x/a", "cat programs/x/none", "cd programs && cat x/none", "ls programs", "[ -f programs/x/a ]", "[ -f programs/x/none ]", "cd programs && [ -f x/a ]", "programs/x/a", "cd .. && [ -f repo/programs/x/a ]", ABOVE, BY_NUMBER:
+        for _ in range(2):
+            repo.when("repo", script + " > /dev/null 2>&1; true\n")
+            want(script, once(repo, "held"), (True, True))
+    # This one may see a part of programs/, so to go there is no surprise yet.
+    repo.write("programs/linkcheck/a", "a\n")
+    repo.commit("linkcheck")
+    for _ in range(2):
+        repo.when("repo", "cd programs && [ -f x/none ]; true\n")
+        want("what is not there, seen from a folder", once(repo, "web"), (True, True))
+    repo.when("repo", "cat two > /dev/null; [ -d test ]\n")
+    want("what it may read", [once(repo, "held"), once(repo, "held")], [(True, True), (False, True)])
+
+
+def once_meanwhile(repo):
+    """Files change while it runs, or while it is built, also back to what they were: nothing is kept"""
+    real(repo)
+    commit = "echo {} > two && git commit -qam {}\n"
+    # Not `held`: Git opens files that this one may not see, and that alone would be a reason.
+    repo.when("repo", commit.format("x", "x"))
+    want("a commit while it runs", [once(repo, "quick"), once(repo, "quick")], [(True, True)] * 2)
+    repo.git("reset", "-q", "--hard", "HEAD~1")
+    want("and what was there before it", once(repo, "quick"), (True, True))
+    repo.when("repo", "echo y > two; echo 2 > two\n")
+    want("there and back", [once(repo, "values"), once(repo, "values"), once(repo, "values")], [(True, True)] * 2 + [(False, True)])
+    repo.when("repo", "mkdir -p src; : > src/new; rm src/new\n")
+    want("one that comes and goes", [once(repo, "json"), once(repo, "json")], [(True, True)] * 2)
+    repo.write("../tools/opam", "#!/bin/sh\n[ \"$4\" != build ] || [ -f ../work/done ] || { : > ../work/done; " + commit.strip().format("b", "b") + "; }\n")
+    want("a commit while it is built", [once(repo, "proven"), once(repo, "proven")], [(True, True)] * 2)
+
+
+def main_always(repo):
+    """What lies around only in the workspace is in no key: so ./check runs in main, though it has passed for the same files"""
+    real(repo)
+    repo.workspace("a", {"new_a": "a\n"})
+    fine, said = repo.land("a")
+    want(said, (fine, repo.log("a"), repo.log("repo")), (True, [""], [""]))
+    repo.workspace("b", {"new_b": "b\n"})
+    os.makedirs(os.path.join(repo.space("b"), "empty"))
+    for name in "b", "repo":
+        repo.when(name, "[ -d empty ]\n" if name == "b" else "[ -d empty ] || exit 1\n")
+    fine, said = repo.land("b")
+    want(said, (fine, "NOT pushed" in said, "new_b" in repo.files("origin/main")), (False, True, False))
+
+
+OF_ONCE = [once_only, once_failed, once_blind, once_meanwhile, main_always]
 OF_FINISH = [
     three_at_once, in_order, dies_in_its_turn, takes_too_long, hangs_in_its_turn, stopped_while_it_waits, fails_in_its_turn, what_the_turn_tests,
-    committed_while_it_waits, committed_while_it_tests, two_for_one, past_the_turns, only_notes, ctrl_c_in_land, ctrl_c_alone, stops, costs, made, tested_before, broken_ticket, conflict,
+    committed_while_it_waits, committed_while_it_tests, two_for_one, past_the_turns, only_notes, notes_alone, compiler_changed, ctrl_c_in_land, ctrl_c_alone, stops, costs, made, tested_before, broken_ticket, conflict,
     costly_at_first, costly_in_its_turn, costly_too_often, costly_and_hangs, costly_for_another_reason,
 ]
 CASES = [one, moved_while_testing, slow_at_first, slow_and_slow, slow_and_failed, slow_and_wrong, two_at_once, new_land, on_another_workspace, taken_out, fails, bones]
@@ -853,15 +1024,51 @@ PLANTED_IN_FINISH = [
     ("a second run though another command failed", 'said("File ") == 1', 'said("File ")'),
     ("a second run though the build failed", ' and not said("FAILED|Error|Fatal error")', ""),
     ("a second run though something crashed", 'said("FAILED|Error|Fatal error")', 'said("FAILED|Error")'),
-    ("a second run that fails a test lands", '            code, lines = self.check("all", "all")\n        return code, lines',
-     '            code, lines = self.check("all", "all")\n            code = code if any(line.startswith("TOO SLOW") for line in lines) else 0\n        return code, lines'),
-    ("the second run has as much time as it wants", '            code, lines = self.check("all", "all")\n        return code, lines',
-     '            since, self.turn.since = self.turn.since, None\n            code, lines = self.check("all", "all")\n            self.turn.since = since\n        return code, lines'),
+    ("a second run that fails a test lands", '            code, lines = self.check("all", "all", "suite")\n        return code, lines',
+     '            code, lines = self.check("all", "all", "suite")\n            code = code if any(line.startswith("TOO SLOW") for line in lines) else 0\n        return code, lines'),
+    ("the second run has as much time as it wants", '            code, lines = self.check("all", "all", "suite")\n        return code, lines',
+     '            since, self.turn.since = self.turn.since, None\n            code, lines = self.check("all", "all", "suite")\n            self.turn.since = since\n        return code, lines'),
     ("a second run for a run that was ended", ' and said(r"check: FAILED \\(exit 1;")', ""),
     ("a second run for another limit", 'said("TOO SLOW: the suite takes") and ', ""),
-    ("a costly second run lands", '            code, lines = self.check("all", "all")\n        return code, lines', '            _, lines = self.check("all", "all")\n            code = 0\n        return code, lines'),
+    ("a costly second run lands", '            code, lines = self.check("all", "all", "suite")\n        return code, lines', '            _, lines = self.check("all", "all", "suite")\n            code = 0\n        return code, lines'),
     ("what the costly run said is lost", '            os.replace(self.said("all"), first)\n', '            open(first, "w").close()\n'),
     ("the first number is not said", '            say("\\n".join(line for line in lines if line.startswith("suite:")))\n            say(f"no test', '            say(f"no test'),
+]
+PLANTED_IN_FINISH += [
+    ("what fails beside the suite lands", '            stop("./check beside")', "            pass"),
+    ("nothing heavy for the compiler", '["heavy"] if self.differs(self.main, HEAVY) else []', "[]"),
+    ("the library is no part of the compiler", '"programs/compiler", "lib"]', '"programs/compiler"]'),
+    ("everything heavy for a program", '["heavy"] if self.differs(self.main, HEAVY) else []', '["heavy"]'),
+    ("notes need all tests", "if not tested and self.differs(self.main):", "if not tested:"),
+    ("a program counts as notes", "if not tested and self.differs(self.main):", 'if not tested and self.differs(self.main, ["programs", "src", "test", "lib", "new_a", "new_b", "new_c"]):'),
+    ("dead links in notes alone", '            if self.check("links", "links")[0]:', "            if False:"),
+]
+# And for test/once.py.
+PLANTED_IN_ONCE = [
+    ("what is not committed does not count", "or any(not known", "or False and any(not known"),
+    ("what Git ignores does not count", '"--ignored=matching"', '"--ignored=no"'),
+    ("what Git does not look for does not count", "if hidden or any(", "if any("),
+    ("all pieces have the same key", "parts = [name, *words,", "parts = [*words[:0],"),
+    ("the files are not in the key", 'if not unseen.match(one.split("\\t", 1)[1])]', "if False]"),
+    ("everything is in the key", 'if not unseen.match(one.split("\\t", 1)[1])]', "if True]"),
+    ("the settings are not in the key", "one.startswith(SETTINGS)", "False"),
+    ("the settings of dune are not in the key", '"DUNE_", ', ""),
+    ("only what is opened is no surprise", '"trace=%file,fchdir"', '"trace=open,openat,openat2"'),
+    ("links are followed without a word", 'any(one.startswith("120000 ") for one in there)', "False"),
+    ("who goes to a folder by its number is lost", 'if call == "fchdir":', "if False:"),
+    ("a file that comes and goes is kept", "[*files, *folders]", "files"),
+    ("the tools are not in the key", "    parts += tools()\n", ""),
+    ("what passed counts for ever", "0 <= time.time() - at < DAY", "True"),
+    ("what failed counts by what passed before", "                forget(this)\n", "                pass\n"),
+    ("a failure passes", "            return False, f", "            return True, f"),
+    ("a surprise is kept", "if is_blind and (more := surprises(name, trace)):", "if False and (more := surprises(name, trace)):"),
+    ("a folder is no surprise", 'or unseen.match(one + "/")', "or False"),
+    ("paths from another folder are not understood", "([folder] if folder else bases if", "([ROOT] if folder else [ROOT] if"),
+    ("a file that is not there is no surprise", "maybe = [os.path.join(base, path) for", "maybe = [os.path.join(base, path) for path in [] for"),
+    ("a commit meanwhile is kept", "elif key(name) == this and not is_touched(began):", "else:"),
+    ("a change there and back is kept", " and not is_touched(began):", ":"),
+    ("the key is made after the build", "elif key(name) == this and not is_touched(began):", "elif key(name):\n                this = key(name)"),
+    ("nothing is ever kept", "                keep(this)\n", "                pass\n"),
 ]
 # The same for ./land.
 PLANTED = [
@@ -869,7 +1076,8 @@ PLANTED = [
     ("two land at the same time", 'flock -w 900 9 || { echo "land: another landing does not come to an end"; exit 1; }', ''),
     ("what maw has left out stays away", 'if ! git diff --quiet main "$tested" -- . \':!.bones\'; then', 'if false; then'),
     ("it is pushed though the tests fail in main", '  echo "land: NOT pushed, but $name is merged into the main here. If ./check passes now: git push && maw epoch sync"\n  exit 1\n', ''),
-    ("what failed in main is thrown away", './check > "$said_in_main" 2>&1 || {', './check > /dev/null 2>&1 || {'),
+    ("what failed in main is thrown away", './check > "$said_in_main" 2>&1 || { only', './check > /dev/null 2>&1 || { only'),
+    ("main is not tested if its files have passed", './check > "$said_in_main" 2>&1 || { only', '$quick > "$said_in_main" 2>&1 || { only'),
     ("a failed test in main gets a second chance", ' && said "^suite: .* checks passed, 0 failed;"', ''),
     ("what fails beside the suite gets a second chance", ' && [ "$(grep -ac "^File " "$said_in_main")" = 1 ]', ''),
     ("a build or a crash gets a second chance", '    ! said "^FAILED\\|^Error\\|^Fatal error"', '    true'),
@@ -878,7 +1086,9 @@ PLANTED = [
     ("a second run that fails is pushed", '{ only_slow && again; }', '{ only_slow && { again || true; }; }'),
     ("what the first run said is lost", 'mv "$said_in_main" "$said_in_main.first"', 'grep -a "^TOO SLOW" "$said_in_main" > "$said_in_main.first"'),
     ("what the second run said is lost", '  ./check > "$said_in_main" 2>&1\n}', '  ./check > /dev/null 2>&1\n}'),
-    ("a workspace whose tests fail lands", '(cd "$space" && ./check > "$said_there" 2>&1) || { fails "$name" "$said_there"; exit 1; }', '(cd "$space" && ./check > "$said_there" 2>&1) || true'),
+    ("a workspace whose tests fail lands", '(cd "$space" && $quick > "$said_there" 2>&1) || { fails "$name" "$said_there"; exit 1; }', '(cd "$space" && $quick > "$said_there" 2>&1) || true'),
+    ("./land does not ask for the heavy ones", 'if ! git diff --quiet main "$tested" -- src programs/compiler lib; then', 'if false; then'),
+    ("./land does not hear that a heavy one failed", 'echo "land: ./check beside heavy fails in $name"; exit 1; }', 'true; }'),
     ("the workspace stays", 'elif ! maw ws destroy --force "$name" >/dev/null 2>&1 || [ -d "$space" ]; then', 'elif [ ! -d "$space" ]; then'),
 ]
 
@@ -914,7 +1124,7 @@ def is_found(scripts, script, cases, planted):
     if text.count(old) != 1:
         return f"OUT OF DATE  {what}: these lines stand {text.count(old)} times in {script}"
     with own_folder.folder("land") as folder:
-        wrong = os.path.join(folder, script)
+        wrong = os.path.join(folder, os.path.basename(script))
         with open(wrong, "w") as file:
             file.write(text.replace(old, new))
         os.chmod(wrong, 0o755)
@@ -924,14 +1134,14 @@ def is_found(scripts, script, cases, planted):
 def main():
     if not shutil.which("maw"):
         sys.exit("land: there is no maw here")
-    scripts = {name: os.path.join(HERE, name) for name in ("land", "finish")}
-    failed = failures(scripts, CASES + OF_FINISH, print)
-    print(f"land: {len(CASES + OF_FINISH)} cases, {failed} failed")
+    scripts = {name: os.path.join(HERE, "test" if name == "once.py" else "", name) for name in ("land", "finish", "once.py")}
+    failed = failures(scripts, CASES + OF_FINISH + OF_ONCE, print)
+    print(f"land: {len(CASES + OF_FINISH + OF_ONCE)} cases, {failed} failed")
     if failed:
         sys.exit(1)
-    all_planted = [("land", CASES, one) for one in PLANTED] + [("finish", OF_FINISH, one) for one in PLANTED_IN_FINISH]
+    all_planted = [("land", CASES + [compiler_changed, main_always], one) for one in PLANTED] + [("once.py", OF_ONCE, one) for one in PLANTED_IN_ONCE] + [("finish", OF_FINISH, one) for one in PLANTED_IN_FINISH]
     # Most of the time they wait for each other.
-    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+    with concurrent.futures.ThreadPoolExecutor(16) as pool:
         missed = [why for why in pool.map(lambda one: is_found(scripts, *one), all_planted) if why]
     print("".join(f"{why}\n" for why in missed), end="")
     print(f"land: {len(all_planted) - len(missed)} of {len(all_planted)} planted mistakes found")

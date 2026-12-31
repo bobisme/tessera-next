@@ -40,7 +40,8 @@ land it yourself, `./finish NAME "MESSAGE"` in the main checkout, unless the tas
 
 `./finish` runs the long tests beside those of others and then waits for its turn, first come first served: so start it once, in the background, and do not
 start it again because main has moved. A turn ends after 20 minutes or if its owner dies. Do not call `./land` yourself: it goes past those who wait.
-If every test passed and only the suite cost too much, because machine code had to be made anew, it runs `./check all` once more by itself; the limit stays.
+If every test passed and only the suite cost too much, because machine code had to be made anew, it runs the suite once more by itself; the limit stays.
+What has passed within a day for exactly the same files does not run again, and the last line says how long each part took ([where the time goes](landing.md)).
 
 **The report** comes when your list is empty or you need an answer, not after each task. It has at most 10 lines: what works, with a small example; what is left out and why; the numbers of the tests; questions for Bob; where it
 is weak. What the reviewer said stands in it, also what you did not repair.

@@ -3,6 +3,7 @@
 The compiler has to be built."""
 
 import os
+import shutil
 import subprocess
 import sys
 
@@ -159,5 +160,22 @@ for case in (both_sides, new_entry, moved_entry, moved_to_another_kind, renamed,
             if got != wanted:
                 failed += 1
                 print(f"FAILED  {case.__doc__}, {who}: got {got}, wanted {wanted}")
-print(f"since: {16 - failed} of 16 cases as wanted")
+# By this ./check chooses the lock: no landing may wait for the run of all mistakes.
+with own_folder.folder("since") as top:
+    repo = Repository(f"{top}/repo")
+    repo.write("test/planted/two.txt", "\n".join(entry(f"many {n}", "c.ml", "top c") for n in range(13)))
+    repo.more("c.ml")
+    repo.commit()
+    with open(f"{top}/planted", "wb") as file:
+        file.write(PROGRAM)
+    os.chmod(f"{top}/planted", 0o700)
+    shutil.copy(f"{HERE}/test/planted.py", f"{repo.top}/test/planted.py")
+    shutil.copy(f"{HERE}/test/own_folder.py", f"{repo.top}/test/own_folder.py")
+    for words, wanted in (([], "all"), (["many"], "many"), (["many 11"], "few"), (["--changed", "main"], "many"), (["--changed", "main", "--since", "HEAD"], "none")):
+        for who in ([f"{top}/planted"], [sys.executable, "test/planted.py"]):
+            got = subprocess.run([*who, "--count", *words], cwd=repo.top, capture_output=True, text=True).stdout.strip()
+            if got != wanted:
+                failed += 1
+                print(f"FAILED  the size of {words}, {who[-1]}: got {got}, wanted {wanted}")
+print(f"since: {26 - failed} of 26 cases as wanted")
 sys.exit(failed > 0)

@@ -30,23 +30,23 @@ has_all_of_main
 # What ./check said stays here until the next landing with this name. It went to /dev/null, and a failure in main passed the second time: nobody knows what it was (bn-3emf).
 said_there=$PWD/.maw/check-$name.txt said_in_main=$PWD/.maw/check-$name-in-main.txt
 fails() { grep -a "FAILED\|TOO SLOW\|MISSED\|rror" "$2" | head -5 | cut -c1-200; echo "land: ./check fails in $1. All that it said: $2"; }
-(cd "$space" && ./check > "$said_there" 2>&1) || { fails "$name" "$said_there"; exit 1; }
+# test/once.py runs ./check, and remembers for a day for which files it passed.
+quick="python3 test/once.py quick"
+(cd "$space" && $quick > "$said_there" 2>&1) || { fails "$name" "$said_there"; exit 1; }
 
 # The checker in Tessera is not compared here any more: it learns nothing new until the language has settled (Bob, 2026-12-30). ./check checker still does it.
 if ! git diff --quiet main "$tested" -- src programs/compiler lib; then
-  # The suite has only 8 random programs for what check proves about calls, and only a few where each value is compared with what the prover takes it for.
-  for compared in "random held 1 300" "proven 1 200" "fmt 1 200" values; do
-    echo "land: src/, programs/compiler/ or lib/ has changed, so: ./check $compared"
-    said=$(cd "$space" && ./check $compared 2>&1) || { echo "$said"; echo "land: ./check $compared fails in $name"; exit 1; }
-    echo "$said" | grep -a "NOTHING COMPARED\|handled\|same\|new in OCaml\|proven\|values:\|formatted\|holds what" | cut -c1-200 || true
-  done
+  # ./finish has asked for these before its turn, and then nothing of it runs again.
+  echo "land: src/, programs/compiler/ or lib/ has changed, so: ./check beside heavy"
+  said=$(cd "$space" && ./check beside heavy 2>&1) || { echo "$said"; echo "land: ./check beside heavy fails in $name"; exit 1; }
+  echo "$said" | grep -a "passed\|NOTHING COMPARED\|nothing is kept" | cut -c1-200 || true
 fi
 
 # Its first part takes a second, all of it minutes, and others wait meanwhile.
 if ! git diff --quiet main "$tested" -- test/planted.py test/since.py programs/planted; then
   (cd "$space" && python3 test/since.py) || { echo "land: test/since.py fails in $name"; exit 1; }
 fi
-if ! git diff --quiet main "$tested" -- land finish test/landing.py; then
+if ! git diff --quiet main "$tested" -- land finish test/landing.py test/once.py; then
   said=$(cd "$space" && ./check land 2>&1) || { echo "$said"; echo "land: ./check land fails in $name"; exit 1; }
   echo "$said" | grep "^land: " || true
 fi
@@ -84,6 +84,7 @@ again() {
   echo "land: no test fails in main, but the first run was too slow; once more. All that it said: $said_in_main.first"
   ./check > "$said_in_main" 2>&1
 }
+# Always, though main is byte for byte what was tested: here nothing lies around that only the workspace has.
 ./check > "$said_in_main" 2>&1 || { only_slow && again; } || {
   fails main "$said_in_main"
   echo "land: NOT pushed, but $name is merged into the main here. If ./check passes now: git push && maw epoch sync"
@@ -99,6 +100,7 @@ if [ -n "$(git status --porcelain -- .bones)" ]; then
   git add .bones && git commit -qm Bones
 fi
 git push 2>&1 | tail -1
+echo "land: pushed"
 # maw remembers the commit that it made itself. If another one took its place, it would refuse the next merge (2026-12-29).
 maw epoch sync >/dev/null 2>&1 || echo "land: maw epoch sync fails"
 # 57 of them lay around with 28 GB (2026-12-29). Its commits stay in this repository. For more work on the same thing make a new workspace.

@@ -1,0 +1,30 @@
+# Where the time of a landing goes
+
+Measured on the 32 landings of 2026-12-31 between 4:33 and 9:16, from the files that `./finish` and `./land` leave behind, with 5 to 60 processes waiting for a core. In seconds:
+
+| | median | worst | all together |
+|---|---|---|---|
+| from the first `./finish` to pushed | 265 | 2948 | 21,553 |
+| of that before the last round of tests: earlier rounds that failed or were overtaken, repairs, the turn | 101 | 2612 | 14,298 |
+| `./check all` | 31 | 90 | 1,117 |
+| planted mistakes, waiting for their lock included | 10 | 1048 | 4,470 |
+| the comparisons in `./land` (`random held`, `proven`, `fmt`, `values`) and `./check land` | 26 | 342 | 1,234 |
+| merge, tests in main, push | 11 | 22 | 412 |
+
+A landing that changed the compiler: 371, at worst 2948. One with only programs: 476, at worst 1474.
+
+What was for nothing:
+
+- `./check web` ran in each landing, 24 of the 41 seconds of `./check all`. Only the compiler, the runtime, the library, two programs and its own files can change what it says.
+- The two longest waits for planted mistakes, 17 and 15 minutes, were for the run of all 1,998 on main, for which nobody waits.
+- `./land` asked for its four comparisons one after the other, in its turn, while others waited.
+
+So since then:
+
+- `test/once.py` remembers for a day for which files a piece passed, and does not run it again for the same ones. It says how it knows what a piece can see.
+- The pieces run side by side, beside the planted mistakes, and before the turn.
+- The suite itself (12 seconds) and the planted mistakes run for each landing, whatever it changed. With only notes, neither does.
+- All planted mistakes together have a lock of their own and half the copies.
+- `./check` still runs in main each time, a few seconds, though main is byte for byte what was tested: a workspace can hold something that Git does not know, and only in main
+  it shows that a test needs it. A review found that when it was left out.
+- `./finish` says at its end how long each part took.
