@@ -549,7 +549,7 @@ let seen_shape env name parts =
   | shape -> shape
 
 (* The other library types whose fields the guide names. A program reads them, and makes such a value with a function. *)
-let is_readable name = List.mem name [ "csv.CsvError"; "csv.Row"; "fs.Info"; "process.Command"; "process.Output" ]
+let is_readable name = List.mem name [ "csv.CsvError"; "csv.Row"; "fs.Info"; "http.Request"; "process.Command"; "process.Output" ]
 
 (* What ⟨..old, field: …⟩ sees of a type. A command is the only one of the library without a rule that a program may change, all but its program: that name is what somebody has allowed. *)
 let command = "process.Command"

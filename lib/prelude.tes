@@ -3165,3 +3165,265 @@ pub date.Date.weekday(own: date.Date) → I64[1..=7] ← modulo(toDays(own) + 3,
 # For properties: mostly days that are close to each other.
 date.Date.random() → date.Date ←
   date.fromDays(if randomBelow(4) = 0 then randomBelow(3652425) - 719528 else 20000 + randomBelow(1000))
+
+# ---- std.http
+#
+# What an address may look like, which redirects are followed and what a code means: all of that stands here, and a site of http.pretend goes the same way. backend/web
+# does the rest: the name, the connection, https, and an answer as the server sends it.
+
+## Why there is no text. BadAddress: nothing was asked. NoAnswer: no name, no connection, or one that broke off. TimedOut: the time of the site was over. Untrusted: the server could not
+## show that it is the one that was asked. BadAnswer: it does not follow the rules of HTTP. Status: another code than 200 to 299, with the beginning of what came with it.
+## Redirected: the answer is at this address, on another server or without https, and nobody has asked there. LimitExceeded: more than 8 MiB. InvalidText: no UTF-8.
+pub type http.Error ←
+  | BadAddress(String)
+  | NoAnswer(String)
+  | TimedOut(String)
+  | Untrusted(String)
+  | BadAnswer(String)
+  | Status(I64, String)
+  | Redirected(String)
+  | LimitExceeded
+  | InvalidText
+
+http.Error.shown(why: http.Error) → String ← match why
+  BadAddress(words) → words
+  NoAnswer(words) → words
+  TimedOut(words) → words
+  Untrusted(words) → words
+  BadAnswer(words) → words
+  Status(code, body) →
+    first ← trim(getOr(first(lines(trim(body))), ""))
+    if isEmpty(first) then f"the server answered with the code {code}" else f"the server answered with the code {code}: {String.shortened(http.harmless(first), 0, "")}"
+  Redirected(address) → f"the server sends us to {if contains(join(take(split(address, "/"), 3), "/"), "@") then "an address with a name or password in it" else String.shortened(http.harmless(http.withoutQuery(address)), 0, "")}, and std.http goes to no other server by itself, nor from https to http: if you trust that one, ask there with a std.http.site of its own"
+  LimitExceeded → "the answer has more than 8 MiB"
+  InvalidText → "the answer is no valid UTF-8"
+
+# Words of a server in a message, which mostly ends up in a terminal: nothing in it moves the cursor, changes colors or turns the direction of the text.
+http.harmless(words: String) → String ← String.from(map(toRunes(words), r ↦ match codePoint(r)
+  0..=31 | 127..=159 | 1564 | 8206 | 8207 | 8232..=8238 | 8294..=8297 → '?'
+  _ → r))
+
+# port: always there, also the usual one.
+type http.Server ← ⟨isSecure: Bool, name: String, port: I64⟩
+
+## What a site of http.pretend is asked.
+pub type http.Request ← ⟨path: String⟩
+
+# location: where a redirect leads, or "".
+## What a site of http.pretend says. http.answer and http.redirect make one.
+pub type http.Answer ← ⟨code: I64, body: String, location: String⟩
+
+## An answer with this code, such as 200 or 404, and this text.
+pub http.answer(code: I64, body: String) → http.Answer
+  requires 200 ≤ code ≤ 999
+  ← ⟨code, body, location: ""⟩
+
+## An answer that leads to another address or path, with a code such as 302.
+pub http.redirect(code: I64, location: String) → http.Answer
+  requires 300 ≤ code ≤ 399
+  ← ⟨code, body: "", location⟩
+
+## One server, and how to ask it. Whoever gets one can ask this server and no other.
+pub opaque type http.Site ← ⟨server: http.Server, seconds: I64, pretended: Option (http.Request → Result http.Answer http.Error)⟩
+
+http.Site.shown(own: http.Site) → String ← f"Site({http.addressOf(own.server)})"
+
+## The server at an address such as https://rates.example.com or http://localhost:8080. Nobody is asked yet.
+pub http.site(address: String) → Result http.Site http.Error ←
+  mapErr(map(http.serverAt(address), server ↦ http.Site⟨server, seconds: 30, pretended: None⟩), why ↦ http.Error.BadAddress(why))
+
+## A site for tests, without a network: the function answers in place of the server. Everything else is as with a real one: codes, redirects and limits.
+pub http.pretend(address: String, answer: http.Request → Result http.Answer http.Error) → Result http.Site http.Error ←
+  map(http.site(address), (site: http.Site) ↦ ⟨..site, pretended: Some(answer)⟩)
+
+## The same site, whose calls take at most so many seconds, redirects and all. Without this it is 30.
+pub http.within(site: http.Site, seconds: I64) → http.Site
+  requires 1 ≤ seconds ≤ 3600
+  ← ⟨..site, seconds⟩
+
+## What the server has at this path, such as /rates?base=EUR. Up to 5 redirects on the same server are followed. Each call has a connection of its own.
+pub http.get(site: http.Site, path: String) → Result String http.Error
+  uses net
+  ← match http.wrongPath(path)
+    Some(why) → Err(http.Error.BadAddress(why))
+    None → http.follow(site, path, 5, http.clock() + 1000 × site.seconds)
+
+http.follow(site: http.Site, path: String, left: I64, until: I64) → Result String http.Error
+  uses net
+  ←
+  answer ← match site.pretended
+    Some(pretended) → pretended(⟨path⟩)?
+    None → http.asked(site, path, until)?
+  code ← answer.code
+  if 200 ≤ code ≤ 299 then
+    if String.byteLength(answer.body) > 8388608 then Err(http.Error.LimitExceeded) else Ok(answer.body)
+  else if answer.location ≠ "" ∧ code ∈ [301, 302, 303, 307, 308] then
+    match http.target(site.server, path, answer.location)
+      Elsewhere(address) → Err(http.Error.Redirected(address))
+      Nowhere → Err(http.Error.BadAnswer(f"{site.server.name}: the answer leads elsewhere, but not to an address"))
+      Here(next) →
+        if left = 0 then Err(http.Error.BadAnswer(f"{site.server.name}: more than 5 redirects, the last one from {String.shortened(http.withoutQuery(path), 0, "")}"))
+        else http.follow(site, next, left - 1, until)
+  else Err(http.Error.Status(code, http.beginning(answer.body)))
+
+# At most 8 KiB, and no half character.
+http.beginning(body: String) → String ← if String.byteLength(body) ≤ 8192 then body else String.byteSlice(body, 0, http.runeStart(body, 8192))
+
+# The byte at i, or the one before it where its character begins.
+http.runeStart(text: String, i: I64) → I64 ← if 128 ≤ String.byteAt(text, i) < 192 then http.runeStart(text, i - 1) else i
+
+http.asked(site: http.Site, path: String, until: I64) → Result http.Answer http.Error
+  uses net
+  ←
+  server ← site.server
+  what ← f"{http.addressOf(server)}{http.withoutQuery(path)}"
+  match http.ask(server.name, server.port, server.isSecure, path, until)
+    ["answer", code, location, body] → Ok(⟨code: getOr(toOption(I64.parse(code)), 0), body, location⟩)
+    ["late", more] → Err(http.Error.TimedOut(f"{what}: no answer within {site.seconds} seconds{more}"))
+    ["none", why] → Err(http.Error.NoAnswer(why))
+    ["untrusted", why] → Err(http.Error.Untrusted(why))
+    ["large", _] → Err(http.Error.LimitExceeded)
+    ["text", _] → Err(http.Error.InvalidText)
+    [_, why] → Err(http.Error.BadAnswer(why))
+    _ → Err(http.Error.BadAnswer(what))
+
+# One request, and what came of it: see backend/web/src/lib.rs. In a test nobody is asked.
+http.ask(server: String, port: I64, isSecure: Bool, path: String, until: I64) → Array String
+  uses net
+  ← ?
+
+# In milliseconds.
+http.clock() → I64
+  uses net
+  ← ?
+
+# What stands behind a ? can be a key, so messages do not have it.
+http.withoutQuery(address: String) → String ← match split(address, "?")
+  [first, _, .._] → f"{first}?…"
+  _ → address
+
+http.usualPort(isSecure: Bool) → I64 ← if isSecure then 443 else 80
+
+http.addressOf(server: http.Server) → String ←
+  port ← if server.port = http.usualPort(server.isSecure) then "" else f":{server.port}"
+  f"{if server.isSecure then "https" else "http"}://{server.name}{port}"
+
+# The server of an address that somebody has written in a program, or the reason why it is none. No message repeats an address in which a password can be.
+http.serverAt(address: String) → Result http.Server String ←
+  if contains(address, "@") then Err("an address has no name or password in it: whoever sees it would have them. Leave out what stands in front of the @")
+  else match http.parted(address)
+    None → Err(f"an address begins with https:// or http://, as in https://example.com, but not {String.quoted(http.withoutQuery(address))}")
+    Some((isSecure, place, path)) →
+      # What stands behind a colon can be meant as a password.
+      shown ← if contains(place, ":") then "this" else String.quoted(http.withoutQuery(address))
+      server ← mapErr(http.server(isSecure, place), why ↦ f"{shown} is no address: {why}")?
+      if path ≠ "" ∧ path ≠ "/" then Err(f"a site is a whole server: write std.http.site({String.quoted(String.byteSlice(address, 0, String.byteLength(address) - String.byteLength(path)))}), and the rest with each std.http.get")
+      else Ok(server)
+
+# https or not, the server with its port, and all that stands behind it. None: another address, or none.
+http.parted(address: String) → Option (Bool, String, String) ←
+  size ← String.byteLength(address)
+  begins ← if lower(String.byteSlice(address, 0, http.atMost(address, 8))) = "https://" then 8 else if lower(String.byteSlice(address, 0, http.atMost(address, 7))) = "http://" then 7 else 0
+  if begins = 0 then None
+  else
+    end ← http.placeEnd(address, begins, size)
+    Some((begins = 8, String.byteSlice(address, begins, end), String.byteSlice(address, end, size)))
+
+# The first `count` bytes, or none if that is not the end of a character.
+http.atMost(text: String, count: I64) → I64 ←
+  if String.byteLength(text) < count then 0
+  else if any(0..<count, i ↦ String.byteAt(text, i) ≥ 128) then 0
+  else count
+
+# From i on: the first / ? # or \, or the end.
+http.placeEnd(text: String, i: I64, size: I64) → I64 ←
+  if i = size then i
+  else match String.byteAt(text, i)
+    47 → i
+    63 → i
+    35 → i
+    92 → i
+    _ → http.placeEnd(text, i + 1, size)
+
+# A name has one way to be written: small letters, no dot at its end, and a number as four parts. Else a permission for one name could be got round by another one.
+http.server(isSecure: Bool, place: String) → Result http.Server String ←
+  if startsWith(place, "[") then Err("addresses with colons, IPv6, are not built yet; a name that leads to one works")
+  else
+    (name, port) ← match split(place, ":")
+      [name] → (name, http.usualPort(isSecure))
+      [name, digits] → (name, http.portOf(digits)?)
+      _ → Err("it has more than one colon behind the name")?
+    # There are other signs whose small letter is one of a to z.
+    small ← http.nameOf(if all(toRunes(name), r ↦ codePoint(r) < 128) then lower(name) else name)?
+    Ok(⟨isSecure, name: small, port⟩)
+
+http.portOf(digits: String) → Result I64 String ←
+  wrong ← "a port is a number from 1 to 65535"
+  if length(digits) > 5 ∨ digits = "" ∨ ¬all(toRunes(digits), isDigit) ∨ startsWith(digits, "0") then Err(wrong)
+  else match I64.parse(digits)
+    Ok(port) if port ≤ 65535 → Ok(port)
+    _ → Err(wrong)
+
+http.nameOf(name: String) → Result String String ←
+  parts ← split(name, ".")
+  isOfName(r: Rune) → Bool ← 'a' ≤ r ≤ 'z' ∨ '0' ≤ r ≤ '9' ∨ r = '-' ∨ r = '_'
+  if name = "" then Err("the name of the server is missing")
+  else if last(parts) = Some("") then Err("the name ends with a dot; leave it out")
+  else if ¬all(toRunes(name), r ↦ isOfName(r) ∨ r = '.') then Err("the name of a server has only the letters a to z, digits, - and dots; one with other letters has a form that begins with xn--")
+  else if length(name) > 253 ∨ any(parts, part ↦ part = "" ∨ length(part) > 63) then Err("between two dots of a name stand 1 to 63 signs, and all of it has at most 253")
+  else if http.isNumber(must(last(parts))) ∧ ¬(length(parts) = 4 ∧ all(parts, http.isByte)) then Err("a server without a name has four numbers from 0 to 255 without a 0 in front, as in 192.168.0.1")
+  else Ok(name)
+
+# What the system would read as a number: 10, and 0x7f too.
+http.isNumber(part: String) → Bool ←
+  runes ← toRunes(part)
+  all(runes, isDigit) ∨ (startsWith(part, "0x") ∧ all(drop(runes, 2), r ↦ isDigit(r) ∨ 'a' ≤ r ≤ 'f'))
+
+http.isByte(part: String) → Bool ←
+  1 ≤ length(part) ≤ 3 ∧ all(toRunes(part), isDigit) ∧ (part = "0" ∨ ¬startsWith(part, "0")) ∧ getOr(toOption(I64.parse(part)), 256) ≤ 255
+
+# Why nobody can ask for this path. It goes into a line of the request, so nothing may end that line.
+http.wrongPath(path: String) → Option String ←
+  if ¬startsWith(path, "/") then Some(f"a path begins with /, as in /rates, but not {String.quoted(http.withoutQuery(path))}")
+  else if contains(path, "#") then Some("what stands behind a # never goes to a server: leave it out, or write %23 for the sign itself")
+  else match find(toRunes(path), r ↦ ¬('!' ≤ r ≤ '~'))
+    Some(' ') → Some(f"a path has no blank: write %20 for it, in {String.quoted(http.withoutQuery(path))}")
+    Some(_) → Some(f"a path has only the signs from ! to ~, and % with two digits for each byte of another one, not {String.quoted(http.withoutQuery(path))}")
+    None → None
+
+# Where a redirect leads. Here: on the same server, in the same way, so with https too.
+type http.Target ← Here(String) | Elsewhere(String) | Nowhere
+
+http.target(server: http.Server, path: String, location: String) → http.Target ←
+  whole ← getOr(first(split(location, "#")), "")
+  hasScheme ← match split(getOr(first(split(whole, "/")), ""), ":")
+    [name, _, .._] → name ≠ "" ∧ ¬contains(name, "?")
+    _ → false
+  address ← if startsWith(whole, "//") then f"{if server.isSecure then "https" else "http"}:{whole}" else whole
+  if hasScheme ∨ startsWith(whole, "//") then
+    match http.parted(address)
+      Some((isSecure, place, rest)) →
+        isSame ← ¬contains(place, "@") ∧ http.server(isSecure, place) = Ok(server)
+        if isSame then http.onServer(if startsWith(rest, "/") then rest else f"/{rest}") else http.Target.Elsewhere(address)
+      None → http.Target.Elsewhere(address)
+  else
+    own ← getOr(first(split(path, "?")), "/")
+    if whole = "" then http.onServer(path)
+    else if startsWith(whole, "/") then http.onServer(whole)
+    else if startsWith(whole, "?") then http.onServer(f"{own}{whole}")
+    else http.onServer(f"{join(dropLast(split(own, "/"), 1), "/")}/{whole}")
+
+# Without the . and .. that a path can have in front of its ?.
+http.onServer(path: String) → http.Target ←
+  own ← getOr(first(split(path, "?")), "")
+  query ← String.byteSlice(path, String.byteLength(own), String.byteLength(path))
+  parts ← split(own, "/")
+  isFolder ← match last(parts)
+    Some(name) → name ∈ [".", ".."]
+    None → false
+  kept ← fold(drop(parts, 1), [], (out: Array String, part) ↦ match part
+    "." → out
+    ".." → dropLast(out, 1)
+    _ → push(out, part))
+  next ← f"/{join(kept, "/")}{if isFolder ∧ ¬isEmpty(kept) then "/" else ""}{query}"
+  if http.wrongPath(next) = None then http.Target.Here(next) else http.Target.Nowhere

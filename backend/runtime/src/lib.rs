@@ -34,6 +34,7 @@ mod sorts;
 mod streams;
 mod task;
 mod tasks;
+mod web;
 use memory::{ARRAY, COPIES, FOREVER, ITEMS, OBJECT, TEXT, count, dup, header, is_alone, layout, tes_drop, tes_new, tes_release};
 
 type Word = i64;

@@ -99,7 +99,23 @@ let must what program arguments =
 let object_writer = "tessera-object"
 let for_the_linker = [ "tessera-runtime.o"; "tessera-libc.so" ]
 
-let commands ~backend target =
+(* What a program with std.http needs beside that: https and all that belongs to it. No other program is linked with it, or waits until it is built. *)
+let for_the_web = [ "tessera-web.o"; "tessera-web-libc.so" ]
+let with_web = List.hd for_the_linker :: for_the_web
+
+(* The names of functions stand at the beginning of the text for Cranelift, in front of the code. *)
+let needs_web code =
+  let wanted = "function import tes_http_" in
+  let size = String.length wanted in
+  let rec from i =
+    match String.index_from_opt code i '\n' with
+    | Some i when i + 1 + size > String.length code || String.sub code (i + 1) 4 = "code" -> false
+    | Some i -> String.sub code (i + 1) size = wanted || from (i + 1)
+    | None -> false
+  in
+  String.starts_with ~prefix:wanted code || from 0
+
+let commands ?(web = false) ~backend target =
   let object_file = target ^ ".o" in
   let symbols = if Sys.getenv_opt "TESSERA_SYMBOLS" = None then [ "-s" ] else [] in
   [
@@ -109,7 +125,9 @@ let commands ~backend target =
       "ld",
       symbols
       @ [ "--gc-sections"; "-pie"; "-z"; "noexecstack"; "-dynamic-linker"; "/lib64/ld-linux-x86-64.so.2"; "-o"; target; object_file ]
-      @ List.map (Filename.concat backend) for_the_linker );
+      (* All names of libc at the start: ld leaves an empty place where Rust would have asked for memory of a thread, and the loader refuses that one if it fills them later. *)
+      @ (if web then [ "-z"; "now" ] else [])
+      @ List.map (Filename.concat backend) (if web then with_web else for_the_linker) );
   ]
 
 (* The length stands in front of each part, so that nothing can move from one part into the next. *)
@@ -202,12 +220,29 @@ let versions () =
    With TESSERA_KEEP_CODE=0 nothing is kept, and nothing that is kept is used. *)
 let kept_code () = if Sys.getenv_opt "TESSERA_KEEP_CODE" = Some "0" then [] else [ cache_folder "code" ]
 
+(* As backend/build writes it: the digest of what the part for std.http is made from. *)
+let web_sources backend = match try_read (Filename.concat backend "web-sources") with Ok text -> text | Error _ -> ""
+
+(* The first program that needs it waits for this. *)
+let build_web backend =
+  let is_there () = List.for_all (fun name -> Sys.file_exists (Filename.concat backend name)) for_the_web && try_read (Filename.concat backend "web-of") = Ok (web_sources backend) in
+  if not (is_there ()) then (
+    let build = Filename.concat (Filename.dirname (Filename.dirname backend)) "build" in
+    let missing = "the part for std.http is missing; run: backend/build web" in
+    if not (Sys.file_exists build) then raise (Failed missing);
+    flush_all ();
+    match Unix.waitpid [] (Unix.create_process build [| build; "web" |] Unix.stdin Unix.stderr Unix.stderr) with
+    | _, Unix.WEXITED 0 when is_there () -> ()
+    | _ -> raise (Failed missing))
+
 (* `code`: the text for Cranelift. `here`: changes the words, for another runtime. *)
 let link_text ?(here = Fun.id) code target =
   let backend = Lazy.force backend in
+  let web = needs_web code in
+  if web then build_web backend;
   write_file (target ^ ".clif") code;
   let start (what, program, words) = must what program (List.map here words @ if Filename.basename program = object_writer then kept_code () else []) in
-  List.iter start (commands ~backend target);
+  List.iter start (commands ~web ~backend target);
   Sys.remove (target ^ ".clif");
   Sys.remove (target ^ ".o")
 

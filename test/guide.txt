@@ -666,7 +666,7 @@ test "a sign"
   assert length("\\d") = 2
 -- good
 
-== not built, `std.io.printError`, `stdin`, `stderr`, `net`, `task`: effects
+== not built, `std.io.printError`, `stdin`, `stderr`, `task`: effects
 warn(text: String) → Result Unit IOError ← std.io.printError(text)
 a() → I64
   uses stdin
@@ -674,17 +674,13 @@ a() → I64
 b() → I64
   uses stderr
   ← 1
-c() → I64
-  uses net
-  ← 1
 d() → I64
   uses task
   ← 1
 -- 1:44: there is no std.io.printError, or it is not built yet
--- 3:8: the effect stdin is not built yet, only args, env, stdout, fs.read, fs.write, fs.remove, process, random, time
--- 6:8: the effect stderr is not built yet, only args, env, stdout, fs.read, fs.write, fs.remove, process, random, time
--- 9:8: the effect net is not built yet, only args, env, stdout, fs.read, fs.write, fs.remove, process, random, time
--- 12:8: the effect task is not built yet, only args, env, stdout, fs.read, fs.write, fs.remove, process, random, time
+-- 3:8: the effect stdin is not built yet, only args, env, stdout, fs.read, fs.write, fs.remove, process, net, random, time
+-- 6:8: the effect stderr is not built yet, only args, env, stdout, fs.read, fs.write, fs.remove, process, net, random, time
+-- 9:8: the effect task is not built yet, only args, env, stdout, fs.read, fs.write, fs.remove, process, net, random, time
 
 == until then: the input
 main(input: String) → String ← input
@@ -694,6 +690,24 @@ main(input: String) → String ← input
 main() → Result Unit std.cli.Exit ←
   message ← "this goes to stderr"
   Err(std.cli.exit(1, message))
+-- good
+
+== not built, `std.http.post`, `std.http.siteWith`: the rest of the web
+sent(site: std.http.Site) → Result String std.http.Error
+  uses net
+  ← std.http.post(site, "/", "text")
+keyed() → Result std.http.Site std.http.Error ← std.http.siteWith("https://a.example", Dict.from([]))
+-- 3:5: there is no std.http.post, or it is not built yet
+-- 4:49: there is no std.http.siteWith, or it is not built yet
+
+== until then: a site without a key, and one for a test
+today(site: std.http.Site) → Result String std.http.Error
+  uses net
+  ← std.http.get(std.http.within(site, 5), "/today")
+answer(request: std.http.Request) → Result std.http.Answer std.http.Error ← Ok(std.http.answer(200, request.path))
+test today
+  must(std.http.site("https://a.example")) ⇒ Err(std.http.Error.NoAnswer("a test has no network; std.http.pretend makes a site for it"))
+  must(std.http.pretend("https://a.example", answer)) ⇒ Ok("/today")
 -- good
 
 == not built, `std.env.secret`: a secret

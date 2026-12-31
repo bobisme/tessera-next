@@ -56,6 +56,7 @@
 #   ./check explained [COUNT]    is it true what tessera explain memory says? COUNT programs that share arrays, half as many loops over commands, a tenth as many
 #                                random ones, and programs/ here, against what the runtime counts. 300 (without COUNT) take half a minute. See test/explained.ml
 #   ./check explained FILE [INPUT… | -- WORDS]    the same for this program
+#   ./check web                  std.http against servers of our own on this machine, good ones and all kinds of bad ones: 12 seconds. Also in ./check all. See test/web.py
 #   ./check tessera WORDS...     builds the compiler and starts it, with limits: ./check tessera run a.tes
 #
 # Plain `dune test` in a maw workspace would test the main checkout, since dune looks for the outermost project.
@@ -122,6 +123,11 @@ if [ -z "$TESSERA_LIMITED" ]; then
   fi
   if [ $code = 0 ] && [ -n "$TESSERA_TEST_ALL" ]; then
     $scope -p RuntimeMaxSec=60 "$PWD/check" links &
+    wait $!
+    code=$?
+  fi
+  if [ $code = 0 ] && [ -n "$TESSERA_TEST_ALL" ]; then
+    $scope -p RuntimeMaxSec=120 "$PWD/check" web &
     wait $!
     code=$?
   fi
@@ -192,6 +198,7 @@ case "$1" in
   land) compiler; python3 test/since.py && exec python3 test/landing.py ;;
   throws) compiler; limit 3600; cd test && exec ../_build/default/test/throws.exe "$2" "$3" ;;
   ends) compiler; limit 600; exec ./_build/default/test/always_ends.exe "$2" "$3" ;;
+  web) compiler; exec python3 test/web.py ;;
   names) compiler; exec python3 test/names.py "$2" "$3" ;;
   json) compiler; exec python3 test/json_python.py "$2" "$3" ;;
   tokens | tree | library) compiler; limit 120; cd test && exec ../_build/default/test/compare_tokens.exe "$1" "$2" "$3" "$here" ;;

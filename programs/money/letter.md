@@ -11,4 +11,4 @@ The package needs no permission, as before: leave your `tessera.permissions.toml
   A wrong currency is an `Err` now. `money.inverse(rate)` is the way back.
 - `isBig`: it says yes to 1,000 yen. What is your limit, in each currency? Write `money.isAtLeast(amount, limit)?`; it is an `Err` if the currencies differ.
 
-**New, if you want it:** `money.todaysRates(get, "EUR")?`. You write `get`, which asks a server of your choice for a path; `example/` shows it with `curl`.
+**New, if you want it:** `money.todaysRates(get, "EUR")?`. You write `get`, which asks a server of your choice for a path; `example/` shows it with `std.http`.

@@ -107,3 +107,8 @@ src/fmt.ml
 src/fmt.ml
 --       followed e true (fun () -> lay ~tight:true e indent 0 value); (* else its body would stand in the column of the arms *)
 ++       followed e false (fun () -> lay ~tight:true e indent 0 value); (* else its body would stand in the column of the arms *)
+
+== the body of a function that is a condition takes the then with it
+src/fmt.ml
+-- (fun () -> lay ~tight:(ends_in_lambda test) e
+++ (fun () -> lay e

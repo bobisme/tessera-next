@@ -1,6 +1,8 @@
 [workspace]
 members = ["object", "runtime"]
 resolver = "3"
+# It has a lock file of its own: see its Cargo.toml.
+exclude = ["web"]
 
 [profile.release]
 panic = "abort"

@@ -479,7 +479,7 @@ let check_files ~reuse ~wanted ~helpers ~on_call ~on_dropped ~on_unused ~package
         Hashtbl.replace known source.name { source; facts; effects = Lazy.from_val effects; rest; changed = true; fresh = true; packed })
     defined;
   let all = List.filter_map (fun source -> Hashtbl.find_opt known source.name) sources in
-  let hides = Hashtbl.fold (fun name d found -> found || T.is_silent library_functions name d) checked.table false || List.exists (fun one -> one.facts.silent) all in
+  let hides = Hashtbl.fold (fun name d found -> found || (T.is_silent library_functions name d && not (Hashtbl.mem library_functions (name ^ ".shown"))) (* the library's way: T.own_text *)) checked.table false || List.exists (fun one -> one.facts.silent) all in
   (* ---- what only all files together show ---- *)
   let added = Hashtbl.create 64 in
   let add one =

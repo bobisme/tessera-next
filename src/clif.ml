@@ -35,10 +35,11 @@ type numbers = {
   data : (string, int) Hashtbl.t;
   mutable data_list : string list;
   counting : counting option;
+  mutable is_test : bool; (* the program runs tests *)
   mutable has_brackets : bool; (* somebody uses task.bracket, so the program looks whether a signal came *)
 }
 
-let numbers ?counting kinds = { counting; kinds; sizes = Hashtbl.create 64; functions = Hashtbl.create 64; function_list = []; data = Hashtbl.create 64; data_list = []; has_brackets = false }
+let numbers ?counting kinds = { counting; kinds; sizes = Hashtbl.create 64; functions = Hashtbl.create 64; function_list = []; data = Hashtbl.create 64; data_list = []; is_test = false; has_brackets = false }
 
 let function_number n kind name =
   (* A program may have a function that is called like one of the runtime. *)
@@ -210,7 +211,8 @@ let function_name s name =
 
 let runtime_name s name count =
   known s.used name @@ fun () ->
-  let name = "tes_" ^ name in
+  (* A test reaches no network, so it needs nothing of backend/web either. *)
+  let name = (if s.n.is_test && String.starts_with ~prefix:"http_" name then "tes_no_" else "tes_") ^ name in
   let i = function_number s.n "import" name in
   declare s "fn" ("import " ^ name) (fun () -> String.concat "" [ "colocated u0:"; string_of_int i; " "; signature s count "system_v" ])
 
@@ -893,6 +895,7 @@ let program ?counting (functions, kinds) =
   in
   Option.iter (fun counting -> List.iter (note_function counting) functions) counting;
   List.iter (fun (f : Core.func) -> Hashtbl.replace n.sizes f.name (List.length f.params, f.results)) functions;
+  n.is_test <- List.exists (fun (f : Core.func) -> f.name = Core.entry && mentions (function Runtime ("tests", _, _) -> true | _ -> false) f.body) functions;
   n.has_brackets <- List.exists (fun (f : Core.func) -> mentions (function Runtime (("task_enter" | "task_all"), _, _) -> true | _ -> false) f.body) functions;
   let code = Out.create 65536 in
   List.iter (func n code) functions;

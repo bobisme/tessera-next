@@ -1,0 +1,64 @@
+== a redirect to another port of the same server is followed
+lib/prelude.tes
+--         isSame ← ¬contains(place, "@") ∧ http.server(isSecure, place) = Ok(server)
+++         isSame ← ¬contains(place, "@") ∧ map(http.server(isSecure, place), other ↦ (other.name, other.isSecure)) = Ok((server.name, server.isSecure))
+
+== a redirect from https to http is followed
+lib/prelude.tes
+--         isSame ← ¬contains(place, "@") ∧ http.server(isSecure, place) = Ok(server)
+++         isSame ← ¬contains(place, "@") ∧ map(http.server(isSecure, place), other ↦ (other.name, other.port)) = Ok((server.name, server.port))
+
+== an address with a password in it is repeated in the message
+lib/prelude.tes
+--   if contains(address, "@") then Err("an address has no name or password in it: whoever sees it would have them. Leave out what stands in front of the @")
+++   if contains(address, "@") then Err(f"an address has no name or password in it: {address}")
+
+== a number that the system would take for an address is a name
+lib/prelude.tes
+--   all(runes, isDigit) ∨ (startsWith(part, "0x") ∧ all(drop(runes, 2), r ↦ isDigit(r) ∨ 'a' ≤ r ≤ 'f'))
+++   all(runes, isDigit)
+
+== a path may end the line of the request
+lib/prelude.tes
+--   else match find(toRunes(path), r ↦ ¬('!' ≤ r ≤ '~'))
+++   else match find(toRunes(path), r ↦ r > '~' ∨ r = ' ')
+
+== a sixth redirect is followed
+lib/prelude.tes
+--         if left = 0 then Err(http.Error.BadAnswer(f"{site.server.name}: more than 5 redirects, the last one from {String.shortened(http.withoutQuery(path), 0, "")}"))
+++         if left < 0 then Err(http.Error.BadAnswer(f"{site.server.name}: more than 5 redirects, the last one from {String.shortened(http.withoutQuery(path), 0, "")}"))
+
+== the words of a server reach the terminal as they are
+lib/prelude.tes
+--   0..=31 | 127..=159 | 1564 | 8206 | 8207 | 8232..=8238 | 8294..=8297 → '?'
+++   127..=159 | 1564 | 8206 | 8207 | 8232..=8238 | 8294..=8297 → '?'
+
+== a test asks a real server
+src/clif.ml
+--   let name = (if s.n.is_test && String.starts_with ~prefix:"http_" name then "tes_no_" else "tes_") ^ name in
+++   let name = (if s.n.is_test && String.starts_with ~prefix:"HTTP_" name then "tes_no_" else "tes_") ^ name in
+
+== a package may ask servers without a permission
+src/permissions.ml
+--         let is_allowed what = what = "process" || match allowed with Some one -> List.mem what one.Manifest.allowed | None -> false in
+++         let is_allowed what = what = "process" || what = "net" || match allowed with Some one -> List.mem what one.Manifest.allowed | None -> false in
+
+== a type of the library counts as one that hides its text
+src/check.ml
+-- (T.is_silent library_functions name d && not (Hashtbl.mem library_functions (name ^ ".shown")))
+++ (T.is_silent library_functions name d)
+
+== a sign whose small letter is a k is taken for a k in the name of a server
+lib/prelude.tes
+--     small ← http.nameOf(if all(toRunes(name), r ↦ codePoint(r) < 128) then lower(name) else name)?
+++     small ← http.nameOf(lower(name))?
+
+== a password behind a colon is repeated in the message
+lib/prelude.tes
+--       shown ← if contains(place, ":") then "this" else String.quoted(http.withoutQuery(address))
+++       shown ← String.quoted(http.withoutQuery(address))
+
+== a long body is cut in the middle of a character
+lib/prelude.tes
+--  → I64 ← if 128 ≤ String.byteAt(text, i) < 192 then http.runeStart(text, i - 1) else i
+++  → I64 ← i

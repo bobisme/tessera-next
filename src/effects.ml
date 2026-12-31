@@ -275,7 +275,7 @@ let calls_it given who =
   go [ who ]
 
 (* On a disk of its own, that is empty at first. *)
-let in_a_test = [ "fs.read"; "fs.write"; "fs.remove" ]
+let in_a_test = [ "fs.read"; "fs.write"; "fs.remove"; "net" (* no server, only what std.http.pretend makes: Clif.runtime_name *) ]
 
 (* Is nothing wrong in this file, so that check_effects has no message? If that is so for each file of a program, a function does no more than its signature says, by what the functions
    say that it mentions. So this hangs on the code of the file and on signatures. Only `given` looks into other functions. `says`: the effects in the signature of a function. *)

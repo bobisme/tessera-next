@@ -62,6 +62,24 @@ type std.http.Error ← NoAnswer(String) | TimedOut | Untrusted(String) | Status
 
 `std.url.encode(text)` leaves letters, digits and `-._~` as they are and writes all other bytes as `%20`, so also `/`, `&` and `+`. `std.url.decode` gives a `Result`.
 
+## Built on 2026-12-31: the first piece
+
+`site`, `within`, `get`, `pretend` with `answer` and `redirect`, https, the limits and the errors. The guide keeps its "proposed" until Bob has agreed. What is other than above, and why:
+
+- **`backend/web`** is a crate of its own with its own lock file, linked beside the normal runtime and not in place of it. `backend/build web` builds it when the first program needs it, about 25 s, and keeps it in `~/.cache/tessera/web` under a digest of all
+  that it is made from; another workspace only copies it. All 55 programs here that have a `main` were the same to the byte before and after. A program with it has 1.7 MB.
+- **Two more errors:** `BadAddress(String)` for an address or a path that nobody can ask for, and `BadAnswer(String)` for a server that does not follow the rules of HTTP. `TimedOut` has words too, since the message has to say who was late.
+- **An answer with a wrong length, two lengths, a header without a colon or a line without `\r\n` is refused** and not repaired: two readers who repair differently see two answers.
+- **An address has one way to be written.** Small letters come by themselves; a dot at the end, `2130706433`, `0x7f.1` and `0177.0.0.1` are refused, so that a permission for one name cannot be got round by another. IPv6 in brackets is not built.
+- **`HTTPS_PROXY`** and the like are not obeyed, and the error of a connection that fails says so, with the name of the variable and not its value.
+- **`within(site, seconds)`** in place of a field of `siteWith`: 1 to 3600 seconds.
+- **Permission:** for now a package needs `uses = ["net"]` as soon as its code calls `get`, also on a `Site` that it was handed. That asks for more than the text above and never for less; it changes with the names of servers.
+- **Two ways round the permission, for when it names servers:** a program that hands `std.http.get` itself to a package, or calls `get` with a `Site` that a package has made, answers for it, as for every function that is handed on. So the entry has to count
+  where `site` is called, and not where `get` is.
+- **A name goes to the system as it stands,** so `search corp.example` in `/etc/resolv.conf` can make `gone.example` into `gone.example.corp.example`, as with `curl`. With a dot at the end it would not, but then `/etc/hosts` is not asked. With https the certificate
+  settles it; with http nothing does.
+- **Tests:** `test/good/http.tes` without a network, `./check web` with servers of our own, 12 seconds, also in `./check all`.
+
 ## The smallest first piece
 
 `std.http.site`, `std.http.get` with all limits above, https, the errors, `pretend`, and `net` as an effect. That is all that `convert` needs: its currency is three letters from A to Z, so not even `std.url`. Then, each by itself: `std.url` and `post`;

@@ -5,35 +5,48 @@
 # The only server this program talks to. Put in your own.
 server ← "https://rates.example.com"
 
-# The library has no https yet, so curl asks. It is this program that starts it, not the package money.
-fetch(path: String) → Result String String
-  uses process
+# The package gets a function that asks this one server, so it needs no permission for the net.
+converted(text: String, currency: String, site: std.http.Site) → Result String String
+  uses net
   ←
-  options ← ["--fail", "--silent", "--show-error", "--max-time", "10"]
-  mapErr(std.process.run("curl", [..options, f"{server}{path}"]), why ↦ f"{why}")
-
-converted(
-  text: String,
-  currency: String,
-  get: String → Result String String,
-) → Result String String ←
   amount ← money.Amount.parse(text)?
-  rates ← context(money.todaysRates(get, amount.currency), f"rates from {server}")?
+  get(path: String) → Result String String ← mapErr(std.http.get(site, path), why ↦ f"{why}")
+  rates ← context(money.todaysRates(get, amount.currency), "today's rates")?
   changed ← money.exchange(amount, money.rateTo(rates, currency)?)?
   Ok(money.toText(changed))
 
 main() → Result Unit (std.cli.Exit | IOError)
-  uses args, process, stdout
+  uses args, net, stdout
   ←
   match std.cli.args()
     [text, currency] →
-      result ← mapErr(converted(text, currency, fetch), why ↦ std.cli.exit(1, why))?
+      site ← mapErr(std.http.site(server), why ↦ std.cli.exit(1, f"{why}"))?
+      result ←
+        mapErr(converted(text, currency, std.http.within(site, 10)), why ↦ std.cli.exit(1, why))?
       std.io.print(result)
     _ → Err(std.cli.exit(2, "usage: convert \"12.50 EUR\" USD"))
 
-test "with an answer written down"
-  get(_: String) → Result String String ←
-    Ok("{\"base\": \"EUR\", \"day\": \"2026-12-27\", \"rates\": {\"USD\": 1.08}}")
-  assert converted("12.50 EUR", "USD", get) = Ok("13.50 USD")
-  assert converted("12.50 EUR", "SEK", get) = Err("no rate from EUR to SEK")
-  assert converted("12.50", "SEK", get) = Err("\"12.50\" is not an amount such as 12.50 EUR")
+# As the real server answers, without a network.
+answer(request: std.http.Request) → Result std.http.Answer std.http.Error ←
+  match request.path
+    "/rates?base=EUR" → Ok(std.http.answer(
+      200,
+      "{\"base\": \"EUR\", \"day\": \"2026-12-27\", \"rates\": {\"USD\": 1.08}}",
+    ))
+    "/rates?base=SEK" → Err(std.http.Error.TimedOut("no answer within 10 seconds"))
+    "/rates?base=USD" → Ok(std.http.redirect(302, "https://elsewhere.example/rates"))
+    _ → Ok(std.http.answer(404, "no such base"))
+
+test "with a server that is none"
+  site ← must(std.http.pretend(server, answer))
+  assert converted("12.50 EUR", "USD", site) = Ok("13.50 USD")
+  assert converted("12.50 EUR", "SEK", site) = Err("no rate from EUR to SEK")
+  assert converted("12.50", "SEK", site) = Err("\"12.50\" is not an amount such as 12.50 EUR")
+  assert converted("1.00 SEK", "EUR", site) = Err("today's rates: no answer within 10 seconds")
+  assert converted("1.00 NOK", "EUR", site) = Err(
+    "today's rates: the server answered with the code 404: no such base"
+  )
+  assert converted("1.00 USD", "EUR", site) is Err(_)
+
+test "the address above is one"
+  assert std.http.site(server) is Ok(_)

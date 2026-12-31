@@ -16,7 +16,7 @@ let money () =
   good_file ~others:[ "amounts.tes"; "rates.tes"; "server.tes" ] "../programs/money/src/lib.tes";
   in_program "before.tes" ~tests:1 [];
   (* What it does before it asks a server. *)
-  in_program "main.tes" ~tests:1
+  in_program "main.tes" ~tests:2
     [ ([], "usage: convert \"12.50 EUR\" USD\n(code 2)"); ([ "12.5 EUR"; "USD" ], "\"12.5 EUR\" is not an amount such as 12.50 EUR\n(code 1)") ]
 
 let () = part __FILE__ ~side:"other files with tests" money

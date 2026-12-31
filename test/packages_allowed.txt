@@ -531,3 +531,22 @@ pub b(name: String) → Bool
   ← std.process.run(name, []) is Ok(_)
 -- p/src/lib.tes:3:5: the package p starts a program whose name is no text in the call, so nobody can allow it; this program gets there from app/src/main.tes:3
 -- p/src/lib.tes:6:5: the package p starts a program whose name is no text in the call, so nobody can allow it; this program gets there from app/src/main.tes:3
+
+== a package that asks a server, also one that it was handed
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+p = { path = "../p" }
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses net, stdout
+  ← std.io.print(f"{p.today(must(std.http.site("https://a.example")))}")
+--- p/tessera.toml
+[package]
+name = "p"
+--- p/src/lib.tes
+pub today(site: std.http.Site) → Result String std.http.Error
+  uses net
+  ← std.http.get(site, "/today")
+-- p/src/lib.tes:3:5: the package p uses net; this program gets there from app/src/main.tes:3. Only the owner of the project decides whether it may: ask before you write uses = ["net"] below [p] in app/tessera.permissions.toml

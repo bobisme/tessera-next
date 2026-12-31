@@ -25,9 +25,9 @@
 | `std.fs.readAt`; single bytes of a `Bytes`, and a way from it to a text | `std.fs.chunks` reads any file in pieces, from its beginning |
 | `r"[a-z]+"`, a text in which a backslash is an ordinary character | `"\\d"`, with `\` written twice |
 | a main with other parameters than one text, which reads them as JSON | `main(input: String) → String`, and `(Array I64).fromJson(input)` |
-| `std.io.printError`, and the effects `stdin`, `stderr`, `net` and `task` | `main(input: String) → String` takes the input, and `Err(std.cli.exit(1, message))` from `main` prints to stderr |
+| `std.io.printError`, and the effects `stdin`, `stderr` and `task` | `main(input: String) → String` takes the input, and `Err(std.cli.exit(1, message))` from `main` prints to stderr |
 | `std.env.secret` | `std.env.get("HOME")` |
-| `Secret`, `expectFailure`, `std.http`, `std.json`, `std.net`, `std.regex`, `std.stats`, `std.test`, `std.url` | nothing yet |
+| `Secret`, `expectFailure`, `std.http.post`, `std.http.siteWith`, `std.json`, `std.net`, `std.regex`, `std.stats`, `std.test`, `std.url` | nothing yet |
 | `std.time.sleep`, `std.time.seconds`, `-` between two Timestamps | `std.time.now()`, and `<` between two |
 
 `tessera check --fix` is not built yet either. Without it `check` says at the place of a mistake what to write there, if there is one repair.
@@ -653,7 +653,7 @@ test "the folder is gone"
 
 - To wait for several programs at the same time: `std.task.mapConcurrent(items, limit, f)` gives the same array as `map(items, f)`, while at most
   `limit` of the calls are under way. An `Err` is an answer like any other, and the others go on; `tryMap(answers, one ↦ one)` gives the first one, or all values.
-  - The calls take turns in one thread, so a calculation gets no faster. **One gives way to another only while it waits for a program of `std.process`, or for its turn with `std.process.show`.
+  - The calls take turns in one thread, so a calculation gets no faster. **One gives way to another only while it waits for a program of `std.process` or a server of `std.http`, or for its turn with `std.process.show`.
     That is a promise:** it never does so for a file, for what is printed or in a calculation. So reading a file and then writing it stays together, with nothing in between.
   - A mistake that stops the program cancels the other calls, and their brackets are released, with `Err(Canceled)`. The message is that of the first item that stops, as with `map`: so the
     calls for items in front of it still go on to their end, and only those behind it end at once. Ctrl-C cancels all of them.
@@ -1258,10 +1258,12 @@ type Post ← ⟨id: I64, created: std.date.Date⟩              # what the prog
 toPost(p: PostJson) → Result Post std.date.DateError ← Ok(⟨id: p.id, created: std.date.Date.parse(p.created_at)?⟩)
 ```
 
-The web *(proposed; today only servers on the same machine can be reached, without https)*: `site ← std.http.site(address)?`
+The web *(proposed; `std.http.site`, `within`, `get` and `pretend` can be tried)*: `site ← std.http.site(address)?`
 leads to one server. `std.http.get(site, path)` and
 `std.http.post(site, path, body: String)` give a `Result String std.http.Error`. A redirect on the same server is followed; every other code
-outside of 200 to 299 is `Err(Status(code, body))`. No answer is `Err(NoAnswer)` or `Err(TimedOut)`.
+outside of 200 to 299 is `Err(Status(code, body))`. No answer is `Err(NoAnswer(why))`, or after 30 seconds `Err(TimedOut(why))`; `std.http.within(site, 5)` gives it 5.
+`https://` is checked against the certificates of the system. In a test nobody is asked: `std.http.pretend(address, request ↦ Ok(std.http.answer(200, "text")))` makes a
+site whose answers come from a function of `request.path`.
 `std.http.siteWith(address, headers: Dict String (Secret String))` when each request needs a key. `std.url.encode(text)` for what goes into a path.
 
 Only what this page shows is promised. Other modules, such as `std.task`, `std.net` and `std.json`, are experimental, and so is

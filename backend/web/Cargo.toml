@@ -1,0 +1,23 @@
+# What std.http needs of the system: see src/lib.rs. A workspace of its own, so that nothing of it is built, or in the lock file, for all other programs. backend/build web builds it.
+[package]
+name = "tessera-web"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+test = false
+doctest = false
+
+[dependencies]
+libc = "0.2"
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
+
+[profile.release]
+panic = "abort"
+debug = false
+codegen-units = 1
+lto = "fat"
+
+[workspace]

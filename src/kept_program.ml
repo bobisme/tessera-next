@@ -44,8 +44,8 @@ let key ~setup path =
 let folder () = Build.cache_folder "programs"
 let is_on () = Build.kept_code () <> []
 
-(* The compiler, the object writer, the runtime and the linker. *)
-let setup () = Build.digest [ Build.compiler (); Build.setup () ]
+(* The compiler, the object writer, the runtime, what std.http needs, and the linker. *)
+let setup () = Build.digest [ Build.compiler (); Build.setup (); Build.web_sources (Lazy.force Build.backend) ]
 
 (* The program, what is known about it as text, the length of that in 8 bytes, a digest of all of it and of the name. *)
 let whole key program seen =

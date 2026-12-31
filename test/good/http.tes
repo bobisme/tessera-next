@@ -1,0 +1,147 @@
+# std.http without a network: addresses, paths, codes and redirects, which are the same for a real server. test/web.py asks real ones.
+
+# What a site says to be, or why there is none.
+shown(address: String) → String ← match std.http.site(address)
+  Ok(site) → f"{site}"
+  Err(why) → f"{why}"
+
+test shown
+  "https://rates.example.com" ⇒ "Site(https://rates.example.com)"
+  "HTTPS://Rates.Example.COM:443/" ⇒ "Site(https://rates.example.com)"
+  "http://localhost:80" ⇒ "Site(http://localhost)"
+  "http://localhost:443" ⇒ "Site(http://localhost:443)"
+  "https://10.0.0.255:8443" ⇒ "Site(https://10.0.0.255:8443)"
+  "https://a_b.xn--bcher-kva.example" ⇒ "Site(https://a_b.xn--bcher-kva.example)"
+
+wrong(address: String) → String ← match std.http.site(address)
+  Ok(site) → f"accepted: {site}"
+  Err(BadAddress(why)) → why
+  Err(_) → "another error"
+
+test "an address in which a password can be is not repeated"
+  for address in ["https://user:key@example.com", "https://key@example.com/", "https//user:key@example.com", "https://user:k/ey@example.com", "user:key@x"]
+    assert wrong(address) = "an address has no name or password in it: whoever sees it would have them. Leave out what stands in front of the @"
+
+test wrong
+  "" ⇒ "an address begins with https:// or http://, as in https://example.com, but not \"\""
+  "example.com" ⇒ "an address begins with https:// or http://, as in https://example.com, but not \"example.com\""
+  "ftp://example.com" ⇒ "an address begins with https:// or http://, as in https://example.com, but not \"ftp://example.com\""
+  "https:/≤x" ⇒ "an address begins with https:// or http://, as in https://example.com, but not \"https:/≤x\""
+  "https://example.com/v1" ⇒ "a site is a whole server: write std.http.site(\"https://example.com\"), and the rest with each std.http.get"
+  "https://example.com?x" ⇒ "a site is a whole server: write std.http.site(\"https://example.com\"), and the rest with each std.http.get"
+  "https://example.com\\x" ⇒ "a site is a whole server: write std.http.site(\"https://example.com\"), and the rest with each std.http.get"
+  "https://" ⇒ "\"https://\" is no address: the name of the server is missing"
+  "https://example.com." ⇒ "\"https://example.com.\" is no address: the name ends with a dot; leave it out"
+  "example.com/a?key=1" ⇒ "an address begins with https:// or http://, as in https://example.com, but not \"example.com/a?…\""
+  "http://me:secret" ⇒ "this is no address: a port is a number from 1 to 65535"
+  "http://me:secret/x" ⇒ "this is no address: a port is a number from 1 to 65535"
+  "https://?key=1" ⇒ "\"https://?…\" is no address: the name of the server is missing"
+  "https://K.example" ⇒ "\"https://K.example\" is no address: the name of a server has only the letters a to z, digits, - and dots; one with other letters has a form that begins with xn--"
+  "https://[::1]" ⇒ "this is no address: addresses with colons, IPv6, are not built yet; a name that leads to one works"
+  "https://bücher.example" ⇒ "\"https://bücher.example\" is no address: the name of a server has only the letters a to z, digits, - and dots; one with other letters has a form that begins with xn--"
+
+test "names, numbers and ports that have only one way to be written"
+  for place in ["2130706433", "127.1", "0177.0.0.1", "0x7f.0.0.1", "127.0.0.0x1", "1.2.3.256", "1.2.3.4.5", "example.0x7F", "0x", "a..b", ".a", "a b", "a%2eb", "a\nb"]
+    assert ¬startsWith(wrong(f"https://{place}"), "accepted")
+  for port in ["", "0", "080", "65536", "99999999999999999999", "+80", "-1", "8 0", "80:80", "x"]
+    assert ¬startsWith(wrong(f"https://a.b:{port}"), "accepted")
+  assert shown("https://a.b:65535") = "Site(https://a.b:65535)"
+
+# A server that knows a few paths.
+server(request: std.http.Request) → Result std.http.Answer std.http.Error ←
+  leads(code: I64, location: String) → Result std.http.Answer std.http.Error ← if 300 ≤ code ≤ 399 then Ok(std.http.redirect(code, location)) else Err(std.http.Error.TimedOut(""))
+  match split(request.path, "→")
+    ["/"] → Ok(std.http.answer(200, "home"))
+    ["/a/b?c=d"] → Ok(std.http.answer(299, "deep"))
+    ["/none"] → Ok(std.http.answer(404, "\n  nothing \0here  \nmore"))
+    ["/empty"] → Ok(std.http.answer(500, ""))
+    ["/kept"] → Ok(std.http.answer(304, ""))
+    ["/silent"] → Err(std.http.Error.TimedOut("too late"))
+    ["/long"] → Ok(std.http.answer(400, repeated("≤", 3000)))
+    ["/longer"] → Ok(std.http.answer(400, repeated("x", 9000)))
+    ["/300"] → leads(300, "/")
+    ["/nowhere"] → Ok(std.http.answer(302, "no address"))
+    ["/round"] → leads(302, "/round")
+    [path] →
+      match split(path, "=")
+        ["/count?n", "0"] → Ok(std.http.answer(200, "arrived"))
+        ["/count?n", n] → leads(307, f"/count?n={must(I64.parse(n)) - 1}")
+        _ → Ok(std.http.answer(200, f"asked for {path}"))
+    _ → Ok(std.http.answer(500, ""))
+
+repeated(text: String, count: I64) → String ←
+  if count = 0 then ""
+  else
+    half ← repeated(text, floorDiv(count, 2))
+    if remainder(count, 2) = 0 then f"{half}{half}" else f"{half}{half}{text}"
+
+asked(path: String) → Result String std.http.Error
+  uses net
+  ← std.http.get(must(std.http.pretend("https://a.example:8443", server)), path)
+
+test "codes"
+  assert asked("/") = Ok("home")
+  assert asked("/a/b?c=d") = Ok("deep")
+  assert asked("/none") = Err(std.http.Error.Status(404, "\n  nothing \0here  \nmore"))
+  assert f"{asked("/none")}" = "Err(the server answered with the code 404: nothing ?here)"
+  assert f"{asked("/empty")}" = "Err(the server answered with the code 500)"
+  assert asked("/kept") = Err(std.http.Error.Status(304, ""))
+  assert asked("/300") = Err(std.http.Error.Status(300, ""))
+  assert asked("/nowhere") = Err(std.http.Error.Status(302, "no address"))
+  assert asked("/silent") = Err(std.http.Error.TimedOut("too late"))
+
+test "limits"
+  assert asked("/long") = Err(std.http.Error.Status(400, repeated("≤", 2730)))
+  assert asked("/longer") = Err(std.http.Error.Status(400, repeated("x", 8192)))
+  assert asked("/count?n=5") = Ok("arrived")
+  assert f"{asked("/count?n=6")}" = "Err(a.example: more than 5 redirects, the last one from /count?…)"
+  assert f"{asked("/round")}" = "Err(a.example: more than 5 redirects, the last one from /round)"
+
+# Where a redirect from /a/b?c leads.
+leads(location: String) → String
+  uses net
+  ←
+  answers(request: std.http.Request) → Result std.http.Answer std.http.Error ←
+    if request.path = "/a/b?c" then Ok(std.http.redirect(302, location)) else Ok(std.http.answer(200, request.path))
+  match std.http.get(must(std.http.pretend("https://a.example:8443", answers)), "/a/b?c")
+    Ok(path) → path
+    Err(Redirected(address)) → f"elsewhere: {address}"
+    Err(why) → f"{why}"
+
+test "a redirect on the same server"
+  for (location, path) in [("/", "/"), ("/x/y?z=/../w", "/x/y?z=/../w"), ("x", "/a/x"), ("x/", "/a/x/"), ("?d", "/a/b?d"), (".", "/a/"), ("..", "/"), ("../../../x", "/x"), ("./x", "/a/x"), ("/x/./y/../z", "/x/z"), ("/x/..", "/"), ("/x/y/.", "/x/y/"), ("x:80", "elsewhere: x:80"), ("/x:80", "/x:80"), ("?x:80", "/a/b?x:80"), ("x?y=:", "/a/x?y=:"), ("/x#there", "/x"), ("//a.example:8443/x", "/x"), ("HTTPS://A.Example:8443", "/"), ("https://a.example:8443?x", "/?x"), ("https://a.example:8443/x#y", "/x"), ("/x//y", "/x//y"), ("https://a.example:8443\\@b.example/", "/\\@b.example/")]
+    assert leads(location) = path
+
+test "a redirect to another server"
+  for address in ["https://a.example/", "https://a.example:8444/", "http://a.example:8443/x", "https://b.example:8443/", "https://a.example.:8443/", "https://a.example:08443/", "https://a.example:8443.b/", "https://me@a.example:8443/", "https://a.example:8443@b.example/", "ftp://a.example:8443/", "javascript:x"]
+    assert leads(address) = f"elsewhere: {address}"
+  assert leads("//b.example/x") = "elsewhere: https://b.example/x"
+  assert leads("//a.example:8443@b.example") = "elsewhere: https://a.example:8443@b.example"
+  assert f"{std.http.Error.Redirected("https://me:key@b.example/")}" = "the server sends us to an address with a name or password in it, and std.http goes to no other server by itself, nor from https to http: if you trust that one, ask there with a std.http.site of its own"
+  assert startsWith(f"{std.http.Error.Redirected("https://b.example/x?key=1")}", "the server sends us to https://b.example/x?…, and")
+  assert startsWith(f"{std.http.Error.Redirected("https://b.example/@x")}", "the server sends us to https://b.example/@x, and")
+  assert length(f"{std.http.Error.Redirected(f"https://b.example/{repeated("x", 9000)}")}") < 400
+
+test "a redirect that leads nowhere"
+  for location in ["/a b", "/ü", "/a\nHost: b", "\\\\b.example/ü"]
+    assert leads(location) = "a.example: the answer leads elsewhere, but not to an address"
+
+test "paths that nobody can ask for"
+  for (path, why) in [
+    ("", "a path begins with /, as in /rates, but not \"\""),
+    ("rates?key=1", "a path begins with /, as in /rates, but not \"rates?…\""),
+    ("/a b?key=1", "a path has no blank: write %20 for it, in \"/a b?…\""),
+    ("/a\r\nHost: b", "a path has only the signs from ! to ~, and % with two digits for each byte of another one, not \"/a\\r\\nHost: b\""),
+    ("/ü", "a path has only the signs from ! to ~, and % with two digits for each byte of another one, not \"/ü\""),
+    ("/a#b", "what stands behind a # never goes to a server: leave it out, or write %23 for the sign itself"),
+  ]
+    assert asked(path) = Err(std.http.Error.BadAddress(why))
+
+test "without a network"
+  site ← must(std.http.site("https://a.example"))
+  assert std.http.get(site, "/") = Err(std.http.Error.NoAnswer("a test has no network; std.http.pretend makes a site for it"))
+  assert f"{std.http.within(site, 5)}" = "Site(https://a.example)"
+
+main() → Unit
+  uses stdout
+  ← must(std.io.print(shown("https://example.com")))

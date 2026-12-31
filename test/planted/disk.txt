@@ -106,10 +106,10 @@ backend/runtime/src/disk.rs
 
 == a test may do everything (disk in memory)
 src/effects.ml
--- let in_a_test = [ "fs.read"; "fs.write"; "fs.remove" ]
+-- let in_a_test = [ "fs.read"; "fs.write"; "fs.remove"; "net" (* no server, only what std.http.pretend makes: Clif.runtime_name *) ]
 ++ let in_a_test = [ "fs.read"; "fs.write"; "fs.remove"; "stdout" ]
 
 == a test may do nothing (disk in memory)
 src/effects.ml
--- let in_a_test = [ "fs.read"; "fs.write"; "fs.remove" ]
+-- let in_a_test = [ "fs.read"; "fs.write"; "fs.remove"; "net" (* no server, only what std.http.pretend makes: Clif.runtime_name *) ]
 ++ let in_a_test = [ "fs.write"; "fs.remove" ]

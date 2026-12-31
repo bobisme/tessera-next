@@ -1,0 +1,45 @@
+# Asks a server for all these paths, so many at the same time, for test/web.py: SECONDS LIMIT ADDRESS PATH...
+
+kind(why: std.http.Error) → String ← match why
+  BadAddress(_) → "BadAddress"
+  NoAnswer(_) → "NoAnswer"
+  TimedOut(_) → "TimedOut"
+  Untrusted(_) → "Untrusted"
+  BadAnswer(_) → "BadAnswer"
+  Status(code, body) → f"Status {code} {length(body)}"
+  Redirected(address) → f"Redirected {address}"
+  LimitExceeded → "LimitExceeded"
+  InvalidText → "InvalidText"
+  _ → "a new case"
+
+said(answer: Result String std.http.Error) → String ← match answer
+  Ok(text) if length(text) > 100 → f"Ok {length(text)}, and {String.from(take(reverse(toRunes(text)), 10))} is the end from behind"
+  Ok(text) → f"Ok \"{join(split(text, "\n"), "\\n")}\""
+  Err(why) → f"{kind(why)}: {why}"
+
+main() → Result Unit (std.cli.Exit | IOError)
+  uses args, stdout, net
+  ←
+  match std.cli.args()
+    [seconds, limit, address, ..paths] →
+      number(text: String) → I64 ← must(I64.parse(text))
+      site ← mapErr(std.http.site(address), why ↦ std.cli.exit(2, f"{why}"))?
+      patient ← std.http.within(site, number(seconds))
+      answers ← std.task.bracket((), _ ↦ std.task.mapConcurrent(paths, number(limit), path ↦ said(std.http.get(patient, path))), (_, _) ↦ must(std.io.print("released")))
+      for answer in answers
+        std.io.print(answer)?
+      Ok(())
+    _ → Err(std.cli.exit(2, "SECONDS LIMIT ADDRESS PATH..."))
+
+# Here, since the evaluator would need seconds for it.
+large(count: I64) → String ←
+  if count = 0 then ""
+  else
+    half ← large(floorDiv(count, 2))
+    if remainder(count, 2) = 0 then f"{half}{half}" else f"{half}{half}x"
+
+test "a pretended site has the same limit"
+  answer(request: std.http.Request) → Result std.http.Answer std.http.Error ← Ok(std.http.answer(200, large(if request.path = "/full" then 8388608 else 8388609)))
+  site ← must(std.http.pretend("https://a.example", answer))
+  assert map(std.http.get(site, "/full"), length) = Ok(8388608)
+  assert std.http.get(site, "/larger") = Err(std.http.Error.LimitExceeded)

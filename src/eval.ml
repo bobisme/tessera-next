@@ -1036,6 +1036,9 @@ and primitive program at id types arguments =
   | "fs.nextLine", [ S file ] -> I (Outside.next_line file)
   | "fs.nextChunk", [ S file; I size ] -> I (Outside.next_chunk file (Int64.to_int size))
   | "fs.line", [] -> S !Outside.line
+  (* Neither has a test, natively: backend/runtime/src/web.rs. *)
+  | "http.ask", _ -> A [| S "none"; S "a test has no network; std.http.pretend makes a site for it" |]
+  | "http.clock", [] -> I 0L
   | "hash.add", [ S state; S part ] -> S (Sha256.add state part)
   | "hash.finish", [ S state ] -> S (Sha256.finish state)
   | "Stream.hide", [ state ] -> P [ state ]

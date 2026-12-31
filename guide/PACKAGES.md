@@ -1,7 +1,7 @@
 # Writing a Tessera package
 
 > [WRITING.md](WRITING.md) comes first: it has the language and how to use a package. This page adds what you need when other people use your
-> code. Built are packages in a folder, `path = "../weather"`, and their permissions; versions, `replaced`, `deprecated`, `net` and `group` are not. *(proposed)* marks what is not decided.
+> code. Built are packages in a folder, `path = "../weather"`, and their permissions; versions, `replaced`, `deprecated`, `net` with the names of servers and `group` are not. *(proposed)* marks what is not decided.
 
 A package has a `tessera.toml`, and a `lib.tes` in its folder `src`. What stands there as `pub` is all that others can use, always as `weather.today`; every parameter and result of it
 needs a type. `pub type` offers a type with its fields and cases, and `pub opaque type` hides them. A line `pub self.forecast.today` or `pub Weather` offers what stands
@@ -34,7 +34,7 @@ A program that uses your package has to allow what it does outside of the progra
   wherever it was stored. Tasks need no permission, and neither does a file or a connection that somebody hands over.
 - A new version that needs more stops everybody who updates, and the message says so. Ask for as little as you can.
 
-*(The web is still proposed.)* With `net`, a package needs the permission to pick an address, not to use one that it is handed. So write a package that talks to a
+*(The web is still proposed. Today a package that calls `std.http.get` needs `uses = ["net"]`, also for a site that it is handed.)* With `net`, a package needs the permission to pick an address, not to use one that it is handed. So write a package that talks to a
 server in this way, and it needs no entry:
 
 ```tessera

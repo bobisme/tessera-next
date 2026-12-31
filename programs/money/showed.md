@@ -4,8 +4,9 @@
 [one that still has only the calls of 2.3.0](example/src/before.tes). What got in the way:
 
 1. **`replaced` and `deprecated` are not built**, and the guide says so. The old functions are plain ones with a comment, so `check` tells nobody that `read` has a new name; only [the letter](letter.md) does.
-2. **`std.http` is not built.** The package was to take a `std.http.Site`. Now it takes a function `get: String → Result String String`: the program says how the server is reached, today with `curl`. The package still
-   needs no permission, since what a handed function does counts for whoever wrote it. With `std.http` this can stay as it is.
+2. **`std.http` was not built.** The package was to take a `std.http.Site`. It takes a function `get: String → Result String String` in its place, and the program says how the server is reached: on 2026-12-30 with `curl`,
+   since 2026-12-31 with `std.http`. The package did not change for that, and needs no permission, since what a handed function does counts for whoever wrote it. The program lost the list of options for `curl`, its 10 seconds
+   are `std.http.within(site, 10)`, and its tests now go through everything but the network: a server that is late, one that says 404, and one that leads elsewhere.
 3. **A function that is handed in can only give one kind of error**, here a text: `Result Rates (e | String)` with an open `e` is refused (bn-2kzf).
 4. **`F64` ÷ 0.0 stops the program.** So a rate needs limits on both sides, or its way back could stop: a rule `1e-9 ≤ factor ≤ 1e9`. `check` cannot prove the rule for `1.0 ÷ rate.factor`, so `must` stands there and a test tries both ends.
 5. **`there is no type Amount`** does not say `money.Amount` in a file that has no other name of the package yet (bn-1d70).

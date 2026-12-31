@@ -4,6 +4,8 @@
 #
 #   backend/build          all of it
 #   backend/build normal   without the runtime that counts
+#   backend/build web      what only programs with std.http need, about 25 s: `tessera` starts this when the first one is linked. What it makes stands in
+#                          ~/.cache/tessera/web too, under a digest of all that it is made from, so that the next workspace only copies it.
 #   backend/build count    only that one, for `tessera explain memory FILE -- WORDS` and test/made.ml, into target/count/release
 #
 # Beside each of the two stands in `of` which sources it is from, and which normal runtime was there. If that is not the same for both, src/counted.ml does
@@ -17,6 +19,65 @@
 # the 3000 names of the real one: 7 M instructions instead of 28. A program asks for libc.so.6 when it starts, so it gets the real one.
 cd "$(dirname "$0")" || exit 1
 if [ $# = 0 ]; then ./build normal && exec ./build count; exit 1; fi
+
+# The names of libc that OBJECT wants, or all with "all", as a library without anything behind them: FOLDER/NAME, by the libc of this system.
+stand_in() { # OBJECT FOLDER NAME LIBC
+  { if [ "$1" = all ]; then echo all; else nm -u "$1"; fi; echo from libc; nm -D --defined-only "$4"; } | awk -v map="$2/map" '
+    /^from libc$/ { libc = 1; next }
+    !libc { wanted[$NF] = 1; next }
+    split($3, name, "@@") == 2 && ("all" in wanted ? $2 ~ /[TWi]/ : name[1] in wanted) {
+      if ($2 !~ /[TWi]/) { print name[1] " is no function of libc: see backend/build" > "/dev/stderr"; exit 1 }
+      printf ".globl %s\n.type %s, @function\n%s: ret\n", name[1], name[1], name[1]
+      names[name[2]] = names[name[2]] " " name[1] ";"
+    }
+    END { print ".section .note.GNU-stack"; for (version in names) print version " { global:" names[version] " };" > map }' > "$2/libc.s" || return 1
+  "$cc" -shared -nostdlib -Wl,--build-id=none,-soname,libc.so.6,--version-script="$2/map" -o "$2/$3" "$2/libc.s"
+}
+
+# What the compiler compares: is the part for std.http that lies here from these sources?
+digest_of_web() { cat build web/Cargo.toml web/Cargo.lock web/src/*.rs | md5sum | cut -d ' ' -f 1; }
+web_sources=$(digest_of_web) || exit 1
+mkdir -p target/release || exit 1
+[ "$(cat target/release/web-sources 2>/dev/null)" = "$web_sources" ] || { echo "$web_sources" > "target/release/web-sources.$$" && mv "target/release/web-sources.$$" target/release/web-sources; } || exit 1
+if [ "$1" = web ]; then
+  # They would change what is made, and the digest does not have them.
+  unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS CFLAGS
+  cc=$(command -v cc) && libc=$($cc -print-file-name=libc.so.6) || exit 1
+  kept=${XDG_CACHE_HOME:-$HOME/.cache}/tessera/web
+  mkdir -p "$kept" || exit 1
+  # Whoever comes second waits, and then finds it.
+  exec 9> "$kept/lock"
+  flock 9 || exit 1
+  # Of one that was killed. Nobody writes there: whoever does has the lock, cargo too.
+  find "$kept" -mindepth 1 -maxdepth 1 -type d -name 'new.*' -exec rm -r {} +
+  new=$kept/new.$$
+  trap 'rm -r "$new"' EXIT
+  # The digest is that of a copy, and the copy is what is built: somebody may change the files meanwhile.
+  mkdir "$new" "$new/from" && cp -r build web "$new/from/" && web_sources=$(cd "$new/from" && digest_of_web) || exit 1
+  key=$({ echo "$web_sources"; rustc -vV; $cc --version; ld --version; objcopy --version; md5sum < "$libc"; } | md5sum | cut -d ' ' -f 1) || exit 1
+  if [ ! -d "$kept/$key" ]; then
+    echo "tessera: builds the part for std.http, once for all programs: about 25 seconds" >&2
+    # Not in target/: 90 MB that nobody needs again.
+    cargo build --locked --release --quiet --manifest-path "$new/from/web/Cargo.toml" --target-dir "$new/target" || exit 1
+    # Only what std.http reaches, and only these two names can be seen from outside: Rust's own stand in the runtime too.
+    # shellcheck disable=SC2046
+    ld -r --gc-sections --strip-debug -e tes_http_ask -u tes_http_ask -u tes_http_clock -o "$new/tessera-web.o" "$new/target/release/libtessera_web.a" "$($cc -print-file-name=libgcc_eh.a)" "$($cc -print-libgcc-file-name)" || exit 1
+    objcopy --keep-global-symbol=tes_http_ask --keep-global-symbol=tes_http_clock "$new/tessera-web.o" || exit 1
+    # All names, since it also has to serve the runtime, whichever that is: the linker takes only one libc.
+    stand_in all "$new" tessera-web-libc.so "$libc" || exit 1
+    mkdir "$new/done" && mv "$new/tessera-web.o" "$new/tessera-web-libc.so" "$new/done/" && mv "$new/done" "$kept/$key" || exit 1
+  fi
+  # 3 MB for each version, so those that nobody has asked for in a month go.
+  touch "$kept/$key"
+  find "$kept" -mindepth 1 -maxdepth 1 -type d -mtime +30 -exec rm -r {} +
+  # A name that says what it is made from comes last, so nobody takes one of two.
+  rm -f target/release/web-of
+  for one in tessera-web.o tessera-web-libc.so; do
+    cp "$kept/$key/$one" "target/release/$one.$$" && mv "target/release/$one.$$" "target/release/$one" || exit 1
+  done
+  echo "$web_sources" > "target/release/web-of.$$" && mv "target/release/web-of.$$" target/release/web-of
+  exit
+fi
 target=target features=
 # Before it is built: what changes meanwhile is not in it for sure.
 sources=$(cat build Cargo.toml Cargo.lock runtime/Cargo.toml runtime/src/*.rs | md5sum) && sources=${sources%% *} || exit 1
@@ -39,16 +100,7 @@ cc=$(command -v cc) && libc=$($cc -print-file-name=libc.so.6) || exit 1
 ld -r --strip-debug -o "$new/tessera-runtime.o" "$($cc -print-file-name=Scrt1.o)" "$made" "$($cc -print-libgcc-file-name)" || exit 1
 # For unwinding, which nothing here does: a sixth of what the linker has to do.
 objcopy --remove-section .eh_frame --remove-section .rela.eh_frame "$new/tessera-runtime.o" || exit 1
-{ nm -u "$new/tessera-runtime.o"; echo from libc; nm -D --defined-only "$libc"; } | awk -v map="$new/map" '
-  /^from libc$/ { libc = 1; next }
-  !libc { wanted[$NF] = 1; next }
-  split($3, name, "@@") == 2 && name[1] in wanted {
-    if ($2 !~ /[TWi]/) { print name[1] " is no function of libc: see backend/build" > "/dev/stderr"; exit 1 }
-    printf ".globl %s\n.type %s, @function\n%s: ret\n", name[1], name[1], name[1]
-    names[name[2]] = names[name[2]] " " name[1] ";"
-  }
-  END { print ".section .note.GNU-stack"; for (version in names) print version " { global:" names[version] " };" > map }' > "$new/libc.s" || exit 1
-$cc -shared -nostdlib -Wl,--build-id=none,-soname,libc.so.6,--version-script="$new/map" -o "$new/tessera-libc.so" "$new/libc.s" || exit 1
+stand_in "$new/tessera-runtime.o" "$new" tessera-libc.so "$libc" || exit 1
 for one in tessera-runtime.o tessera-libc.so; do
   # In one step, since others can be linking with it.
   cmp -s "$new/$one" "$target/release/$one" || { cp "$new/$one" "$target/release/$one.$$" && mv "$target/release/$one.$$" "$target/release/$one"; } || exit 1

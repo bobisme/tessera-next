@@ -945,7 +945,8 @@ and choose e ~at tail node =
       in
       say e if_;
       let lines = e.lines in
-      followed e (not (ends_in_block test)) (fun () -> lay e (if ends_in_block test then at + 2 else at) 5 test);
+      (* A function is no condition, but it can be read as one: if (a, b) ↦ … then. Its body on a line of its own would take the then with it. *)
+      followed e (not (ends_in_block test)) (fun () -> lay ~tight:(ends_in_lambda test) e (if ends_in_block test then at + 2 else at) 5 test);
       if ends_in_block test then begin_line e (at + 2) then_;
       say e then_;
       followed e false (fun () -> part then_ yes 0 ~after_break:(e.lines > lines));
