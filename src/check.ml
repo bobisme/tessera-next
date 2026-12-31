@@ -25,6 +25,7 @@ let check_library text =
       alone = Hashtbl.create 1;
       below = Hashtbl.create 16;
       below_names = Hashtbl.create 16;
+      owners = Hashtbl.create 1;
       has_owners = Hashtbl.create 1;
       reaches = Below.none ();
       seen_fields = ref None;
@@ -172,6 +173,7 @@ let check_files ~reuse ~wanted ~helpers ~on_call ~on_dropped ~on_unused ~package
       alone = Hashtbl.create 4;
       below = Hashtbl.create 16;
       below_names = Hashtbl.create 16;
+      owners = Hashtbl.create 1;
       has_owners = Hashtbl.create 1;
       reaches = Below.none ();
       seen_fields = ref None;

@@ -21,4 +21,22 @@ let use t other =
     Bytes.set_int64_ne t.bits (8 * i) (Int64.logor (Bytes.get_int64_ne t.bits (8 * i)) (Bytes.get_int64_ne other.bits (8 * i)))
   done
 
+(* A set of files for which somebody asks in every file: whether this one uses one of them costs next to nothing, however many there are. *)
+type set = { mutable files : Bytes.t }
+
+let empty () = { files = Bytes.empty }
+
+let add set numbers name =
+  let i = Hashtbl.find numbers name in
+  let n = Bytes.length set.files in
+  if i / 8 >= n then (
+    let grown = Bytes.make (max (8 * ((i / 64) + 1)) (2 * n)) '\000' in
+    Bytes.blit set.files 0 grown 0 n;
+    set.files <- grown);
+  Bytes.set_uint8 set.files (i / 8) (Bytes.get_uint8 set.files (i / 8) lor (1 lsl (i land 7)))
+
+let has_one_of t set =
+  let rec go i = i >= 0 && (Int64.logand (Bytes.get_int64_ne t.bits (8 * i)) (Bytes.get_int64_ne set.files (8 * i)) <> 0L || go (i - 1)) in
+  go ((min (Bytes.length t.bits) (Bytes.length set.files) / 8) - 1)
+
 let has t name = match Hashtbl.find_opt t.numbers name with Some i -> i / 8 < Bytes.length t.bits && Bytes.get_uint8 t.bits (i / 8) land (1 lsl (i land 7)) <> 0 | None -> false

@@ -253,7 +253,7 @@ let each_of ?package ~read path text ~names one =
       {
         checked with
         table = Hashtbl.copy checked.table; sources = Hashtbl.copy checked.sources; done_constants = Hashtbl.copy checked.done_constants; open_constants = ref []; closed = table ();
-        below = table (); below_names = table (); has_owners = table ();
+        below = table (); below_names = table (); owners = table (); has_owners = table ();
       }
     in
     let others = table () and numbers = table () in

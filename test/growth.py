@@ -257,7 +257,10 @@ def write(folder, shape, files):
         file.write('[package]\nname = "grown"\n')
     lines = 0
     for f in range(files):
-        text = SHAPES[shape][0](f, files - 1)
+        # `check` looks only at the files that main gets to. Without this, half of the shapes measured next to nothing from e7b95ff0 on (bn-3m0r).
+        text = SHAPES[shape][0](f, files - 1) + "\npub reached: I64 ← 1\n"
+        if f == files - 1:
+            text += "\nall_files() → Array I64 ← [\n" + "".join(f"  self.file{other}.reached,\n" for other in range(f)) + "]\n"
         lines += text.count("\n")
         with open(f"{folder}/{'main' if f == files - 1 else f'file{f}'}.tes", "w") as file:
             file.write(text)

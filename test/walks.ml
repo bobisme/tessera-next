@@ -102,4 +102,13 @@ let below () =
     | has -> Some (Printf.sprintf "below file%d are %s, not %s (test/walks.ml)" i (String.concat " " (List.map string_of_int wanted)) (String.concat " " (List.map string_of_int has)))
     | exception Invalid_argument why -> Some (Printf.sprintf "below file%d: %s (test/walks.ml)" i why)
   in
-  match List.filter_map one (List.init 200 Fun.id) with first :: _ -> [ first ] | [] -> []
+  (* A few files at a time, in any order. *)
+  let sets round =
+    let set = Below.empty () and state = Random.State.make [| round |] in
+    let some = List.init (1 + (round mod 3)) (fun _ -> Random.State.int state 200) in
+    List.iter (fun k -> Below.add set numbers (name k)) some;
+    match List.find_opt (fun i -> Below.has_one_of (fst known.(i)) set <> List.exists (fun k -> List.mem k some) (snd known.(i))) (List.init 200 Fun.id) with
+    | None -> None
+    | Some i -> Some (Printf.sprintf "is one of %s below file%d? It says the opposite (test/walks.ml)" (String.concat " " (List.map string_of_int some)) i)
+  in
+  match List.filter_map one (List.init 200 Fun.id) @ List.filter_map sets (List.init 60 Fun.id) with first :: _ -> [ first ] | [] -> []

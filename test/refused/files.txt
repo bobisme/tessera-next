@@ -486,3 +486,44 @@ f(n: I64) → Opt ← ⟨a: 1, ..⟩
 pub type Opt ← ⟨a: I64, b: I64 ← base + "a"⟩
 base ← 1
 -- b.tes:1:41: expected I64, got String
+
+== many files have a type with a function of one name: log and pi below one without pub is not it, and size takes something else first
+a() → F64 ← log(2.0)
+size(m: I64, n: I64) → I64 ← m + n
+c() → I64 ← size("a", 2)
+f() → (F64 → F64) ← log
+d(m: self.side.Money) → I64 ← fold([1], 0, size)
+e(m: self.side.Money) → Bool ← size
+g() → F64 ← pi
+=== side.tes
+pub type Money ← ⟨n: I64⟩
+  pub size(by: I64, m: Money) → I64 ← by + m.n
+  log(m: Money) → I64 ← m.n
+  pi(m: Money) → I64 ← m.n
+pub b(m: Money) → I64 ← log(m) + pi(m) + Money.size(1, m)
+-- 1:13: there is no log, since languages disagree about its base; write ln(x) for the base e, log2(x) or log10(x)
+-- 3:18: expected I64, got String
+-- 4:21: there is no log, since languages disagree about its base; write ln(x) for the base e, log2(x) or log10(x)
+-- 6:32: expected Bool, got (I64, I64) → I64
+-- 7:13: there is no value pi; write F64.pi
+
+== many files have a type with a function of one name: one of them takes its type first, and my own function of that name does not
+foo(n: I64) → I64 ← n
+g(m: self.side.M) → I64 ← foo(m)
+=== side.tes
+pub type M ← ⟨n: I64⟩
+  pub foo(m: M) → I64 ← m.n
+-- good
+
+== many files have a type with a function of one name: the second is declared when somebody has asked for the first
+a(m: self.two.N) → I64 ← self.one.b(1) + self.three.b(m)
+=== one.tes
+pub type M ← ⟨n: I64⟩
+  pub foo(m: M) → I64 ← m.n
+pub b(n: I64) → I64 ← foo(M⟨n⟩)
+=== two.tes
+pub type N ← ⟨n: I64⟩
+  pub foo(m: N) → I64 ← m.n
+=== three.tes
+pub b(m: self.two.N) → I64 ← foo(m)
+-- good

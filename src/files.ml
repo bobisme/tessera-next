@@ -124,7 +124,9 @@ let load ?(keep = max_int) ?(disk = Build.disk) ?package ?files ?(also = []) ~re
   let mistake pos message = mistakes := (pos, message) :: !mistakes in
   let given = package in
   let package = match package with Some found -> found | None -> Manifest.around ~read folder in
-  let noted path text = if not (List.mem_assoc path !texts) then texts := (path, text) :: !texts in
+  (* What is in `texts`: a list of thousands would be gone through for each file. *)
+  let has_text = Hashtbl.create 16 in
+  let noted path text = if not (Hashtbl.mem has_text path) then (Hashtbl.replace has_text path (); texts := (path, text) :: !texts) in
   let family, rights =
     match package with
     | None_here _ -> ([], None)
@@ -153,7 +155,7 @@ let load ?(keep = max_int) ?(disk = Build.disk) ?package ?files ?(also = []) ~re
         with
         | found -> found
         | exception Mistake (pos, message) ->
-            texts := !read_texts;
+            List.iter (fun (path, text) -> noted path text) (List.rev !read_texts);
             mistake pos message;
             ([], None))
   in

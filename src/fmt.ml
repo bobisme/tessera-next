@@ -1053,7 +1053,7 @@ let all_comments words =
 let laid_out ~most ~library file text =
   let tokens, words = words_of_file file text in
   let modules = if library then modules else [] in
-  let p = { tokens; i = 0; indent = 0; from = -1; inside = false; results = None; guards = 0; arrow = 0; library; placed = false; modules; named = ref []; types = Hashtbl.create 16 } in
+  let p = { tokens; i = 0; indent = 0; from = -1; inside = false; results = None; guards = 0; arrow = 0; library; placed = false; modules; named = ref []; is_named = Hashtbl.create 1; types = Hashtbl.create 16 } in
   let r = { p; words } in
   let e = { most; all = Buffer.create (String.length text); line = Buffer.create 200; col = 0; indent = 0; further = 2; before = None; pending = None; lines = 0; followed = false } in
   let block = lines_of r (fun () -> definition r) in

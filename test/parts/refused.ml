@@ -8,7 +8,11 @@ let refused () =
     (fun (name, program, wanted) ->
       let files = split program in
       let read path = Option.to_result ~none:(Checked.no_such_file path) (List.assoc_opt path files) in
-      let said () = match mistakes ~package:Manifest.somewhere ~files:(fun () -> List.map fst files) ~read "main.tes" (snd (List.hd files)) with Ok _ -> "good" | Error found -> found in
+      let said () =
+        (* Those with several files as if thousands of types had a function of each name. *)
+        Scope.many_types := if List.length files > 1 then 0 else 64;
+        match mistakes ~package:Manifest.somewhere ~files:(fun () -> List.map fst files) ~read "main.tes" (snd (List.hd files)) with Ok _ -> "good" | Error found -> found
+      in
       evaluated ~about:name
         (fun () -> [ { Eval.out = said (); err = ""; code = 0 } ])
         (fun outcomes -> check ("refused: " ^ name) ~got:(all (fun (o : Eval.outcome) -> o.out ^ o.err) outcomes) ~wanted))

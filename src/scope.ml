@@ -29,7 +29,11 @@ type names = {
 (* type Index [n] ← I64[0..<n]: `counted` is n, and `home` the file where it stands. *)
 and alias = { aparams : string list; counted : string option; target : typ; home : world }
 
-(* What one file sees. All files of a program share the tables up to `closed`, `below` and `below_names`. *)
+(* The files with a type that has a function of one name below it, as far as others may call it, and those where the type is its first argument too. `made_from`: these
+   types of `below_names`. All are declared before the first question; if one came later, both sets would be made anew. *)
+and owners = { made_from : string list; any : Below.set; first : Below.set }
+
+(* What one file sees. All files of a program share the tables up to `closed`, `below`, `below_names` and `owners`. *)
 and world = {
   table : Types.table;
   library : names;
@@ -44,6 +48,7 @@ and world = {
   alone : (string, world) Hashtbl.t; (* those of the types in `program` that stand alone here, though another file declares them: which one *)
   below : (string, signature * bool) Hashtbl.t; (* side/Mark.name: the functions below the types of all files so far, and whether others may call them *)
   below_names : (string, string list) Hashtbl.t; (* the same by their names: for `name` all types that have one *)
+  owners : (string, owners) Hashtbl.t; (* for the names with many types *)
   has_owners : (string, bool * bool Lazy.t) Hashtbl.t; (* in_owners below, for the names that somebody has asked for in this file *)
   reaches : Below.t; (* this file and those that it uses, also through others: a value of their types can come here *)
   seen_fields : by_field option ref; (* of the types that this file can name: made when somebody first asks, see Records *)
@@ -651,14 +656,42 @@ let types_with env name =
   let own = List.filter (takes_first env name) (types_with_own env name) in
   List.sort compare (library_types_with env name @ List.map (type_name env) own)
 
+(* From so many types with a function of one name on the files are looked at and not the types. Tests set it to 0. *)
+let many_types = ref 64
+
+let owners_of world name all =
+  match Hashtbl.find_opt world.owners name with
+  | Some owners when owners.made_from == all -> owners
+  | _ ->
+      let owners = { made_from = all; any = Below.empty (); first = Below.empty () } in
+      let one key =
+        match Hashtbl.find world.below (below_id key name) with
+        | f, true ->
+            let file = fst (split_file key) in
+            Below.add owners.any world.reaches.numbers file;
+            if is_about key f then Below.add owners.first world.reaches.numbers file
+        | _, false -> ()
+      in
+      List.iter one all;
+      Hashtbl.replace world.owners name owners;
+      owners
+
 (* Is there one of types_with_own, and one of types_with? Each call of a function asks this, and in a large program a name such as `show` can stand below thousands of types. *)
 let in_owners env name =
   match if env.in_library then Some (false, lazy (library_types_with env name <> [])) else Hashtbl.find_opt env.world.has_owners name with
   | Some found -> found
   | None ->
-      (* The oldest first: those are in the files that most of the others use. *)
-      let all = List.rev (types_below env.world name) in
-      let found = (List.exists (is_there env name) all, lazy (List.exists (fun key -> is_there env name key && takes_first env name key) all || library_types_with env name <> [])) in
+      let all = types_below env.world name in
+      let any, first =
+        if List.compare_length_with all !many_types < 0 then (List.exists (is_there env name) all, lazy (List.exists (fun key -> is_there env name key && takes_first env name key) all))
+        else
+          (* To go through them for each file cost 8 times as much for 4 times the files (bn-3m0r). The own ones are looked at: others may not call all of them.
+             `make` of a type with a rule stands in `below` but not in `below_names`, so it counts only here. That changes nothing: the library has a make, too. *)
+          let owners = owners_of env.world name all in
+          let own = Hashtbl.fold (fun _ key own -> if fst (split_file key) = env.world.file && Hashtbl.mem env.world.below (below_id key name) then key :: own else own) env.world.program.types [] in
+          (own <> [] || Below.has_one_of env.world.reaches owners.any, lazy (List.exists (takes_first env name) own || Below.has_one_of env.world.reaches owners.first))
+      in
+      let found = (any, lazy (Lazy.force first || library_types_with env name <> [])) in
       Hashtbl.replace env.world.has_owners name found;
       found
 

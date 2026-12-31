@@ -15,9 +15,9 @@ src/files.ml
 
 == a mistake in tessera.toml counts only for programs of several files
 src/files.ml
---             texts := !read_texts;
+--             List.iter (fun (path, text) -> noted path text) (List.rev !read_texts);
 --             mistake pos message;
-++             if keep = -1 then (texts := !read_texts; mistake pos message);
+++             if keep = -1 then (List.iter (fun (path, text) -> noted path text) (List.rev !read_texts); mistake pos message);
 
 == from inside of src/ the package is not found
 src/manifest.ml

@@ -19,6 +19,7 @@ type parser = {
   placed : bool; (* false: all places in the tree are the same, and nothing is kept as it was written. Then two trees can be compared with = *)
   modules : string list; (* in the library, which writes fs.readText: behind an arrow, that is a function of the module *)
   named : (string * pos) list ref; (* the files whose names stand in full somewhere, as in self.report.total: report, where it stood first *)
+  is_named : (string, unit) Hashtbl.t; (* the same: a file can name thousands *)
   types : (string, pos) Hashtbl.t; (* the types that stand alone, as in at: Place, and where first *)
 }
 
@@ -77,7 +78,7 @@ let at_root p =
 (* Reads it, up to the dot behind it: one name, which no value can have. *)
 let root p (root, m) =
   let at = pos p in
-  if root = "self" && not (List.mem_assoc m !(p.named)) then p.named := (m, at) :: !(p.named);
+  if root = "self" && not (Hashtbl.mem p.is_named m) then (Hashtbl.replace p.is_named m (); p.named := (m, at) :: !(p.named));
   for _ = 1 to 3 do advance p done;
   root ^ "." ^ m
 
@@ -1481,7 +1482,7 @@ let named_packages packages tokens =
 (* Each definition with its tokens; of a function only those in front of the ←. `packages`: those of others that this file may name. *)
 let parts ?(library = false) ?(placed = true) ?(packages = []) file text =
   let tokens = Lexer.read file text in
-  let p = { tokens; i = 0; indent = 0; from = -1; inside = false; results = None; guards = 0; arrow = 0; library; placed; modules = (if library then modules else packages); named = ref []; types = Hashtbl.create 16 } in
+  let p = { tokens; i = 0; indent = 0; from = -1; inside = false; results = None; guards = 0; arrow = 0; library; placed; modules = (if library then modules else packages); named = ref []; is_named = Hashtbl.create 4; types = Hashtbl.create 16 } in
   (* `owner`: the type above, and the column of what stands below it, or 0 if nothing does so far. *)
   let rec go (owner : [ `Type of (string * string list) * int | `Second of string | `None ]) found =
     let { token; at; _ } = raw p in

@@ -22,6 +22,7 @@ type parser = {
   placed : bool;
   modules : string list;
   named : (string * Syntax.pos) list ref;
+  is_named : (string, unit) Hashtbl.t;
   types : (string, Syntax.pos) Hashtbl.t;
 }
 
