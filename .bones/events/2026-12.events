@@ -964,3 +964,5 @@
 1798702695663350	tessera-6rf/sub-rmn	itc:AQ		item.comment	bn-pcq7	{"body":"In main as 5e6808e6. Left: a kill between linkat and rename where a file is replaced, and disks without O_TMPFILE."}	blake3:O0EBajE1K1JJmlPXrvJ92oDdlAPCnAcR-EeHzYdhn7g
 1798702695794531	tessera-6rf/sub-rmn	itc:AQ		item.move	bn-pcq7	{"state":"done"}	blake3:20inArulYvLVRhlDZLNG4ZDHTInpoWWkk8tX5FW0O2c
 1798702868643808	tessera-6rf/sub-jwd	itc:AQ		item.create	bn-3ioj	{"kind":"bug","title":"check ends with Failure(\"hd\") for a call of tell(Cents(2)) if one tell takes nothing, another stands below type Cents, and Money has a case Cents, too: List.hd f.ptypes in src/calls.ml"}	blake3:90mb3_CLHzNQTbqqiWzUj-mOAU3MIeuFMgbIFl2lntE
+1798703300258835	tessera-6rf/sub-rmn	itc:AQ		item.comment	bn-3v6m	{"body":"In main as 666b9235. ./check written: 32 refused before and after. Open, asked the user: may std.date.daysIn be pub? The rule names it, and programs cannot call it."}	blake3:mUXJeNK5hMFeUad1mfE-BxCRc6T7QWKNt265h2roJ34
+1798703300767590	tessera-6rf/sub-rmn	itc:AQ		item.move	bn-3v6m	{"state":"done"}	blake3:GCEnCNUBwgol6XAQ3ZP_UKF96J5pIbwGea10UlJeyAo
