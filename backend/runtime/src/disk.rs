@@ -677,6 +677,29 @@ pub(crate) unsafe fn rename(old: *const c_char, new: *const c_char) -> i32 {
     unsafe { if in_memory() { number(give_name(old, new)) } else { libc::rename(old, new) } }
 }
 
+// ---- a file without a name, which the system frees if the program is killed. In memory nobody could tell, so there is none
+
+pub(crate) unsafe fn unnamed(folder: *const c_char, rights: libc::c_uint) -> i32 {
+    unsafe { if in_memory() { no(libc::ENOTSUP) } else { libc::open(folder, libc::O_TMPFILE | libc::O_WRONLY | libc::O_CLOEXEC, rights) } }
+}
+
+/// Some systems say only when a file is closed that the disk is full. This asks while the file has no name yet, and it stays open.
+pub(crate) unsafe fn is_whole(file: i32) -> bool {
+    unsafe {
+        let same = libc::fcntl(file, libc::F_DUPFD_CLOEXEC, 0);
+        same >= 0 && (libc::close(same) == 0 || *libc::__errno_location() == libc::EINTR)
+    }
+}
+
+/// Its first name. Never that of a file that is there: EEXIST.
+pub(crate) unsafe fn give_first_name(file: i32, path: *const c_char) -> i32 {
+    unsafe {
+        let mut own = [0 as c_char; 40];
+        libc::snprintf(own.as_mut_ptr(), own.len(), c"/proc/self/fd/%d".as_ptr(), file);
+        libc::linkat(libc::AT_FDCWD, own.as_ptr(), libc::AT_FDCWD, path, libc::AT_SYMLINK_FOLLOW)
+    }
+}
+
 // ---- owners and rights, which the disk in memory does not have
 
 pub(crate) unsafe fn fchown(file: i32, user: libc::uid_t, group: libc::gid_t) -> i32 {

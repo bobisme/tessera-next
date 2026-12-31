@@ -123,3 +123,37 @@ backend/runtime/src/changes.rs
 ++                 (*here).at = (*here).used;
 ++             }
 ++         };
+
+== a file has a name while it is written
+backend/runtime/src/changes.rs
+--         let code = replace_unnamed(name, beside, folder, rights, old, text);
+++         let code = NOT_POSSIBLE; let _ = replace_unnamed;
+
+== without /proc no file is written
+backend/runtime/src/changes.rs
+--             if errno() != libc::EEXIST {
+--                 close_file(file, 0);
+--                 return NOT_POSSIBLE;
+--             }
+--             // Somebody
+++             if errno() != libc::EEXIST {
+++                 return close_file(file, refused());
+++             }
+++             // Somebody
+
+== without /proc no file is replaced
+backend/runtime/src/changes.rs
+--             if errno() != libc::EEXIST {
+--                 close_file(file, 0);
+--                 return NOT_POSSIBLE;
+--             }
+--         }
+++             if errno() != libc::EEXIST {
+++                 return close_file(file, refused());
+++             }
+++         }
+
+== a file that is not whole gets its name
+backend/runtime/src/changes.rs
+--         if code == 0 && !disk::is_whole(file) {
+++         if code == 0 && !disk::is_whole(file) && false {

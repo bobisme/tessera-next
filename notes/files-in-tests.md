@@ -106,7 +106,7 @@ back, a fault that is never reached. And one real check from outside: a program 
 
 **Two pieces:** first the `for` over a stream, which is good without the rest; then `everyFault`.
 
-**What it would find today:** `writeText` killed in the middle leaves its hidden file `.tessera-…` (bn-pcq7), and `site` takes its new folder for that of somebody else then. Each test of `site` with this `for` should show it at
+**What it would find today** (written before bn-pcq7: since then the hidden file stays only where the system has no files without a name, and in memory): `writeText` killed in the middle leaves its hidden file `.tessera-…` (bn-pcq7), and `site` takes its new folder for that of somebody else then. Each test of `site` with this `for` should show it at
 once, so bn-pcq7 has to be decided first or together with this.
 
 **Bob decides:**

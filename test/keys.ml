@@ -334,6 +334,71 @@ let run_ends (check : check) =
     ];
   check "tessera run leaves no files behind" ~got:(String.concat " " (List.concat_map (fun folder -> Array.to_list (Sys.readdir folder)) [ temporary; own ])) ~wanted:(Filename.basename own)
 
+(* std.fs.writeText where the system has files without a name: whoever is killed while it writes a new file leaves nothing. Nearly all of the time of this
+   program goes into writing. If all of these kills hit the rest of it, the test sees nothing, but it does not fail without a reason. *)
+let killed_while_it_writes (check : check) =
+  let folder = Own_folder.make "killed" in
+  Fun.protect ~finally:(fun () -> remove folder) @@ fun () ->
+  let main = Filename.concat folder "main.tes" and program = Filename.concat folder "program" and inside = Filename.concat folder "inside" in
+  Sys.mkdir inside 0o700;
+  Build.write_file main
+    "again(text: String, n: I64) → Result Unit IOError\n  uses fs, stdout\n  ←\n  std.fs.writeText(\"new\", text)?\n  std.fs.remove(\"new\")?\n\
+    \  if n = 1 then std.io.print(\"started\")? else ()\n  again(text, n + 1)\n\ndoubled(text: String, n: I64) → String ← if n = 0 then text else doubled(f\"{text}{text}\", n - 1)\n\n\
+    main() → Result Unit IOError\n  uses fs, stdout\n  ← again(doubled(\"01234567\", 20), 0)\n";
+  let made = Build.execute ~seconds:60 "../bin/main.exe" [ "build"; main; "-o"; program ] in
+  if made.code <> 0 then failwith (made.out ^ made.err);
+  (* AS=no_unnamed: a disk that has no files without a name. AS=no_proc: there is no /proc. AS=bad_close: a disk that says only when a file is closed that it
+     is full. AS=ask: code 7 if the disk of these tests has no files without a name. *)
+  let source = Filename.concat folder "disk.c" and other_disk = Filename.concat folder "disk.so" in
+  Build.write_file source
+    "#define _GNU_SOURCE\n#include <dlfcn.h>\n#include <errno.h>\n#include <fcntl.h>\n#include <stdarg.h>\n#include <stdlib.h>\n#include <string.h>\n#include <unistd.h>\n\
+     static int as(const char *what) { const char *is = getenv(\"AS\"); return is && !strcmp(is, what); }\n\
+     int open(const char *path, int flags, ...) {\n  va_list rest; va_start(rest, flags); int rights = va_arg(rest, int); va_end(rest);\n\
+    \  int unnamed = (flags & O_TMPFILE) == O_TMPFILE;\n  if (unnamed && as(\"no_unnamed\")) { errno = EOPNOTSUPP; return -1; }\n\
+    \  int file = openat(AT_FDCWD, path, flags, rights);\n  if (unnamed && file < 0 && as(\"ask\")) _exit(7);\n  return file;\n}\n\
+     int linkat(int a, const char *b, int c, const char *d, int e) {\n  static int (*real)(int, const char *, int, const char *, int);\n\
+    \  if (as(\"no_proc\")) { errno = ENOENT; return -1; }\n  if (!real) real = dlsym(RTLD_NEXT, \"linkat\");\n  return real(a, b, c, d, e);\n}\n\
+     int close(int file) {\n  static int (*real)(int);\n  if (!real) real = dlsym(RTLD_NEXT, \"close\");\n  int code = real(file);\n\
+    \  if (as(\"bad_close\")) { errno = ENOSPC; return -1; }\n  return code;\n}\n";
+  let ran = Build.execute "cc" [ "-shared"; "-fPIC"; "-o"; other_disk; source ] in
+  if ran.code <> 0 then failwith ran.err;
+  let once ?(limit = "") disk =
+    let ran = Build.execute "/bin/sh" [ "-c"; Printf.sprintf "cd %s && %s AS=%s LD_PRELOAD=%s %s" (Filename.quote inside) limit disk (Filename.quote other_disk) (Filename.quote program) ] in
+    String.concat " " (String.trim ran.err :: Printf.sprintf "(code %d)" ran.code :: Array.to_list (Sys.readdir inside))
+  in
+  let too_large = once ~limit:"ulimit -f 64 &&" in
+  let asked = too_large "ask" in
+  let has_unnamed = not (String.starts_with ~prefix:" (code 7)" asked) in
+  if has_unnamed then check "a file that is half written goes" ~got:asked ~wanted:"Failed(\"File too large\") (code 1)";
+  check "a file that is half written goes, on a disk where it has a name" ~got:(too_large "no_unnamed") ~wanted:"Failed(\"File too large\") (code 1)";
+  check "a file that is not whole when it is closed gets no name" ~got:(once "bad_close") ~wanted:"DiskFull (code 1)";
+  let kill ?disk wait =
+    let input, into = Unix.pipe ~cloexec:true () in
+    match Child.fork () with
+    | 0 ->
+        Unix.dup2 ~cloexec:false into Unix.stdout;
+        Unix.chdir (if disk = None then inside else folder);
+        Option.iter (fun disk -> Unix.putenv "AS" disk; Unix.putenv "LD_PRELOAD" other_disk) disk;
+        Unix.execv program [| program |]
+    | pid ->
+        Unix.close into;
+        let output = Unix.in_channel_of_descr input in
+        let first = Option.value ~default:"nothing" (In_channel.input_line output) in
+        Unix.sleepf wait;
+        Unix.kill pid Sys.sigkill;
+        ignore (Unix.waitpid [] pid);
+        close_in output;
+        first
+  in
+  if has_unnamed then (
+    let said = List.map (fun wait -> kill wait) [ 0.0; 0.001; 0.002; 0.003; 0.005; 0.007 ] in
+    let left = List.filter (fun name -> name <> "new") (Array.to_list (Sys.readdir inside)) in
+    check "a program that is killed while it writes a file leaves nothing beside it" ~got:(String.concat " " (List.sort_uniq compare said @ left)) ~wanted:"started");
+  (* The first text replaces a file, the second makes a new one. *)
+  let there_already disk = Build.write_file (Filename.concat folder "new") "old"; kill ~disk 0.0 in
+  check "writeText where files cannot be without a name" ~got:(there_already "no_unnamed") ~wanted:"started";
+  check "writeText where there is no /proc" ~got:(there_already "no_proc") ~wanted:"started"
+
 (* The folders of the tests themselves, one of a process that lives and one of a process that was killed, with folders and links in it. *)
 let own_folders (check : check) =
   let around = Own_folder.make "around" in

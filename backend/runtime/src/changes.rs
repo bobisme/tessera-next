@@ -43,8 +43,9 @@ unsafe fn folder_of(name: *const libc::c_char) -> usize {
     unsafe { core::ffi::CStr::from_ptr(name).to_bytes().iter().rposition(|c| *c == b'/').map_or(0, |i| i + 1) }
 }
 
-/// The whole file. The old one stays as it was until the new one is complete: that is written beside it and then takes its name.
-/// A program that is killed meanwhile leaves the old file, and `.tessera-` with two numbers beside it.
+/// The whole file. The old one stays as it was until the new one is complete, which then takes its name. Where the system can do that, the new one has no name
+/// before, so a program that is killed meanwhile leaves nothing. Else it leaves `.tessera-` with two numbers beside the old file, and nobody removes that: the
+/// numbers do not say whose it is, nor whether they still run.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tes_fs_replaceText(path: *const Word, text: *const Word) -> Word {
     unsafe {
@@ -91,6 +92,82 @@ unsafe fn is_own_output(old: &libc::stat) -> bool {
 
 static mut NUMBER: u32 = 0;
 
+/// Another name in this folder, whose own name `beside` begins with.
+unsafe fn another_name(beside: *mut libc::c_char, folder: usize) {
+    unsafe {
+        NUMBER = NUMBER.wrapping_add(1);
+        libc::snprintf(beside.add(folder), 64, c".tessera-%d-%u".as_ptr(), libc::getpid(), NUMBER);
+    }
+}
+
+/// No code that a program gets.
+const NOT_POSSIBLE: Word = -1;
+
+/// Here there is a file with a name for one moment only, and only if it replaces another one: the system has no single step for that.
+/// NOT_POSSIBLE: the disk has no files without a name (NFS), or there is no /proc. Then nothing has changed.
+unsafe fn replace_unnamed(name: *const libc::c_char, beside: *mut libc::c_char, folder: usize, rights: libc::c_uint, old: Option<&libc::stat>, text: &[u8]) -> Word {
+    unsafe {
+        *beside.add(folder) = 0;
+        let file = disk::unnamed(if folder == 0 { c".".as_ptr() } else { beside }, rights);
+        if file < 0 {
+            return NOT_POSSIBLE;
+        }
+        let mut code = fill(file, name, old, text);
+        if code == 0 && !disk::is_whole(file) {
+            code = refused();
+        }
+        if code != 0 {
+            return close_file(file, code);
+        }
+        if old.is_none() {
+            if disk::give_first_name(file, name) == 0 {
+                return close_file(file, 0);
+            }
+            if errno() != libc::EEXIST {
+                close_file(file, 0);
+                return NOT_POSSIBLE;
+            }
+            // Somebody has made one meanwhile. It is replaced, as one that was there before.
+        }
+        loop {
+            another_name(beside, folder);
+            if disk::give_first_name(file, beside) == 0 {
+                break;
+            }
+            if errno() != libc::EEXIST {
+                close_file(file, 0);
+                return NOT_POSSIBLE;
+            }
+        }
+        take_place(beside, name, close_file(file, 0))
+    }
+}
+
+/// The text, and the rights of the old file at `name`.
+unsafe fn fill(file: i32, name: *const libc::c_char, old: Option<&libc::stat>, text: &[u8]) -> Word {
+    unsafe {
+        let mut code = write_text(file, text);
+        // Behind the text, since writing takes some rights away.
+        if code == 0 && old.is_some_and(|old| !same_rights(file, name, old)) {
+            code = refused();
+        }
+        code
+    }
+}
+
+/// `code`: 0 if the file `beside` is complete. If not, or if it cannot have that name, it goes.
+unsafe fn take_place(beside: *const libc::c_char, name: *const libc::c_char, mut code: Word) -> Word {
+    unsafe {
+        if code == 0 && disk::rename(beside, name) != 0 {
+            code = refused();
+        }
+        if code != 0 {
+            disk::unlink(beside);
+        }
+        code
+    }
+}
+
 unsafe fn replace(name: *const libc::c_char, old: Option<&libc::stat>, text: &[u8]) -> Word {
     unsafe {
         // Who may not write to the file may not replace it, though the system only asks for the rights of the folder.
@@ -109,9 +186,13 @@ unsafe fn replace(name: *const libc::c_char, old: Option<&libc::stat>, text: &[u
         ptr::copy_nonoverlapping(name, beside, folder);
         // Nobody else sees the text before the file has the rights of the old one.
         let rights = if old.is_some() { 0o600 } else { 0o666 };
+        let code = replace_unnamed(name, beside, folder, rights, old, text);
+        if code != NOT_POSSIBLE {
+            libc::free(beside.cast());
+            return code;
+        }
         let file = loop {
-            NUMBER = NUMBER.wrapping_add(1);
-            libc::snprintf(beside.add(folder), 64, c".tessera-%d-%u".as_ptr(), libc::getpid(), NUMBER);
+            another_name(beside, folder);
             let file = open_file(beside, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, rights);
             if file >= 0 || errno() != libc::EEXIST {
                 break file;
@@ -122,18 +203,8 @@ unsafe fn replace(name: *const libc::c_char, old: Option<&libc::stat>, text: &[u
             libc::free(beside.cast());
             return code;
         }
-        let mut code = write_text(file, text);
-        // Behind the text, since writing takes some rights away.
-        if code == 0 && old.is_some_and(|old| !same_rights(file, name, old)) {
-            code = refused();
-        }
-        code = close_file(file, code);
-        if code == 0 && disk::rename(beside, name) != 0 {
-            code = refused();
-        }
-        if code != 0 {
-            disk::unlink(beside);
-        }
+        let code = fill(file, name, old, text);
+        let code = take_place(beside, name, close_file(file, code));
         libc::free(beside.cast());
         code
     }

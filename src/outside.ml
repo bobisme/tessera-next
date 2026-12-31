@@ -256,7 +256,7 @@ let add_text path text =
       to_make path;
       write_to (Disk.openfile path [ Unix.O_WRONLY; Unix.O_APPEND; Unix.O_CREAT ] 0o666) text)
 
-(* ---- the same as backend/runtime/src/changes.rs ---- *)
+(* ---- the same as backend/runtime/src/changes.rs, but a new file always has a name here: if somebody kills us, it stays ---- *)
 
 let folder_of path = match String.rindex_opt path '/' with Some i -> String.sub path 0 (i + 1) | None -> ""
 
