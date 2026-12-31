@@ -1,0 +1,115 @@
+== a test uses the real disk (disk in memory)
+backend/runtime/src/disk.rs
+--     unsafe { !TESTS.is_null() }
+++     unsafe { TESTS.is_null() && false }
+
+== one call goes to the real disk (disk in memory)
+backend/runtime/src/disk.rs
+--     unsafe { if in_memory() { look(path, into) } else { libc::lstat(path, into) } }
+++     unsafe { libc::lstat(path, into) }
+
+== the runtime goes past the disk (disk in memory)
+backend/runtime/src/changes.rs
+--         if code == 0 && disk::rename(
+++         if code == 0 && libc::rename(
+
+== the evaluator goes past the disk (disk in memory)
+src/outside.ml
+--       let found = Disk.lstat path in
+++       let found = Unix.LargeFile.lstat path in
+
+== the evaluator uses the real disk in tests (disk in memory)
+src/disk.ml
+-- let is_real = ref false
+++ let is_real = ref true
+
+== the evaluator uses the disk in memory for main (disk in memory)
+src/eval.ml
+--   Disk.with_real @@ fun () ->
+--   try
+++   try
+
+== a test finds what another one has left (disk in memory)
+backend/runtime/src/lib.rs
+--         (*TESTS).started = MET;
+--         disk::empty();
+++         (*TESTS).started = MET;
+
+== a round finds what another one has left (disk in memory)
+backend/runtime/src/lib.rs
+--         (*TESTS).seed = SEED;
+--         disk::empty();
+++         (*TESTS).seed = SEED;
+
+== the same in the evaluator, test (disk in memory)
+src/eval.ml
+--       Disk.empty ();
+--       (name test,
+++       (name test,
+
+== the same in the evaluator, round (disk in memory)
+src/eval.ml
+--   fun values -> Disk.empty (); match
+++   fun values -> match
+
+== what is beside a tolerance is worked out twice, native (disk in memory)
+src/lower.ml
+--             let given, test = Option.get (tolerated test) in
+++             let given, _ = Option.get (tolerated test) in
+
+== the same in the evaluator (disk in memory)
+src/eval.ml
+--           let given, test = Option.get (tolerated test) in
+++           let given, _ = Option.get (tolerated test) in
+
+== a change takes no time (disk in memory)
+backend/runtime/src/disk.rs
+--         NOW += 1;
+++         NOW += 0;
+
+== the same in the evaluator, time (disk in memory)
+src/disk.ml
+-- let changed node = incr now; node.changed
+++ let changed node = node.changed
+
+== the way out of the first folder (disk in memory)
+src/disk.ml
+--   | Above -> Some (Option.value folder.above ~default:folder)
+++   | Above -> folder.above
+
+== a folder can be moved into itself (disk in memory)
+backend/runtime/src/disk.rs
+--         if is_inside(to.folder, node) {
+++         if false {
+
+== the same in the evaluator, a folder (disk in memory)
+src/disk.ml
+--         if is_inside into.folder node then no EINVAL;
+++         
+
+== a / behind the name of a file (disk in memory)
+backend/runtime/src/disk.rs
+--         } else if place.slash && !(*node).folder {
+++         } else if false {
+
+== a folder that is not empty is removed (disk in memory)
+src/disk.ml
+--       if is_full node then no ENOTEMPTY;
+--       take place
+++       take place
+
+== the names of a table that has grown (disk in memory)
+backend/runtime/src/disk.rs
+--                     into_table(node);
+--                     node = next;
+++                     node = next;
+
+== a test may do everything (disk in memory)
+src/effects.ml
+-- ~but:[ "fs.read"; "fs.write"; "fs.remove" ]
+++ ~but:[ "fs.read"; "fs.write"; "fs.remove"; "stdout" ]
+
+== a test may do nothing (disk in memory)
+src/effects.ml
+-- ~but:[ "fs.read"; "fs.write"; "fs.remove" ]
+++ ~but:[ "fs.write"; "fs.remove" ]

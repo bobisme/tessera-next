@@ -72,9 +72,102 @@ report(names: Array String) → Result Unit IOError
     io.print(f"{name}: {env.get(name)}")?
   Ok(())
 
+# ---- what needs no links and no permissions: the same on the disk in memory that tests have. Starts in an empty folder.
+
+# info would show the time, which is another one on each disk.
+kind(path: String) → String
+  uses fs.read
+  ← match fs.info(path)
+    Ok(Some(i)) → f"{i.kind}"
+    other → f"{other}"
+
+# Every file with its text, and every folder.
+tree(path: String) → Array String
+  uses fs.read
+  ← match fs.list(path)
+    Err(why) → [f"{path}: {why}"]
+    Ok(names) → flatMap(names, name ↦ branch(f"{path}/{name}"))
+
+branch(path: String) → Array String
+  uses fs.read
+  ← match fs.info(path)
+    Ok(Some(i)) if i.kind = fs.Kind.Folder → [f"{path}/", ..tree(path)]
+    Ok(Some(i)) → [f"{path} {i.kind} {i.size} {fs.readText(path)}"]
+    other → [f"{path}: {other}"]
+
+everywhere() → Array String
+  uses fs.read, fs.write, fs.remove
+  ←
+  long ← join(map(0..<300, _ ↦ "x"), "")
+  empty ← tree(".")
+  made ← named(["inner", "new/x/y", "new/x/y", "new//x/z//", "", "/", "\0", long, f"new/{long}/x"], path ↦ f"{fs.createDir(path)}")
+  added ← named(["a", "a", "new/file", "", "inner", "inner/", "a/b", "a/", "missing/b", ".", "..", "/", "\0", long], path ↦ f"{fs.append(path, "é\n")}")
+  again ← named(["a", "a/b", "a/b/c", "a/", "inner/../b", "inner/./c/.", "a/..", "a/../d"], path ↦ f"{fs.createDir(path)}")
+  written ← named(["a", "written", "", "inner", "inner/", "a/b", "a/", "missing/b", "missing/", "new/x/../w", ".", "\0", long], path ↦ f"{fs.writeText(path, "whole\n")}")
+  read ← named(["a", "./a", "inner/../a", "a/", "a/.", "a/b", "inner", "inner/", "", "missing", "missing/..", ".", "\0", long], path ↦ f"{fs.readText(path)}")
+  listed ← named([".", "", "a", "a/", "a/b", "new", "new/", "new/x/..", "missing", "\0", long], path ↦ f"{fs.list(path)}")
+  known ← named(["a", "a/", "a/b", "inner", "inner/", "", "missing", ".", "..", "/", "\0", long], kind)
+  before ← tree(".")
+  pairs ← [
+    ("written", "a"), ("a", "a"), ("a", "./a"), ("a", "new/moved"), ("new/moved", "a/"), ("new/moved", "a"), ("inner", "inner"), ("missing", "a"), ("a/b", "c"), ("", "a"),
+    ("a\0", "b"), ("a", "missing/b"), ("a", ""), ("a", "a/b"), ("inner", "a"), ("a", "inner"), ("a/", "e"), ("inner", "new"), ("new", "new/x/in"), ("new/x/y", "new"),
+    ("new/file", "new"), (".", "e"), ("a", "."), ("a", ".."), ("inner/..", "e"), ("a", "b\0"), ("a", long), (long, "a"), ("inner", "new/x/y"), ("new/x/y/", "e/"), ("new", "f")]
+  renamed ← map(pairs, ((old, new)) ↦ f"{old} to {new}: {fs.rename(old, new)}")
+  between ← tree(".")
+  removed ← named(["a", "a", "e", "f", "f/", "f/x/z/", "f/file/", "f/file", "missing", "missing/", "", ".", "..", "f/.", "f/x/..", "a\0", long], path ↦ f"{fs.remove(path)}")
+  # This runs on a real disk too. So no / here, and no .. that leads out of the first folder: only one line of the runtime refuses them.
+  cleared ← named(["f", "f", "b//", "f/.", "f/..", "missing/.", "", ".", "a\0", long, "d/x"], path ↦ f"{fs.removeAll(path)}")
+  order ← [f"{fs.writeText("first", "")} {fs.writeText("first", "12345678")} {fs.readText("first")} {fs.append("first", "")} {fs.append("first", "9")} {fs.readText("first")}"]
+  [..empty, ..made, ..added, ..again, ..written, ..read, ..listed, ..known, ..before, ..renamed, ..between, ..removed, ..cleared, ..order, ..tree(".")]
+
+# A number below n that hangs only on the others.
+roll(seed: I64, i: I64, k: I64, n: I64) → I64 ←
+  x ← modulo(seed × 1000003 + i × 7919 + k × 104729, 2147483647)
+  y ← modulo(x × 48271, 2147483647)
+  modulo(quotient(modulo(y × y + x, 2147483647), 7), n)
+
+further((depth, words): (I64, Array String), n: I64) → (I64, Array String) ←
+  match n
+    0 | 1 → (depth + 1, [..words, "a"])
+    2 | 3 → (depth + 1, [..words, "b"])
+    4 → (depth + 1, [..words, "c"])
+    5 → (depth, [..words, "."])
+    _ → if depth > 0 then (depth - 1, [..words, ".."]) else (depth + 1, [..words, "d"])
+
+# Never above the folder in which it starts, and never from / on: with the real disk that is somebody's.
+somePath(seed: I64, i: I64, k: I64) → String ←
+  (_, words) ← fold(0..=roll(seed, i, k, 3), (0, []), (state, j) ↦ further(state, roll(seed, i, k + 10 + j, 7)))
+  end ← if roll(seed, i, k + 20, 6) = 0 then "/" else ""
+  if roll(seed, i, k + 21, 40) = 0 then "" else f"{join(words, if roll(seed, i, k + 22, 8) = 0 then "//" else "/")}{end}"
+
+oneStep(seed: I64, i: I64) → String
+  uses fs.read, fs.write, fs.remove
+  ←
+  path ← somePath(seed, i, 100)
+  other ← somePath(seed, i, 200)
+  text ← f"{i}"
+  match roll(seed, i, 0, 16)
+    0 | 1 | 2 → f"createDir {path}: {fs.createDir(path)}"
+    3 | 4 → f"append {path}: {fs.append(path, text)}"
+    5 | 6 | 7 → f"writeText {path}: {fs.writeText(path, text)}"
+    8 | 9 | 10 → f"rename {path} to {other}: {fs.rename(path, other)}"
+    11 → f"remove {path}: {fs.remove(path)}"
+    12 → if roll(seed, i, 1, 3) = 0 then f"removeAll {path}: {fs.removeAll(path)}" else f"remove {path}: {fs.remove(path)}"
+    13 → f"list {path}: {fs.list(path)}"
+    14 → f"info {path}: {kind(path)}"
+    _ → f"readText {path}: {fs.readText(path)}"
+
+steps(seed: I64) → Array String
+  uses fs.read, fs.write, fs.remove
+  ←
+  said ← map(0..<60, i ↦ oneStep(seed, i))
+  [..said, ..tree(".")]
+
 main() → Result Unit IOError
   uses args, env, fs.read, fs.write, fs.remove, stdout
   ← match cli.args()
+    ["everywhere"] → io.print(join(everywhere(), "\n"))
+    ["steps", seed] → io.print(join(steps(getOr(I64.parse(seed), 0)), "\n"))
     # Started so that no file may get larger than some bytes: it goes wrong in the middle of the text.
     ["too large"] → io.print(f"{fs.writeText("a", doubled("12345678", 12))} {fs.writeText("made", doubled("12345678", 12))} {fs.readText("a")}")
     ["own output"] →
@@ -83,3 +176,73 @@ main() → Result Unit IOError
       io.print(f"{fs.writeText("printed", "lost")}")?
       io.print("behind")
     names → report(names)
+
+# ---- tests have an empty disk in memory
+
+put(path: String, text: String) → Result (Array String) IOError
+  uses fs.read, fs.write
+  ←
+  fs.writeText(path, text)?
+  fs.list(".")
+
+# How often it was called, so whoever works something out twice is noticed.
+calls() → F64
+  uses fs.read, fs.write
+  ←
+  before ← getOr(fs.readText("calls"), "")
+  _ ← fs.writeText("calls", f"{before}x")
+  F64.from(length(before))
+
+through(f: String → a, path: String) → a ← f(path)
+
+# Both sides of a row have the same disk, and the next row has a new one.
+test put
+  "a", "x" ⇒ Ok(["a"])
+  "b", "x" ⇒ Ok(["b"])
+  "c", "x" ⇒ fs.list("/")
+
+test "empty at first, and / is where the test runs"
+  assert fs.list(".") = Ok([])
+  assert isOk(fs.createDir("a/b"))
+  assert isOk(fs.writeText("/a/b/../f", "x"))
+  assert fs.readText("../../a/f") = Ok("x")
+  assert fs.list("/a") = Ok(["b", "f"])
+
+test "functions with effects are handed over"
+  assert through(path ↦ fs.append(path, "x"), "a") = Ok(())
+  assert map(["a", "b"], fs.readText) = [Ok("x"), Err(IOError.NotFound)]
+  assert through(fs.removeAll, "a") = Err(IOError.Failed("Not a directory"))
+
+test "more files than the first table has room for"
+  assert all(0..<100, i ↦ isOk(fs.writeText(f"{i}", f"{i}")))
+  assert all(0..<100, i ↦ fs.readText(f"{i}") = Ok(f"{i}"))
+
+test "a change takes a second"
+  assert isOk(fs.writeText("a", "1")) ∧ isOk(fs.writeText("b", "1"))
+  assert older("a", "b") = Ok(true)
+  assert isOk(fs.append("a", "2"))
+  assert older("a", "b") = Ok(false)
+
+test "what fails is worked out once"
+  assert calls() = 0.0 ± 0.5
+  assert calls() + 1.0 = calls() ± 0.5
+  assert calls() = 9.0 ± 0.5
+
+test "stops with something on the disk"
+  assert isOk(fs.writeText("left", "x"))
+  assert ["a"][length("ab")] = ""
+
+test "behind the stop"
+  assert fs.list(".") = Ok([])
+
+property "empty in each round"
+  for text: String
+    assert fs.list(".") = Ok([])
+    assert isOk(fs.append("a", text)) ∧ isOk(fs.append("a", text))
+    assert fs.readText("a") = Ok(f"{text}{text}")
+
+property "smaller values start with an empty disk too"
+  for n: I64
+    assert fs.list(".") = Ok([])
+    assert isOk(fs.writeText("a", f"{n}"))
+    assert fs.readText("a") ≠ Ok("0")

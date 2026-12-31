@@ -1,7 +1,7 @@
 //! What replaces, renames and removes files. The numbers are those of files.rs. src/outside.ml does the same for the evaluator.
 
 use crate::files::{MOST, errno, name_of, names_in, close_file, open_file, refused_as, refused_to_make, write_all, write_text};
-use crate::{Word, bytes, fail, refused};
+use crate::{Word, disk, bytes, fail, refused};
 use core::ptr;
 
 /// The name of the file that `name` leads to through links, or of the one that would be made there. Takes over `name` and gives one to be freed;
@@ -11,7 +11,7 @@ unsafe fn behind_links(mut name: *mut libc::c_char) -> *mut libc::c_char {
         let mut links = 0;
         loop {
             let mut to = [0u8; libc::PATH_MAX as usize];
-            let length = libc::readlink(name, to.as_mut_ptr().cast(), to.len());
+            let length = disk::readlink(name, to.as_mut_ptr().cast(), to.len());
             // No link, or nothing there yet.
             if length < 0 && (errno() == libc::EINVAL || errno() == libc::ENOENT) {
                 return name;
@@ -57,7 +57,7 @@ pub unsafe extern "C" fn tes_fs_replaceText(path: *const Word, text: *const Word
             return refused_as(libc::EINVAL);
         }
         let mut old: libc::stat = core::mem::zeroed();
-        let there = libc::stat(name, &mut old) == 0;
+        let there = disk::stat(name, &mut old) == 0;
         let kind = old.st_mode & libc::S_IFMT;
         let code = if !there && errno() != libc::ENOENT {
             refused()
@@ -84,7 +84,7 @@ unsafe fn is_own_output(old: &libc::stat) -> bool {
     unsafe {
         [1, 2].iter().any(|file| {
             let mut own: libc::stat = core::mem::zeroed();
-            old.st_mode & libc::S_IFMT == libc::S_IFREG && libc::fstat(*file, &mut own) == 0 && (own.st_dev, own.st_ino) == (old.st_dev, old.st_ino)
+            old.st_mode & libc::S_IFMT == libc::S_IFREG && disk::fstat(*file, &mut own) == 0 && (own.st_dev, own.st_ino) == (old.st_dev, old.st_ino)
         })
     }
 }
@@ -99,7 +99,7 @@ unsafe fn replace(name: *const libc::c_char, old: Option<&libc::stat>, text: &[u
             if file < 0 {
                 return refused();
             }
-            libc::close(file);
+            disk::close(file);
         }
         let folder = folder_of(name);
         let beside = libc::malloc(folder + 64) as *mut libc::c_char;
@@ -128,11 +128,11 @@ unsafe fn replace(name: *const libc::c_char, old: Option<&libc::stat>, text: &[u
             code = refused();
         }
         code = close_file(file, code);
-        if code == 0 && libc::rename(beside, name) != 0 {
+        if code == 0 && disk::rename(beside, name) != 0 {
             code = refused();
         }
         if code != 0 {
-            libc::unlink(beside);
+            disk::unlink(beside);
         }
         libc::free(beside.cast());
         code
@@ -144,9 +144,9 @@ unsafe fn same_list(file: i32, name: *const libc::c_char) -> bool {
     unsafe {
         let list = c"system.posix_acl_access".as_ptr();
         let mut found = [0u8; 8192];
-        let length = libc::getxattr(name, list, found.as_mut_ptr().cast(), found.len());
+        let length = disk::getxattr(name, list, found.as_mut_ptr().cast(), found.len());
         let none = || errno() == libc::ENODATA || errno() == libc::ENOTSUP;
-        if length >= 0 { libc::fsetxattr(file, list, found.as_ptr().cast(), length as usize, 0) == 0 } else { none() && (libc::fremovexattr(file, list) == 0 || none()) }
+        if length >= 0 { disk::fsetxattr(file, list, found.as_ptr().cast(), length as usize) == 0 } else { none() && (disk::fremovexattr(file, list) == 0 || none()) }
     }
 }
 
@@ -155,14 +155,14 @@ unsafe fn same_list(file: i32, name: *const libc::c_char) -> bool {
 unsafe fn same_rights(file: i32, name: *const libc::c_char, old: &libc::stat) -> bool {
     unsafe {
         let mut new: libc::stat = core::mem::zeroed();
-        if libc::fstat(file, &mut new) != 0 {
+        if disk::fstat(file, &mut new) != 0 {
             return false;
         }
         let owned = new.st_uid == old.st_uid && new.st_gid == old.st_gid;
-        if !owned && libc::fchown(file, old.st_uid, old.st_gid) != 0 {
+        if !owned && disk::fchown(file, old.st_uid, old.st_gid) != 0 {
             return false;
         }
-        same_list(file, name) && libc::fstat(file, &mut new) == 0 && (new.st_mode == old.st_mode || libc::fchmod(file, old.st_mode & 0o7777) == 0)
+        same_list(file, name) && disk::fstat(file, &mut new) == 0 && (new.st_mode == old.st_mode || disk::fchmod(file, old.st_mode & 0o7777) == 0)
     }
 }
 
@@ -177,7 +177,7 @@ pub unsafe extern "C" fn tes_fs_move(old: *const Word, new: *const Word) -> Word
         let new = name_of(new);
         let code = if new.is_null() {
             refused_as(libc::EINVAL)
-        } else if libc::rename(old, new) == 0 {
+        } else if disk::rename(old, new) == 0 {
             0
         } else {
             refused_there(old, errno())
@@ -192,7 +192,7 @@ pub unsafe extern "C" fn tes_fs_move(old: *const Word, new: *const Word) -> Word
 unsafe fn refused_there(name: *const libc::c_char, error: i32) -> Word {
     unsafe {
         let mut found: libc::stat = core::mem::zeroed();
-        if libc::lstat(name, &mut found) == 0 { refused_to_make(error) } else { refused() }
+        if disk::lstat(name, &mut found) == 0 { refused_to_make(error) } else { refused() }
     }
 }
 
@@ -205,9 +205,9 @@ pub unsafe extern "C" fn tes_fs_removeOne(path: *const Word) -> Word {
             return 1;
         }
         let mut found: libc::stat = core::mem::zeroed();
-        let code = if libc::lstat(name, &mut found) != 0 {
+        let code = if disk::lstat(name, &mut found) != 0 {
             refused()
-        } else if (if found.st_mode & libc::S_IFMT == libc::S_IFDIR { libc::rmdir(name) } else { libc::unlink(name) }) == 0 {
+        } else if (if found.st_mode & libc::S_IFMT == libc::S_IFDIR { disk::rmdir(name) } else { disk::unlink(name) }) == 0 {
             0
         } else {
             refused_to_make(errno())
@@ -240,17 +240,17 @@ pub unsafe extern "C" fn tes_fs_removeTree(path: *const Word) -> Word {
             refused_as(libc::EINVAL)
         } else if !is_folder_itself(name) {
             refused_there(name, libc::ENOTDIR)
-        } else if libc::rmdir(name) == 0 {
+        } else if disk::rmdir(name) == 0 {
             0
         } else if !is_full() {
             refused_there(name, errno())
         } else {
-            let folder = libc::open(name, FOLDER);
+            let folder = disk::open(name, FOLDER, 0);
             if folder < 0 {
                 refused_there(name, errno())
             } else {
                 let code = make_empty(folder);
-                if code == 0 && libc::rmdir(name) != 0 { refused() } else { code }
+                if code == 0 && disk::rmdir(name) != 0 { refused() } else { code }
             }
         };
         libc::free(name.cast());
@@ -262,7 +262,7 @@ pub unsafe extern "C" fn tes_fs_removeTree(path: *const Word) -> Word {
 unsafe fn is_folder_itself(name: *const libc::c_char) -> bool {
     unsafe {
         let mut found: libc::stat = core::mem::zeroed();
-        libc::lstat(name, &mut found) == 0 && found.st_mode & libc::S_IFMT == libc::S_IFDIR
+        disk::lstat(name, &mut found) == 0 && found.st_mode & libc::S_IFMT == libc::S_IFDIR
     }
 }
 
@@ -283,24 +283,24 @@ struct Level {
 unsafe fn place_of(folder: i32) -> (libc::dev_t, libc::ino_t) {
     unsafe {
         let mut found: libc::stat = core::mem::zeroed();
-        libc::fstat(folder, &mut found);
+        disk::fstat(folder, &mut found);
         (found.st_dev, found.st_ino)
     }
 }
 
 unsafe fn level(folder: i32, above: *mut Level) -> Result<*mut Level, Word> {
     unsafe {
-        let copy = libc::fcntl(folder, libc::F_DUPFD_CLOEXEC, 0);
-        let entries = if copy < 0 { ptr::null_mut() } else { libc::fdopendir(copy) };
+        let copy = disk::open_again(folder);
+        let entries = if copy < 0 { ptr::null_mut() } else { disk::fdopendir(copy) };
         if entries.is_null() {
             let code = refused();
             if copy >= 0 {
-                libc::close(copy);
+                disk::close(copy);
             }
             return Err(code);
         }
         let found = names_in(entries, false);
-        libc::closedir(entries);
+        disk::closedir(entries);
         let (names, used, _) = found?;
         let level = libc::malloc(size_of::<Level>()) as *mut Level;
         if level.is_null() {
@@ -334,12 +334,12 @@ unsafe fn make_empty(mut folder: i32) -> Word {
                 let mut below = -1;
                 while (*here).at < (*here).used {
                     let name = (*here).names.add((*here).at) as *const libc::c_char;
-                    let gone = libc::unlinkat(folder, name, 0) == 0 || errno() == libc::EISDIR && libc::unlinkat(folder, name, libc::AT_REMOVEDIR) == 0;
+                    let gone = disk::unlinkat(folder, name, 0) == 0 || errno() == libc::EISDIR && disk::unlinkat(folder, name, libc::AT_REMOVEDIR) == 0;
                     if !gone && errno() != libc::ENOENT {
                         if !is_full() {
                             break 'all refused();
                         }
-                        below = libc::openat(folder, name, FOLDER);
+                        below = disk::openat(folder, name, FOLDER);
                         if below < 0 {
                             break 'all refused();
                         }
@@ -348,7 +348,7 @@ unsafe fn make_empty(mut folder: i32) -> Word {
                     (*here).at += libc::strlen(name) + 1;
                 }
                 if below >= 0 {
-                    libc::close(folder);
+                    disk::close(folder);
                     folder = below;
                     break;
                 }
@@ -356,18 +356,18 @@ unsafe fn make_empty(mut folder: i32) -> Word {
                 if here.is_null() {
                     break 'all 0;
                 }
-                let above = libc::openat(folder, c"..".as_ptr(), FOLDER);
+                let above = disk::openat(folder, c"..".as_ptr(), FOLDER);
                 if above < 0 {
                     break 'all refused();
                 }
-                libc::close(folder);
+                disk::close(folder);
                 folder = above;
                 // Somebody moved the folder in which we were.
                 if place_of(folder) != (*here).place {
                     break 'all refused_as(libc::ESTALE);
                 }
                 let name = (*here).names.add((*here).at) as *const libc::c_char;
-                if libc::unlinkat(folder, name, libc::AT_REMOVEDIR) != 0 && errno() != libc::ENOENT {
+                if disk::unlinkat(folder, name, libc::AT_REMOVEDIR) != 0 && errno() != libc::ENOENT {
                     break 'all refused();
                 }
                 (*here).at += libc::strlen(name) + 1;
@@ -376,7 +376,7 @@ unsafe fn make_empty(mut folder: i32) -> Word {
         while !here.is_null() {
             here = up(here);
         }
-        libc::close(folder);
+        disk::close(folder);
         code
     }
 }

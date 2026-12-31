@@ -19,22 +19,22 @@
    301  compiler in Tessera, with words
    168  more programs with words, native
    156  programs with words, evaluator
+   117  files, folders and variables, native
     96  before the tests
     74  small ones, native
     73  library again
     56  programs that the command starts
     55  programs with input, native
+    53  files, folders and variables, evaluator
     51  more programs with words, evaluator
     46  more programs with words
     44  advice
     40  programs with words
-    33  files, folders and variables, native
     30  programs with input, evaluator
+    30  files, folders and variables
     29  checking the library
     24  programs with words, native
     22  one's own names, evaluator
     17  collect
-    17  files, folders and variables, evaluator
     14  stops, evaluator
     13  programs with input
-     8  files, folders and variables

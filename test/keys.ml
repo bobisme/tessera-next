@@ -43,9 +43,10 @@ let unknown (check : check) =
   let open Core in
   let f body = { name = "f"; params = []; results = [ Raw ]; body } in
   let has work functions = if Unchanged.keys ~setup:"" functions [ work ] = [ None ] then "runs" else "has a key" in
-  check "a test that reads a file" ~got:(has (Runtime ("fs_load", [ Str "a" ], nowhere)) []) ~wanted:"runs";
-  check "a test that reaches a function that reads a file" ~got:(has (Call ("f", [], nowhere.pos)) [ f (Runtime ("fs_load", [ Str "a" ], nowhere)) ]) ~wanted:"runs";
-  check "a test that hands such a function on" ~got:(has (Closure ("f", [], nowhere)) [ f (Let (1, Runtime ("fs_load", [], nowhere), Int 1L)) ]) ~wanted:"runs";
+  check "a test that reads a file of its own disk" ~got:(has (Runtime ("fs_load", [ Str "a" ], nowhere)) []) ~wanted:"has a key";
+  check "a test that reads a variable" ~got:(has (Runtime ("env_values", [ Str "a" ], nowhere)) []) ~wanted:"runs";
+  check "a test that reaches a function that reads a variable" ~got:(has (Call ("f", [], nowhere.pos)) [ f (Runtime ("env_values", [ Str "a" ], nowhere)) ]) ~wanted:"runs";
+  check "a test that hands such a function on" ~got:(has (Closure ("f", [], nowhere)) [ f (Let (1, Runtime ("env_values", [], nowhere), Int 1L)) ]) ~wanted:"runs";
   check "something new in the runtime" ~got:(has (Runtime ("invented", [], nowhere)) []) ~wanted:"runs";
   check "a test that reads nothing" ~got:(has (Call ("f", [], nowhere.pos)) [ f (Int 1L) ]) ~wanted:"has a key";
   let key setup = Unchanged.keys ~setup [] [ Int 1L ] in
@@ -55,7 +56,7 @@ let unknown (check : check) =
   let others (id, (f : Typed.func)) = if f.body = None && not (Unchanged.only_arguments (String.map (fun c -> if c = '.' then '_' else c) id)) then Some id else None in
   let compiler = [ ".compare"; ".hash"; ".impossible"; ".randomBelow"; ".randomOf"; ".randomOfLength"; ".stop"; "Array.at"; "Array.isPlain"; "Array.takeOut"; "Array.length"; "Array.product"; "Array.sum"; "F64.bits"; "F64.exp"; "F64.from"; "F64.ofBits"; "F64.pow"; "F64.root"; "F64.whole"; "I64.bitAnd"; "I64.pow"; "I64.quotient"; "I64.remainder"; "I64.shiftRight"; "Rune.codePoint"; "Rune.of"; "String.byteLength" ] in
   let from_types = [ "Json.read"; "Json.write" ] in
-  let outside = [ "cli.args"; "env.values"; "fs.addText"; "fs.enter"; "fs.entries"; "fs.load"; "fs.loaded"; "fs.look"; "fs.looked"; "fs.makeFolder"; "fs.move"; "fs.removeOne"; "fs.removeTree"; "fs.replaceText"; "io.reason"; "io.write" ] in
+  let outside = [ "cli.args"; "env.values"; "io.write" ] in
   let known = compiler @ from_types @ outside in
   check "functions of the library without a body, neither here nor in Unchanged.only_arguments"
     ~got:(String.concat " " (List.sort compare (List.filter (fun id -> not (List.mem id known)) (List.filter_map others (List.of_seq (Hashtbl.to_seq functions))))))

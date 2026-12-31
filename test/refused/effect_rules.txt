@@ -126,11 +126,11 @@ pub count(s: String) → I64
   ← if twice(s) = Ok(()) then 1 else 0
 -- 3:58: io.print uses stdout, and a default is a fixed value; give this field its value where the record is made
 -- 3:114: other.twice uses stdout, and a default is a fixed value; give this field its value where the record is made
--- 10:3: count uses stdout, and in a test this is not built yet
--- 11:3: count uses stdout, and in a test this is not built yet
--- 11:16: other.count uses stdout, and in a test this is not built yet
--- 13:7: other.count uses stdout, and in a test this is not built yet
--- 14:45: io.print uses stdout, and in a test this is not built yet
+-- 10:3: count uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead
+-- 11:3: count uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead
+-- 11:16: other.count uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead
+-- 13:7: other.count uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead
+-- 14:45: io.print uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead
 -- other.tes:2:12: io.print uses stdout, and a constant is only a value; write a function
 
 == nothing is said of effects while there is another mistake, in any file
@@ -185,7 +185,7 @@ other ← say(1)
 test "too little"
   assert say(1)
 -- 5:7: two uses stdout, and a constant is only a value; write a function. But neither two nor what it calls needs any of it: then take it out of their signatures
--- 7:10: two uses stdout, and in a test this is not built yet. But neither two nor what it calls needs any of it: then take it out of their signatures
+-- 7:10: two uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own. But neither two nor what it calls needs any of it: then take it out of their signatures
 -- 8:22: io.print uses stdout, so say does too; its signature needs 'uses stdout'
 -- 9:9: say uses stdout, and a constant is only a value; write a function
--- 11:10: say uses stdout, and in a test this is not built yet
+-- 11:10: say uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead

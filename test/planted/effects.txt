@@ -118,7 +118,7 @@ src/effects.ml
 
 == a function that needs its effect is told to take it out
 src/effects.ml
---let is_idle = Hashtbl.find_opt truth id = Some [] in
+--let is_idle = Option.map left (Hashtbl.find_opt truth id) = Some [] in
 ++let is_idle = Hashtbl.find_opt truth id <> None in
 
 == a function that needs its effect is told to take it out, in Tessera

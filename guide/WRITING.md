@@ -579,8 +579,24 @@ main() → Result Unit (cli.Exit | IOError)
 - Effects: `args`, `env`, `stdin`, `stdout`, `stderr`, `fs.read`, `fs.write`, `fs.remove` (`fs` is all three), `process`, `net`, `time`, `random`, `task`.
   On one line with commas, or one on each line below `uses`. An effect that is missing is
   refused; `tessera check --fix` adds it and says where. `uses` is an upper bound: callers go by it, also where the
-  function needs less, so a function that needs less later changes no caller; and a constant, a default, a condition or a test can call no function with `uses`. `tessera check` gives a hint for an effect that is not used.
+  function needs less, so a function that needs less later changes no caller; and a constant, a default or a condition can call no function with `uses`. A test can use `fs`, and nothing else. `tessera check` gives a hint for an effect that is not used.
   A function that takes a function has the effects of what it is given: `map(xs, f)` needs no word about it.
+- **Files in tests:** each test, row and round of a property has an empty disk of its own in memory. A test makes the files that it
+  needs, and never reaches the real ones. `/` is the folder in which it runs. There are no links and no permissions.
+
+```tessera
+use std.fs
+
+countLines(path: String) → Result I64 IOError
+  uses fs.read
+  ← map(fs.readText(path), text ↦ length(lines(text)))
+
+test "lines are counted"
+  assert isOk(fs.writeText("scores", "3\n5\n"))
+  assert countLines("scores") = Ok(2)
+  assert countLines("missing") = Err(IOError.NotFound)
+```
+
 - `cli.args()` is an `Array String` without the name of the program. If one is not valid text, this call stops
   the program with a message. `cli.rawArgs()` gives them as they are, for tools that take any file name.
 - `env.get("HOME")` is an `Option String`: `None` if the variable is not set. It stops if the value is not valid text. `env.rawGet` gives a `Result` with the value as it is.
@@ -1065,7 +1081,7 @@ formatFixed(x: F64, places: I64) → String                                  # f
 Files and input. All of these give a `Result` with an `IOError`; the arrow shows what is in `Ok`, and nothing means `Unit`:
 
 ```text
-use std.fs
+use std.fs                              # in a test: an empty disk in memory
 fs.readText(path) → String              fs.writeText(path, text)           # the whole file, at most 8 MiB
                                         # the old file stays until all is written; the new one keeps its permissions
 fs.append(path, text)                   # after an Err a part of the text can stand there

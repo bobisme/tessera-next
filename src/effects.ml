@@ -292,19 +292,21 @@ let check_effects (library : (string, T.func) Hashtbl.t) summaries =
           mistake pos "%s calls a function that the value holds. It may have effects, but %s has none; call it earlier and keep in a field what it gives, or write a function with a name" what who_has_none)
     own;
   (* Here, too, with what it does without saying it: a `uses` that is missing there is no reason for no message here. *)
-  let nowhere why mentions =
+  let nowhere ?(but = []) ?(instead = "") why mentions =
+    let left some = List.filter (fun one -> not (List.mem one but)) some in
+    let real_of id = left (real_of id) in
     match List.find_opt (fun (id, _) -> real_of id <> []) mentions with
     | Some (id, pos) ->
-        let is_idle = Hashtbl.find_opt truth id = Some [] in
+        let is_idle = Option.map left (Hashtbl.find_opt truth id) = Some [] in
         mistake pos "%s uses %s, and %s%s" (short pos id) (list (real_of id)) why
-          (if is_idle then Printf.sprintf ". But neither %s nor what it calls needs any of it: then take it out of their signatures" (short pos id) else "")
+          (if is_idle then Printf.sprintf ". But neither %s nor what it calls needs any of it: then take it out of their signatures" (short pos id) else instead)
     | None -> ()
   in
   List.iter (fun (id, (f, _, _)) -> List.iter (nowhere (if is_rule id then "the rule of a type has no effects" else "a condition in a signature has no effects")) f.conditions) own;
   let constant (name, value) =
     nowhere (if is_default name then "a default is a fixed value; give this field its value where the record is made" else "a constant is only a value; write a function") value
   in
-  List.iter (fun summary -> List.iter constant summary.constants; List.iter (nowhere "in a test this is not built yet") summary.tests) summaries;
+  List.iter (fun summary -> List.iter constant summary.constants; List.iter (nowhere ~but:[ "fs.read"; "fs.write"; "fs.remove" ] "a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own" ~instead:"; test a function that gets or returns the value instead") summary.tests) summaries;
   (* Not if it calls another one that says it: then its own signature has to. But of functions that call each other, none has it only because of the others. *)
   let hints =
     lazy

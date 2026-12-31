@@ -1,12 +1,12 @@
 == the kind of a link is that of what it leads to
 backend/runtime/src/files.rs
---         let code = if libc::lstat(name, &mut found) == 0 { 0 } else { refused() };
-++         let code = if libc::stat(name, &mut found) == 0 { 0 } else { refused() };
+--         let code = if disk::lstat(name, &mut found) == 0 { 0 } else { refused() };
+++         let code = if disk::stat(name, &mut found) == 0 { 0 } else { refused() };
 
 == the same in the evaluator
 src/outside.ml
---       let found = Unix.LargeFile.lstat path in
-++       let found = Unix.LargeFile.stat path in
+--       let found = Disk.lstat path in
+++       let found = Disk.stat path in
 
 == a folder has itself among its names
 backend/runtime/src/files.rs

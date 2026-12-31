@@ -1,11 +1,11 @@
 == the text goes into the old file at once
 backend/runtime/src/changes.rs
---         if code == 0 && libc::rename(beside, name) != 0 {
-++         if libc::rename(beside, name) != 0 {
+--         if code == 0 && disk::rename(beside, name) != 0 {
+++         if disk::rename(beside, name) != 0 {
 
 == a file that is half written stays beside the old one
 backend/runtime/src/changes.rs
---             libc::unlink(beside);
+--             disk::unlink(beside);
 ++             libc::free(ptr::null_mut());
 
 == a link is replaced, not the file behind it
@@ -30,13 +30,13 @@ backend/runtime/src/changes.rs
 
 == the access list of the old file is lost
 backend/runtime/src/changes.rs
---         same_list(file, name) && libc::fstat
-++         libc::fstat
+--         same_list(file, name) && disk::fstat
+++         disk::fstat
 
 == the same in the evaluator, for the list
 src/outside.ml
---   same_list path file;
-++   ignore (path, same_list);
+--   Disk.same_list path file;
+++   ignore path;
 
 == the file to which the program prints is replaced
 backend/runtime/src/changes.rs
@@ -45,12 +45,12 @@ backend/runtime/src/changes.rs
 
 == an empty folder that nobody may open stays
 backend/runtime/src/changes.rs
--- libc::unlinkat(folder, name, 0) == 0 || errno() == libc::EISDIR && libc::unlinkat(folder, name, libc::AT_REMOVEDIR) == 0;
-++ libc::unlinkat(folder, name, 0) == 0 || errno() == libc::EISDIR && { *libc::__errno_location() = libc::ENOTEMPTY; false };
+-- disk::unlinkat(folder, name, 0) == 0 || errno() == libc::EISDIR && disk::unlinkat(folder, name, libc::AT_REMOVEDIR) == 0;
+++ disk::unlinkat(folder, name, 0) == 0 || errno() == libc::EISDIR && { *libc::__errno_location() = libc::ENOTEMPTY; false };
 
 == the same in the evaluator, for the rights
 src/outside.ml
---   Unix.fchmod file (old.st_perm land 0o7777)
+--   Disk.fchmod file (old.st_perm land 0o7777)
 ++   ignore old
 
 == who may not write to a file replaces it
@@ -62,8 +62,8 @@ backend/runtime/src/changes.rs
 
 == the same in the evaluator, without the right to write
 src/outside.ml
---   if old <> None then Unix.close
-++   if false then Unix.close
+--   if old <> None then Disk.close
+++   if false then Disk.close
 
 == writeText writes more than readText reads
 backend/runtime/src/changes.rs
@@ -82,13 +82,13 @@ backend/runtime/src/changes.rs
 
 == a file above that is no folder is NotFound also where something is renamed
 backend/runtime/src/changes.rs
---         if libc::lstat(name, &mut found) == 0 { refused_to_make(error) } else { refused() }
-++         if libc::lstat(name, &mut found) == 0 { refused_as(error) } else { refused() }
+--         if disk::lstat(name, &mut found) == 0 { refused_to_make(error) } else { refused() }
+++         if disk::lstat(name, &mut found) == 0 { refused_as(error) } else { refused() }
 
 == a folder that is empty cannot be removed
 backend/runtime/src/changes.rs
--- if found.st_mode & libc::S_IFMT == libc::S_IFDIR { libc::rmdir(name) } else
-++ if false { libc::rmdir(name) } else
+-- if found.st_mode & libc::S_IFMT == libc::S_IFDIR { disk::rmdir(name) } else
+++ if false { disk::rmdir(name) } else
 
 == removeAll follows a link that is the folder itself, with a / behind it
 backend/runtime/src/changes.rs
@@ -102,8 +102,8 @@ src/outside.ml
 
 == the evaluator follows links in a folder that goes
 src/outside.ml
---       if kind path = S_DIR then all path else Unix.unlink path
-++       if is_folder path = Some true then all path else Unix.unlink path
+--       if kind path = S_DIR then all path else Disk.unlink path
+++       if is_folder path = Some true then all path else Disk.unlink path
 
 == removeAll empties a folder that it cannot remove
 backend/runtime/src/changes.rs

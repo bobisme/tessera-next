@@ -23,6 +23,7 @@ extern crate alloc;
 #[cfg(feature = "count")]
 mod count;
 mod changes;
+mod disk;
 mod files;
 mod memory;
 use memory::{ARRAY, COPIES, FOREVER, ITEMS, OBJECT, TEXT, count, dup, header, is_alone, layout, tes_drop, tes_new, tes_release};
@@ -775,6 +776,7 @@ pub unsafe extern "C" fn tes_testStart(name: *const Word) -> Word {
         (*TESTS).round = -1;
         (*TESTS).name = name;
         (*TESTS).started = MET;
+        disk::empty();
         1
     }
 }
@@ -823,6 +825,7 @@ pub extern "C" fn tes_testRound(round: Word) -> Word {
     unsafe {
         (*TESTS).round = round;
         (*TESTS).seed = SEED;
+        disk::empty();
         0
     }
 }

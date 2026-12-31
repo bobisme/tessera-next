@@ -1034,6 +1034,7 @@ let run_main ?(arguments = []) program input =
     | _, `Cases (name, cases), C (tag, [ one ]) when is_kinds name -> failed (List.hd (snd (List.nth cases tag))) one
     | _ -> ended (line (top_text ~from:"" program ty value)) 1
   in
+  Disk.with_real @@ fun () ->
   try
     if arguments <> [] && not (List.mem "args" main.uses) then ended (Printf.sprintf "this program takes no words, but got %s\n" (Place.quoted (List.hd arguments))) 2
     else
@@ -1071,11 +1072,13 @@ let rec statements scope : statement list -> value list -> unit =
             if not (equal program a.ty left right) then failed (Printf.sprintf ": %s = %s" (show pos a.ty left) (show pos b.ty right));
             rest locals
       | _ when tolerated test <> None ->
-          let a, b, tolerance = Option.get (tolerated test) in
-          let run = code scope test and all = List.map (fun (e : expr) -> (code scope e, e.ty)) [ a; b; tolerance ] in
+          let given, test = Option.get (tolerated test) in
+          let all = List.map (fun (_, (e : expr)) -> (code scope e, e.ty)) given in
+          let run = code { scope with names = List.rev_append (List.map fst given) scope.names } test in
           fun locals ->
-            (if int (run None locals) = 0L then
-               match List.map (fun (value, ty) -> show pos ty (value None locals)) all with
+            let values = List.map (fun (value, _) -> value None locals) all in
+            (if int (run None (List.rev_append values locals)) = 0L then
+               match List.map2 (fun (_, ty) value -> show pos ty value) all values with
                | [ a; b; tolerance ] -> failed (Printf.sprintf ": %s = %s ± %s" a b tolerance)
                | _ -> ());
             rest locals
@@ -1106,7 +1109,7 @@ let is_fitting program draws (fitting : fitting) =
 (* What does not hold with these values: nothing if all does. The property is prepared once for all that it is tried with. *)
 let try_property program ~draws ~body =
   let run = statements { (no_names program) with names = with_call_name (List.rev_map (fun (_, own, _) -> own) draws) } body in
-  fun values -> match run (with_call (List.rev values)) with () -> [] | exception Failed reasons -> reasons
+  fun values -> Disk.empty (); match run (with_call (List.rev values)) with () -> [] | exception Failed reasons -> reasons
 
 (* with n = 3 *)
 let with_values program ~draws ~body values =
@@ -1139,6 +1142,7 @@ let test_results ?(better = fun _ ~round:_ ~seed:_ said -> said) program =
   List.map
     (fun test ->
       seed := 1L;
+      Disk.empty ();
       (name test, try run test; [] with Failed reasons -> reasons | Stop message -> [ "stopped: " ^ message ]))
     program.tests
 

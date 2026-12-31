@@ -1,7 +1,7 @@
 //! Files, folders and variables: what a program asks the system for. Each function gives the number of `io.error`, 0 if all went well;
 //! what it found waits here until the next one takes it.
 
-use crate::{Word, bytes, fail, interrupted, refused, stop, tes_array, text_of, waited, REASON};
+use crate::{Word, disk, bytes, fail, interrupted, refused, stop, tes_array, text_of, waited, REASON};
 use core::ptr;
 
 /// For the system, with a zero at its end; to be freed. Null if there is one inside: no file has such a name, and the system would stop reading there.
@@ -48,7 +48,7 @@ pub(crate) unsafe fn errno() -> i32 {
 unsafe fn is_folder(name: *const libc::c_char) -> Option<bool> {
     unsafe {
         let mut found: libc::stat = core::mem::zeroed();
-        if libc::stat(name, &mut found) == 0 { Some(found.st_mode & libc::S_IFMT == libc::S_IFDIR) } else { None }
+        if disk::stat(name, &mut found) == 0 { Some(found.st_mode & libc::S_IFMT == libc::S_IFDIR) } else { None }
     }
 }
 
@@ -71,7 +71,7 @@ pub unsafe extern "C" fn tes_fs_load(path: *const Word) -> Word {
             return code;
         }
         let code = read_file(file);
-        libc::close(file);
+        disk::close(file);
         code
     }
 }
@@ -85,7 +85,7 @@ unsafe fn read_file(file: i32) -> Word {
             if start.is_null() {
                 fail("out of memory")
             }
-            let count = libc::read(file, start.add(used).cast(), size - used);
+            let count = disk::read(file, start.add(used).cast(), size - used);
             if count < 0 {
                 if interrupted() { continue }
                 break refused();
@@ -129,7 +129,7 @@ pub unsafe extern "C" fn tes_fs_look(path: *const Word) -> Word {
             return 1;
         }
         let mut found: libc::stat = core::mem::zeroed();
-        let code = if libc::lstat(name, &mut found) == 0 { 0 } else { refused() };
+        let code = if disk::lstat(name, &mut found) == 0 { 0 } else { refused() };
         libc::free(name.cast());
         if code == 0 {
             let kind = match found.st_mode & libc::S_IFMT {
@@ -159,7 +159,7 @@ pub unsafe extern "C" fn tes_fs_enter(path: *const Word) -> Word {
         if name.is_null() {
             return 1;
         }
-        let folder = libc::opendir(name);
+        let folder = disk::opendir(name);
         let code = if !folder.is_null() {
             0
         } else {
@@ -172,7 +172,7 @@ pub unsafe extern "C" fn tes_fs_enter(path: *const Word) -> Word {
             return code;
         }
         let code = read_folder(folder);
-        libc::closedir(folder);
+        disk::closedir(folder);
         code
     }
 }
@@ -188,14 +188,14 @@ pub(crate) unsafe fn names_in(folder: *mut libc::DIR, only_text: bool) -> Result
                 fail("out of memory")
             }
             *libc::__errno_location() = 0;
-            let entry = libc::readdir(folder);
-            if entry.is_null() {
+            let name = disk::next_name(folder);
+            if name.is_null() {
                 if errno() == 0 {
                     return Ok((start, used, count));
                 }
                 break refused();
             }
-            let name = core::ffi::CStr::from_ptr((*entry).d_name.as_ptr());
+            let name = core::ffi::CStr::from_ptr(name);
             if name.to_bytes() == b"." || name.to_bytes() == b".." {
                 continue;
             }
@@ -261,7 +261,7 @@ pub unsafe extern "C" fn tes_fs_makeFolder(path: *const Word) -> Word {
             }
             let sign = *at;
             *at = 0;
-            if libc::mkdir(name, 0o777) != 0 {
+            if disk::mkdir(name, 0o777) != 0 {
                 let error = errno();
                 code = match is_folder(name) {
                     Some(true) => 0,
@@ -283,7 +283,7 @@ pub unsafe extern "C" fn tes_fs_makeFolder(path: *const Word) -> Word {
 pub(crate) unsafe fn open_file(name: *const libc::c_char, how: i32, rights: libc::mode_t) -> i32 {
     unsafe {
         loop {
-            let file = libc::open(name, how | libc::O_CLOEXEC, rights as libc::c_uint);
+            let file = disk::open(name, how | libc::O_CLOEXEC, rights as libc::c_uint);
             if file >= 0 || !interrupted() { return file }
         }
     }
@@ -292,7 +292,7 @@ pub(crate) unsafe fn open_file(name: *const libc::c_char, how: i32, rights: libc
 pub(crate) unsafe fn write_text(file: i32, mut part: &[u8]) -> Word {
     unsafe {
         while !part.is_empty() {
-            let written = libc::write(file, part.as_ptr().cast(), part.len());
+            let written = disk::write(file, part.as_ptr().cast(), part.len());
             if written < 0 {
                 if interrupted() || waited(file) { continue }
                 return refused();
@@ -305,7 +305,7 @@ pub(crate) unsafe fn write_text(file: i32, mut part: &[u8]) -> Word {
 
 /// `code`: how it went so far. Some systems say only here that the disk is full.
 pub(crate) unsafe fn close_file(file: i32, code: Word) -> Word {
-    unsafe { if libc::close(file) != 0 && code == 0 && !interrupted() { refused() } else { code } }
+    unsafe { if disk::close(file) != 0 && code == 0 && !interrupted() { refused() } else { code } }
 }
 
 /// Writes all of it and closes the file.

@@ -339,7 +339,7 @@ pub say(text: String) → Result Unit IOError ← io.print(text)
 test "in a test"
   assert say("x") = Ok(())
 -- b.tes:2:47: io.print uses stdout, so say does too; its signature needs 'uses stdout'
--- b.tes:4:10: say uses stdout, and in a test this is not built yet
+-- b.tes:4:10: say uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead
 -- 3:39: a.total uses stdout, so total does too; its signature needs 'uses stdout'
 -- 4:35: b.say uses stdout, so f does too; its signature needs 'uses stdout'
 
@@ -355,9 +355,9 @@ pub say(text: String) → Result Unit IOError
   ← io.print(text)
 test "t"
   assert say("x") = Ok(())
--- a.tes:6:10: say uses stdout, and in a test this is not built yet
+-- a.tes:6:10: say uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead
 -- 2:5: a.say uses stdout, and a constant is only a value; write a function
--- 4:10: a.say uses stdout, and in a test this is not built yet
+-- 4:10: a.say uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead
 
 == a module of the library is used by each file for itself
 use std.fs

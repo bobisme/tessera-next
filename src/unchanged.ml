@@ -9,15 +9,16 @@
 open Core
 
 (* Count this up if the tests of a program are run in another way. *)
-let version = "1"
+let version = "2"
 
-(* What the runtime does with nothing but its arguments, and the random numbers that each test starts anew. Everything else, such as
-   fs_load, may give another answer the next time. Hashes (mix) do, but no program can see one, not even by the order of a Dict. *)
+(* What the runtime does with nothing but its arguments, the random numbers that each test starts anew, and the disk that is empty then. Everything else,
+   such as env_values, may give another answer the next time. Hashes (mix) do, but no program can see one, not even by the order of a Dict. *)
 let only_arguments = function
   | "Array_append" | "Array_exchange" | "Array_join" | "Array_push" | "Array_put" | "Array_repeat" | "Array_slice" | "Array_withRoom" | "F64_formatFixed"
   | "F64_read" | "F64_text" | "I64_sumOf" | "I64_text" | "Rune_isLetter" | "Rune_isLower" | "Rune_isUpper" | "Rune_text" | "String_byteAt"
   | "String_byteSlice" | "String_compare" | "String_equal" | "String_from" | "String_hash" | "String_lower" | "String_runeAtByte" | "String_upper" | "mix"
-  | "randomBelow" | "startRandom" | "stop" | "testFail" | "testFailed" | "testRound" ->
+  | "fs_addText" | "fs_enter" | "fs_entries" | "fs_load" | "fs_loaded" | "fs_look" | "fs_looked" | "fs_makeFolder" | "fs_move" | "fs_removeOne" | "fs_removeTree" | "fs_replaceText"
+  | "io_reason" | "randomBelow" | "startRandom" | "stop" | "testFail" | "testFailed" | "testRound" ->
       true
   | _ -> false
 

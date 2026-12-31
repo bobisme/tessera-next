@@ -59,8 +59,8 @@ property "lines"
   for n: I64
     assert io.print("a") = Ok(())
 -- 2:7: io.print uses stdout, and a constant is only a value; write a function
--- 4:10: io.print uses stdout, and in a test this is not built yet
--- 7:12: io.print uses stdout, and in a test this is not built yet
+-- 4:10: io.print uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead
+-- 7:12: io.print uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead
 
 == a function that prints and calls itself, all on one line
 use std.io

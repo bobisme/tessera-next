@@ -1640,11 +1640,13 @@ let all_tests program =
                   let report = fail [ C.Message (failed ^ ": "); show s ty_a x; C.Str " = "; show s ty_b y ] in
                   C.If (equal s ty_a x y, statements env rest, report)
               | _ -> assert false)
-        (* If it fails, the three are worked out once more: a test has no effects. *)
         | _ when tolerated test <> None ->
-            let a, b, tolerance = Option.get (tolerated test) in
-            let said (e : expr) = show s (concrete [] e.ty) (lower env e) in
-            C.If (lower env test, statements env rest, fail [ C.Message (failed ^ ": "); said a; C.Str " = "; said b; C.Str " ± "; said tolerance ])
+            let given, test = Option.get (tolerated test) in
+            bind_all s (List.map (fun (_, e) -> lower env e) given) (fun values ->
+                let said = List.map2 (fun (_, (e : expr)) value -> show s (concrete [] e.ty) value) given values in
+                let inside = { env with locals = List.fold_left2 (fun locals (name, _) value -> Names.add name value locals) env.locals given values } in
+                let parts = match said with [ a; b; tolerance ] -> [ C.Message (failed ^ ": "); a; C.Str " = "; b; C.Str " ± "; tolerance ] | _ -> assert false in
+                C.If (lower inside test, statements env rest, fail parts))
         | _ -> C.If (lower env test, statements env rest, fail [ C.Message failed ]))
   in
   let one i given =

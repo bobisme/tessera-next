@@ -246,9 +246,14 @@ type statement =
   | Assert of expr * Place.pos
   | Bind of pattern * expr
 
-(* a = b ± tolerance, as Operators.near makes it: these three. *)
+(* a = b ± tolerance, as Operators.near makes it: these three, each with a name, and the same test of these names. So a test that fails works none of them out
+   again to show it: with files they could give something else then. *)
 let tolerated e =
-  match e.e with Call ({ e = Global (("F64.isWithin" | "Array.isWithin"), _); _ }, a :: b :: tolerance :: _) -> Some (a, b, tolerance) | _ -> None
+  match e.e with
+  | Call (({ e = Global (("F64.isWithin" | "Array.isWithin"), _); _ } as within), a :: b :: tolerance :: rest) ->
+      let given = [ ("the left side", a); ("the right side", b); ("the tolerance", tolerance) ] in
+      Some (given, { e with e = Call (within, List.map (fun (name, (value : expr)) -> { value with e = Local name }) given @ rest) })
+  | _ -> None
 
 type test =
   | Row of { name : string; actual : expr; expected : expr }
