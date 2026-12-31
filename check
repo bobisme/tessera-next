@@ -33,6 +33,8 @@
 #                                With --library also the functions of the library.
 #                                ./check proven does it for its random programs. See test/one_value.ml
 #   ./check steady SEED COUNT    does it say the same if lines and definitions about something else stand in between? 2,000 take a minute.
+#   ./check links                does a link, a heading or a path in our notes, the guide, README or AGENTS lead nowhere? Also in ./check all.
+#                                Only files that Git knows count.
 #   ./check land                 does ./land bring in what was tested, also when main moves meanwhile and when two land at once? In throwaway repositories.
 #   ./check disks SEED COUNT     does the disk in memory that tests have answer like the real one? ./check disks write: test/both_disks.txt anew.
 #   ./check ends SEED COUNT      does the compiler come to an end with types that hold themselves in odd ways? 5,000 programs take about 15 seconds.
@@ -89,6 +91,11 @@ if [ -z "$TESSERA_LIMITED" ]; then
     wait $!
     code=$?
   fi
+  if [ $code = 0 ] && [ -n "$TESSERA_TEST_ALL" ]; then
+    $scope -p RuntimeMaxSec=60 "$PWD/check" links &
+    wait $!
+    code=$?
+  fi
   if [ $code = 0 ] && [ -n "$TESSERA_COSTS" ]; then cp _build/default/test/costs.new test/costs.txt && chmod u+w test/costs.txt; fi
   if [ $code = 0 ]; then echo "check: passed"; else echo "check: FAILED (exit $code; 130 and more: too much memory or time)"; fi
   exit $code
@@ -131,6 +138,7 @@ case "$1" in
   disks)
     compiler; limit 600
     cd test && TESSERA_BACKEND="$here/backend/target/release" exec ../_build/default/test/disks_say.exe "$2" "$3" ;;
+  links) compiler; limit 30; sh test/links_say.sh && exec sh test/links.sh ;;
   land) exec python3 test/landing.py ;;
   ends) compiler; limit 600; exec ./_build/default/test/always_ends.exe "$2" "$3" ;;
   json) compiler; exec python3 test/json_python.py "$2" "$3" ;;

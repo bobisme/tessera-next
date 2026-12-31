@@ -117,4 +117,4 @@ where it matters (`bn-38j`).
 | `test/` | `suite.ml` runs all files of `good/`, `refused/`, `stops/`, and the programs of several files in `files/`; `random_programs.ml`; `planted/`; `against_python.py` for numbers and letters, by hand. A new part of the language gets files of its own there |
 | `notes/` | how the start and the memory were decided and measured. [notes/tasks.md](notes/tasks.md): where to start when a program needs tasks, cancellation or a server |
 
-`_build/default/bin/main.exe` is the compiler: `check`, `run`, `build`, `test`, `core`, `clif`.
+The compiler is `main.exe`, which dune builds in `_build/default/bin`: `check`, `run`, `build`, `test`, `core`, `clif`.
