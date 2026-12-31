@@ -853,8 +853,13 @@ let compare_one ?(seeds = []) { id; old; now; changed; is_new } =
   in
   let missed is_old side =
     let body id = match Hashtbl.find_opt side.program.functions id with Some f -> Option.to_list (the_body f) | None -> code_in side.program id in
-    let start (e : expr) = (e, List.map (fun (e : expr) -> e.pos) (Places.all_of e)) in
+    (* What somebody wrote: around a toJson the compiler puts a check whether it gives JSON. *)
+    let rec written (e : expr) = match e.e with Let (_, value, _) when e.pos.file = "library" -> written value | _ -> e in
+    let start e = let e = written e in (e, List.map (fun (e : expr) -> e.pos) (Places.all_of e)) in
     let all = List.concat_map (fun id -> List.map start (body id) @ branches (body id)) changed in
+    (* The stop of that check stands where the function does. *)
+    let own = List.filter_map (fun id -> Option.map (fun (f : func) -> f.at) (Hashtbl.find_opt side.program.functions id)) changed in
+    let all = List.filter (fun ((e : expr), _) -> e.pos.file <> "library" && not (List.mem e.pos own)) all in
     let is_missed ((e : expr), because) = List.exists (is_new is_old) (e.pos :: because) && not (Marks.mem seen (is_old, key e.pos)) in
     List.sort_uniq compare (List.map (fun ((e : expr), _) -> (is_old, e.pos.file, e.pos.line)) (List.filter is_missed all))
   in
@@ -909,8 +914,8 @@ let targets old now =
   let changed = List.sort compare (List.filter differs (List.of_seq (Hashtbl.to_seq_keys after))) in
   let only a b = Hashtbl.fold (fun id _ all -> if Hashtbl.mem b id || is_default id then all else id :: all) a [] in
   let by_types = List.filter (fun id -> not (List.mem id changed)) by_types in
-  let callers = Hashtbl.create 256 in
-  Hashtbl.iter (fun id (_, code) -> List.iter (fun other -> Hashtbl.add callers other id) (List.sort_uniq compare (Places.mentions code))) after;
+  let callers = Hashtbl.create 256 and calls = Places.calls now.program in
+  Hashtbl.iter (fun id (_, code) -> List.iter (fun other -> Hashtbl.add callers other id) (List.sort_uniq compare (calls code))) after;
   (* Score.make says what another rule means. But one of a type with nothing but limits, which nobody calls, says nothing that the program does. *)
   let is_silent id =
     let is_made (program : program) = match made_for program.types id with Some (_, d) -> not d.ruled | None -> false in

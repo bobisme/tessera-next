@@ -257,7 +257,8 @@ double(m: Money) → Money ← Money.Cents(cents(m) × 2)
 -- } ct >> } cents
 f"{Money}" gives something else for 46 of 46 inputs:
   f"{Money.Cents(0)}" was "0 ct", is "0 cents"
-label gives something else for 46 of 46 inputs:
+  so do its callers: label
+label gives something else for 37 of 37 inputs:
   label(0 ct) was "<0 ct>", is "<0 cents>"
 -- × 2 >> × 3
 double gives something else for 40 of 42 inputs:
@@ -274,12 +275,14 @@ howMany(ms: Array Money) → I64 ← length(ms)
 -- a < b >> b < a
 Money.< gives something else for 80 of 103 inputs:
   Money.Cents(0) < Money.Cents(1) was true, is false
-ordered gives something else for 60 of 94 inputs:
+  so do its callers: ordered
+ordered gives something else for 69 of 92 inputs:
   ordered([Money.Cents(0), Money.Cents(1)]) was [Money.Cents(0), Money.Cents(1)], is [Money.Cents(1), Money.Cents(0)]
 -- Cents(a + b) >> Cents(a + b + 1)
 Money.+ gives something else for 92 of 97 inputs:
   Money.Cents(0) + Money.Cents(0) was Money.Cents(0), is Money.Cents(1)
-total gives something else for 68 of 86 inputs:
+  so do its callers: total
+total gives something else for 64 of 90 inputs:
   total([Money.Cents(0)]) was Money.Cents(0), is Money.Cents(1)
 
 == types with lengths and limits: all inputs keep them
@@ -355,3 +358,52 @@ size gives something else for 4 of 4 inputs:
   no difference found in callers: f
 -- shrinks size(n) >> shrinks n
 f: the same for 4 inputs
+
+== the JSON of a type inside of another one: its callers, and the tests that reach it
+type Word ← ⟨text: String⟩
+  toJson(w: Word) → String ← toJson(w.text)
+type Page ← ⟨word: Word, n: I64⟩
+written(p: Page) → String ← toJson(p)
+test "a long word"
+  assert written(⟨word: ⟨text: "abcd efgh ijkl mnop qrst"⟩, n: 1⟩) ≠ ""
+-- toJson(w.text) >> (if length(w.text) = 24 then "0" else toJson(w.text))
+Word.toJson gives something else for 9 of 132 inputs:
+  Word.toJson(⟨text: "abcdaefghaijklamnopaqrst"⟩) was "\"abcdaefghaijklamnopaqrst\"", is "0"
+  so do its callers: written
+
+== a toJson that no input reaches
+type Cmd ← ⟨name: String, run: I64 → I64⟩
+  toJson(c: Cmd) → String ← f"\"{c.name}\""
+written(n: String) → String ←
+  if length(n) × length(n) = 99980001 then toJson(cmd(n)) else n
+cmd(name: String) → Cmd ← ⟨name, run: x ↦ x⟩
+-- {c.name} >> {c.name}!
+written: not compared, none of 150 inputs gets to what differs: p.tes:2, old p.tes:2
+
+== a test reaches the rule of a type through fromJson
+type Word ← ⟨n: I64⟩
+  requires isGood(n)
+isGood(n: I64) → Bool ← n ≠ 5
+load(text: String) → Bool ← Word.fromJson(text) is Ok(_)
+test "it"
+  assert load("{\"n\": 31415}")
+-- n ≠ 5 >> n ≠ 5 ∧ n ≠ 5 × 6283
+isGood gives something else for 1 of 49 inputs:
+  isGood(31415) was true, is false
+  so do its callers: Word.make, load
+
+== a toJson for all types, with the look of one of them
+type Money ← Cents(I64)
+  f"{Cents(n)}" ← if n = 31415 then "x" else "y"
+type Box a ← ⟨value: a⟩
+  toJson(b: Box a) → String ← toJson(f"{b.value}")
+type Page ← ⟨box: Box Money⟩
+numbers(n: I64) → String ← Box.toJson(⟨value: n⟩)
+written(p: Page) → String ← toJson(p)
+test "both"
+  assert numbers(1) ≠ written(⟨box: ⟨value: Money.Cents(5 × 6283)⟩⟩)
+-- then "x" >> then "z"
+f"{Money}" gives something else for 1 of 44 inputs:
+  f"{Money.Cents(31415)}" was "x", is "z"
+written gives something else for 1 of 47 inputs:
+  written(⟨box: ⟨value: x⟩⟩) was "{\"box\":\"x\"}", is "{\"box\":\"z\"}"

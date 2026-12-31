@@ -357,7 +357,7 @@ let forgetting_fields part key index ~old =
 
 (* ---- which tests reach what ---- *)
 
-(* The functions and constants that stand in some code. *)
+(* The functions and constants that stand in some code by their names. *)
 let named (e : expr) = match e.e with Global (id, _) | Constant id -> [ id ] | _ -> []
 let mentions code = List.concat_map named (List.concat_map all_of code)
 
@@ -367,9 +367,11 @@ let code_of_test = function
 
 (* What stands below a type and nobody calls by a name: + 0 < or the look in a text. *)
 let is_unnamed id = match String.rindex_opt id '.' with Some i -> S.is_unnamed (String.sub id (i + 1) (String.length id - i - 1)) | None -> false
-(* `json`: also what is called wherever JSON is made or read. *)
+(* What is called wherever JSON is made or read. *)
+let is_asked_by_json id = String.ends_with ~suffix:"Json" id || is_rule id
+(* `json`: also that. *)
 let has_unnamed ?(json = false) program =
-  Seq.exists (fun (id, (f : func)) -> f.at.file <> "library" && (is_unnamed id || (json && String.ends_with ~suffix:"Json" id))) (Hashtbl.to_seq program.functions)
+  Seq.exists (fun (id, (f : func)) -> f.at.file <> "library" && (is_unnamed id || (json && is_asked_by_json id))) (Hashtbl.to_seq program.functions)
 
 (* The functions that this expression itself takes by a type and not by a name, with what their type parameters stand for. *)
 let by_type program ty_of (e : expr) =
@@ -384,8 +386,8 @@ let by_type program ty_of (e : expr) =
 
 (* All functions and constants that some code gets to. A function with type parameters is looked at for each set of types, since they choose
    the operators in it: sum, for an Array Money, gets to Money.+. `through`: whether to go on in this function, with these types. `json`: also to the toJson and fromJson of the types
-   inside of others, which takes more time. `unnamed`: has_unnamed, unless it is known already, since it goes through the whole program. *)
-let reached ?unnamed ?(through = fun _ _ -> true) ?(json = false) program code =
+   inside of others, and to their rules. That takes more time, so without it this is only done if JSON is made or read there, and a function for it was not found, or maybe not for all types. `unnamed`: has_unnamed, unless it is known already, since it goes through the whole program. *)
+let rec reached ?unnamed ?(through = fun _ _ -> true) ?(json = false) program code =
   let found = Hashtbl.create 256 and seen = Hashtbl.create 256 and deep = Hashtbl.create 8 in
   let unnamed = match unnamed with Some known -> known | None -> has_unnamed ~json program in
   let rec go vars code =
@@ -424,7 +426,16 @@ let reached ?unnamed ?(through = fun _ _ -> true) ?(json = false) program code =
     List.iter (fun (id, types) -> visit id types) (below_parts program find ty)
   in
   go [] code;
-  found
+  let is_missing (id, (f : func)) = f.at.file <> "library" && is_asked_by_json id && (f.types <> [] || not (Hashtbl.mem found id)) in
+  if (not json) && (Hashtbl.mem found "Json.write" || Hashtbl.mem found "Json.read") && Seq.exists is_missing (Hashtbl.to_seq program.functions) then reached ~through ~json:true program code
+  else found
+
+(* What some code calls, by a name or not: + and the look in a text too, and what the library calls for it, such as the toJson of a type. *)
+let calls program =
+  if not (has_unnamed ~json:true program) then mentions
+  else
+    let is_library id = match Hashtbl.find_opt program.functions id with Some (f : func) -> f.at.file = "library" | None -> false in
+    fun code -> List.of_seq (Hashtbl.to_seq_keys (reached ~unnamed:true ~json:true ~through:(fun id _ -> is_library id) program code))
 
 let reached_from program id = reached program [ { e = Global (id, []); ty = unit; pos = { S.file = ""; line = 0; col = 0 } } ]
 

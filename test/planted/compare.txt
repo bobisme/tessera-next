@@ -97,3 +97,33 @@ src/compare.ml
 src/compare.ml
 --               | Gave _, Unknown_outcome when left > !most_steps * 9 / 10 -> Some false
 ++               | Gave _, Unknown_outcome when left > !most_steps * 11 / 10 -> Some false
+
+== the JSON of a type inside of another one is not looked for
+src/places.ml
+--   if (not json) && (Hashtbl.mem
+++   if false && (Hashtbl.mem
+
+== only who names a function is its caller
+src/places.ml
+--   if not (has_unnamed ~json:true program) then mentions
+++   if true then mentions
+
+== a branch that the compiler has made is one that no input reaches
+src/compare.ml
+-- e.pos.file <> "library" && not (List.mem e.pos own)) all in
+++ ignore own; e.pos.file <> "library") all in
+
+== a toJson that no input reaches is not named
+src/compare.ml
+-- let start e = let e = written e in
+++ let start e = ignore written;
+
+== the rule that a fromJson asks is not looked for
+src/places.ml
+-- let is_asked_by_json id = String.ends_with ~suffix:"Json" id || is_rule id
+++ let is_asked_by_json id = String.ends_with ~suffix:"Json" id
+
+== a toJson for all types is known after the first type
+src/places.ml
+-- (f.types <> [] || not (Hashtbl.mem found id)) in
+++ not (Hashtbl.mem found id) in
