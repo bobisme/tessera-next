@@ -29,7 +29,7 @@
    modules.txt
    (run ocamldep -modules %{deps}))))
 
-; TESSERA_PLANTED=files: for planted.py, which starts the programs itself. Then dune only puts all that they need in its
+; TESSERA_PLANTED=files: for programs/planted, which starts the programs itself. Then dune only puts all that they need in its
 ; place, and takes the tests for passed: so only in a copy that is thrown away.
 
 ; Two rules, so that they run at the same time. Every program that they start inherits the limits: about 1 GB of memory beside

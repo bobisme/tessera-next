@@ -2,7 +2,9 @@
 #
 #     planted [--again] [WORDS]             those whose name or file has these words
 #     planted [--again] --changed COMMIT    those in files that differ from this commit, and new ones
-#     planted --count ...                   says only whether these are few or many: ./check chooses its lock by that
+#     planted --changed COMMIT --since TESTED    of those only what differs from TESTED too, where all were found. ./finish asks so behind a merge, and others wait for it
+#     planted --count ...                   says only whether these are none, few or many, or in turn (--since): ./check chooses its lock by that
+#     planted --names ...                   says only which these are
 
 ## What found a mistake the last time, the digest of all files with which it did, and when.
 type Kept ← ⟨first: Option String, found: Option String, at: I64⟩
@@ -17,11 +19,16 @@ type Run ← ⟨
   isAgain: Bool,
   now: I64,
   forRust: I64,
+  size: Size,
 ⟩
 
-copies ← 16
+## `copies`: so many at most. `whole`: so many of them can make complete runs at the same time.
+type Size ← ⟨copies: I64, whole: I64⟩
+
 ## Six complete runs with 8 GB each take what 16 runs of a part with 2 GB may take, and more. Two of them can have what cargo needs.
-wholeRuns ← 6
+many: Size ← ⟨copies: 16, whole: 6⟩
+## Behind the last merge of a landing, for which others wait. ./check gives it a lock of its own, so it can run beside many.
+inTurn: Size ← ⟨copies: 6, whole: 3⟩
 ## So few entries get two copies.
 few ← 12
 day ← 86_400
@@ -45,7 +52,10 @@ attempt(run: Run, copy: String, entry: Entry, part: Option String, number: I64) 
             Ok(_) if self.copies.isStopped(run.place) →
               Verdict.NotRun("the tests fail without a mistake")
             Ok(_) →
-              sameRandom ← self.copies.randomOf(run.place, copy) = Ok(run.random)
+              # Only a complete run asks.
+              sameRandom ← part = None
+                ∧ entry.finder = Finder.Tests
+                ∧ self.copies.randomOf(run.place, copy) = Ok(run.random)
               wanted ← self.copies.programs(part, entry.finder, sameRandom)
               name ← f"{number}-{if part = None then "whole" else "part"}"
               self.copies.tests(run.place, copy, name, wanted, memoryFor(entry.finder, part))
@@ -165,6 +175,7 @@ plantAll(
   known: Dict String Kept,
   isAgain: Bool,
   wanted: Array Entry,
+  size: Size,
 ) → Result (Array (Entry, Verdict), I64) String
   uses env, fs.read, fs.remove, fs.write, process, stdout
   ←
@@ -180,6 +191,7 @@ plantAll(
     isAgain,
     now: self.copies.seconds()?,
     forRust: 0,
+    size,
   ⟩
   (same, open) ← partition(wanted, entry ↦ isKnown(run, entry))
   if isEmpty(open) then Ok(([], length(same)))
@@ -194,7 +206,7 @@ plantAll(
       ),
       why ↦ f"without a mistake it should be built, but: {why}",
     )?
-    most ← atLeastOne(min(length(open), if place.isSmall then 2 else copies))
+    most ← atLeastOne(min(length(open), if place.isSmall then 2 else size.copies))
     ofRust ← count(open, self.entries.needsRust)
     forRust ← min(ofRust, max(1, most // 4))
     others ← if ofRust = length(open) then 0 else max(1, min(most - forRust, length(open) - ofRust))
@@ -274,7 +286,7 @@ tryAll(run: Run, open: Array Entry, most: I64[1..]) → Result (Array (Entry, Ve
   first ← round(run, quick, most, false)
   (found, rest) ← partition(first, ((entry, verdict)) ↦ isLast(entry, false, verdict))
   again ← filter(numbered, ((_, entry)) ↦ any(rest, ((other, _)) ↦ other = entry))
-  Ok([..found, ..round(run, [..again, ..slow], atLeastOne(min(most, wholeRuns)), true)])
+  Ok([..found, ..round(run, [..again, ..slow], atLeastOne(min(most, run.size.whole)), true)])
 
 readAll() → Result (Array Entry) String
   uses fs.read
@@ -295,8 +307,11 @@ chosen(words: Array String) → Result (Array Entry) String
   uses fs.read, process
   ←
   match words
-    ["--changed", commit] → self.changed.since(commit, readFiles()?)
-    ["--changed", ..] → Err("write ./check planted --changed main")
+    ["--changed", commit] → self.changed.since(commit, None, readFiles()?)
+    ["--changed", commit, "--since", tested] →
+      self.changed.since(commit, Some(tested), readFiles()?)
+    ["--changed", ..] →
+      Err("write ./check planted --changed main, or ./check planted --changed main --since COMMIT")
     _ →
       text ← join(words, " ")
       found ← filter(readAll()?, entry ↦ self.entries.isChosen(entry, text))
@@ -306,7 +321,7 @@ chosen(words: Array String) → Result (Array Entry) String
 main() → Result Unit (std.cli.Exit | IOError)
   uses args, env, fs.read, fs.remove, fs.write, process, stdout
   ←
-  (options, words) ← partition(std.cli.args(), word ↦ word ∈ ["--again", "--count"])
+  (options, words) ← partition(std.cli.args(), word ↦ word ∈ ["--again", "--count", "--names"])
   # systemd-run, dune and cargo need these, and a program that we start sees only what we have asked for.
   _ ←
     map(
@@ -318,7 +333,13 @@ main() → Result Unit (std.cli.Exit | IOError)
     )
   wanted ← mapErr(chosen(words), why ↦ std.cli.exit(1, why))?
   isSmall ← length(wanted) ≤ few
-  if "--count" ∈ options then std.io.print(if isSmall then "few" else "many")
+  isInTurn ← get(words, 2) = Some("--since")
+  if "--count" ∈ options then
+    std.io.print(
+      if isEmpty(wanted) then "none"
+      else if isInTurn then "turn" else if isSmall then "few" else "many"
+    )
+  else if "--names" ∈ options then map(tryMap(wanted, entry ↦ std.io.print(entry.name)), _ ↦ ())
   else if isEmpty(wanted) then
     std.io.print("0 of 0 found: no planted mistake is new or in a file that changed")
   else
@@ -334,7 +355,13 @@ main() → Result Unit (std.cli.Exit | IOError)
       folder,
       _ ↦
         place ← Place⟨root: ".", folder, name: getOr(last(split(folder, "/")), "planted"), isSmall⟩
-        plantAll(place, whatIsKept(), "--again" ∈ options, wanted),
+        plantAll(
+          place,
+          whatIsKept(),
+          "--again" ∈ options,
+          wanted,
+          if isInTurn then inTurn else many,
+        ),
       (old, _) ↦ self.copies.cleanUp(old),
     )
     (done, same) ← mapErr(result, why ↦ std.cli.exit(1, why))?
@@ -356,6 +383,7 @@ test "only the first copies get entries in Rust"
     now: 0,
     counting: "",
     forRust: 3,
+    size: many,
   ⟩
   rust ← ⟨..entry, path: "backend/x.rs"⟩
   names(found: Array (Array I64, Array (I64, Entry))) → Array (Array I64) ←
@@ -386,6 +414,7 @@ test "what was found counts for a day, with the same files, and not if all shall
     now: 1000 + day - 1,
     counting: "",
     forRust: 1,
+    size: many,
   ⟩
   assert isKnown(run, entry)
   assert ¬isKnown(⟨..run, now: 1000 + day⟩, entry)

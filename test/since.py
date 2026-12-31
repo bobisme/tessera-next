@@ -1,4 +1,6 @@
-"""First part of ./check land: which entries does ./check planted --changed main --since COMMIT choose? In small repositories, with `changed_since` of planted.py."""
+"""First part of ./check land: which entries does ./check planted --changed main --since COMMIT choose? In small repositories, with programs/planted, and with `changed_since` of planted.py.
+
+The compiler has to be built."""
 
 import os
 import subprocess
@@ -9,6 +11,8 @@ import own_folder
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "planted.py")) as source:
     # Without what it does when it starts.
     SOURCE = source.read().split("signal.signal(signal.SIGTERM, stop)")[0]
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def entry(name, file, line):
@@ -60,6 +64,10 @@ class Repository:
         self.commit()
         self.git("checkout", "-q", "work")
         self.git("merge", "-q", "--no-edit", "main", fine=False)
+
+    def chosen_in_tessera(self, program, main, tested):
+        r = subprocess.run([program, "--names", "--changed", main, "--since", tested], cwd=self.top, capture_output=True, text=True)
+        return sorted(r.stdout.split()) if r.returncode == 0 else r.stderr.split(" ")[0]
 
     def chosen(self, *words):
         inside = {"__file__": f"{self.top}/test/planted.py", "__name__": "planted"}
@@ -136,13 +144,20 @@ def nothing_new(repo):
 
 
 failed = 0
+with own_folder.folder("since-program") as place:
+    planted = f"{place}/planted"
+    subprocess.run([f"{HERE}/_build/default/bin/main.exe", "build", "programs/planted/src/main.tes", "-o", planted], cwd=HERE, check=True)
+    PROGRAM = open(planted, "rb").read()
 for case in (both_sides, new_entry, moved_entry, moved_to_another_kind, renamed, removed, resolved, nothing_new):
     with own_folder.folder("since") as top:
         repo = Repository(f"{top}/repo")
         tested, wanted = case(repo)
-        got = repo.chosen("main", tested)
-        if got != wanted:
-            failed += 1
-            print(f"FAILED  {case.__doc__}: got {got}, wanted {wanted}")
-print(f"since: {8 - failed} of 8 cases as wanted")
+        with open(f"{top}/planted", "wb") as file:
+            file.write(PROGRAM)
+        os.chmod(f"{top}/planted", 0o700)
+        for who, got in (("planted.py", repo.chosen("main", tested)), ("programs/planted", repo.chosen_in_tessera(f"{top}/planted", "main", tested))):
+            if got != wanted:
+                failed += 1
+                print(f"FAILED  {case.__doc__}, {who}: got {got}, wanted {wanted}")
+print(f"since: {16 - failed} of 16 cases as wanted")
 sys.exit(failed > 0)

@@ -43,7 +43,7 @@ if ! git diff --quiet main "$tested" -- src programs/compiler lib; then
 fi
 
 # Its first part takes a second, all of it minutes, and others wait meanwhile.
-if ! git diff --quiet main "$tested" -- test/planted.py test/since.py; then
+if ! git diff --quiet main "$tested" -- test/planted.py test/since.py programs/planted; then
   (cd "$space" && python3 test/since.py) || { echo "land: test/since.py fails in $name"; exit 1; }
 fi
 if ! git diff --quiet main "$tested" -- land finish test/landing.py; then

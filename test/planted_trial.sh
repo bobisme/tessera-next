@@ -130,6 +130,13 @@ run "a file has changed" --changed main
 entry "is out of date" wrong src/a.ml ' bad' >> test/planted/a.txt
 run "one is out of date" --changed main
 run "no such commit" --changed nowhere
+git reset -q --hard; git checkout -q -b work
+sed -i "s/good/good /" src/a.ml; git commit -q -a -m two
+run "nothing since then" --count --changed main --since HEAD
+echo "# more" >> backend/runtime.rs
+run "in turn" --count --changed main --since HEAD
+run "in turn" --changed main --since HEAD
+git reset -q --hard; git checkout -q main
 git reset -q --hard
 echo wrong > src/a.ml
 run "the tests fail without a mistake" "in Rust"

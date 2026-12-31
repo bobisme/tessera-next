@@ -337,9 +337,8 @@ pub tests(
       heard ←
         tryFold(mapErr(output, why ↦ Stop.Broken(f"{why}")), self.judge.nothing, self.judge.hear)
       # The first failure ended the reading, but not what the group has started.
-      isStarved ← hasStarved(group)
+      isStarved ← endGroup(group)
       isFull ← freeKilobytes(own) < 524_288
-      endGroups(group)
       verdict ← self.judge.judge(heard, map(wanted, ((name, _, _)) ↦ name), isFull)
       # A part of the tests that had too little memory: then all of them decide. Nobody else decides about the others, and what they say counts.
       isPart ← length(wanted) = 1 ∧ any(wanted, ((name, _, _)) ↦ name ∈ ["suite", "random", "kept"])
@@ -373,15 +372,20 @@ emptied(own: String) → Result Unit String
     Ok(())
   else mapErr(std.fs.createDir(f"{own}/cache"), why ↦ f"{why}")
 
-# Was something in this group ended because all of it had too much memory?
-hasStarved(group: String) → Bool
-  uses fs.read, process
+# Ends all that still runs in this group. Was something in there ended because all of it had too much memory?
+endGroup(group: String) → Bool
+  uses fs.read, fs.write, process
   ←
   match run("systemctl", ["--user", "show", "-P", "ControlGroup", group])
-    Ok(at) → match std.fs.readText(f"/sys/fs/cgroup{trim(at)}/memory.events")
-      Ok(events) → any(lines(events), line ↦ startsWith(line, "oom_kill ") ∧ line ≠ "oom_kill 0")
-      Err(_) → false
-    Err(_) → false
+    # Nothing runs there any more.
+    Ok(at) if trim(at) = "" → false
+    Ok(at) →
+      events ← getOr(std.fs.readText(f"/sys/fs/cgroup{trim(at)}/memory.events"), "")
+      endGroups(group)
+      any(lines(events), line ↦ startsWith(line, "oom_kill ") ∧ line ≠ "oom_kill 0")
+    Err(_) →
+      endGroups(group)
+      false
 
 # On the disk with this folder.
 freeKilobytes(folder: String) → I64

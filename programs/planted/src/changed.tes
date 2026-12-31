@@ -8,8 +8,23 @@ names(args: Array String) → Result (Array String) String
   uses process
   ← map(git(args), said ↦ filter(split(said, "\0"), name ↦ name ≠ ""))
 
+# The entries of these files of planted, as they were in this commit.
+readAt(commit: String, files: Array String) → Result (Array Entry) String
+  uses process
+  ←
+  map(
+    tryMap(filter(files, path ↦ endsWith(path, ".txt")), path ↦
+      self.entries.read(getOr(last(split(path, "/")), path), git(["show", f"{commit}:{path}"])?)),
+    flatten,
+  )
+
 ## The entries in files that differ from what this folder has in common with the commit, and those that are new. `here`: each file of planted with its entries. Of all others too: an Err names those whose lines are not there any more.
-pub since(commit: String, here: Array (String, Array Entry)) → Result (Array Entry) String
+## `tested`: a commit in which they were all found. Then only those whose file, or whose own text, is not as it was there.
+pub since(
+  commit: String,
+  tested: Option String,
+  here: Array (String, Array Entry),
+) → Result (Array Entry) String
   uses fs.read, process
   ←
   # In a copy inside of another repository Git would speak of that one, and nothing here would seem to have changed.
@@ -22,10 +37,7 @@ pub since(commit: String, here: Array (String, Array Entry)) → Result (Array E
     new ← names(["ls-files", "-z", "--others", "--exclude-standard"])?
     changed ← Set.from([..known, ..new])
     there ← names(["ls-tree", "-z", "-r", "--name-only", base, "--", "test/planted/"])?
-    old ← flatten(
-      tryMap(filter(there, path ↦ path ∈ changed ∧ endsWith(path, ".txt")), path ↦
-        self.entries.read(getOr(last(split(path, "/")), path), git(["show", f"{base}:{path}"])?))?
-    )
+    old ← readAt(base, filter(there, path ↦ path ∈ changed))?
     before ← Set.from(map(old, self.entries.id))
     all ← flatten(map(here, ((_, entries)) ↦ entries))
     texts ← Dict.from(map(distinct(map(all, entry ↦ entry.path)), path ↦
@@ -35,6 +47,14 @@ pub since(commit: String, here: Array (String, Array Entry)) → Result (Array E
       Err(why) → Some(f"OUT OF DATE  {entry.name} | {why}"))
     if ¬isEmpty(gone) then Err(join(gone, "\n"))
     else
-      Ok(flatten(map(here, ((file, entries)) ↦
+      chosen ← flatten(map(here, ((file, entries)) ↦
         filter(entries, entry ↦
-          entry.path ∈ changed ∨ file ∈ changed ∧ ¬(self.entries.id(entry) ∈ before)))))
+          entry.path ∈ changed ∨ file ∈ changed ∧ ¬(self.entries.id(entry) ∈ before))))
+      match tested
+        None → Ok(chosen)
+        Some(earlier) →
+          later ← Set.from(names(["diff", "-z", "--name-only", "--no-renames", earlier])?)
+          were ← names(["ls-tree", "-z", "-r", "--name-only", earlier, "--", "test/planted/"])?
+          # Where an entry stands does not matter, except for the few files whose mistakes only one program has to find: that is part of the entry.
+          passed ← Set.from(map(readAt(earlier, were)?, self.entries.id))
+          Ok(filter(chosen, entry ↦ entry.path ∈ later ∨ ¬(self.entries.id(entry) ∈ passed)))

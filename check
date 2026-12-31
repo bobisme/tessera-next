@@ -6,7 +6,7 @@
 #   ./check costs                writes what each part of the suite costs after an edit into test/costs/, if it has changed
 #   ./check planted [WORDS]      plants the mistakes of test/planted/; the tests have to find each. Two minutes for all, seconds for a few.
 #   ./check planted --changed main    before a landing: only those in files that differ from main, and new ones
-#   ./check planted --tessera ...     the same with programs/planted, which takes over from test/planted.py when it has shown that it says the same
+#                                This is programs/planted, in Tessera. ./check planted --python ... starts test/planted.py, which did it until 2026-12-31
 #   ./check random SEED COUNT    more random programs. With TESSERA_VALGRIND=1 valgrind looks at each of them too;
 #                                with TESSERA_COPIES=1 none may copy an array more or need more memory because small results travel as words
 #   ./check affected SEED COUNT  does tessera test leave out a test whose result has changed? 20,000 changes take 15 minutes.
@@ -60,6 +60,13 @@
 #
 # All of it together gets at most 12 GB of memory. A compiler with a mistake makes programs that eat memory without end; on
 # 2026-12-28 one of them had 81 GB before the system killed it, and other programs of Bob's with it.
+build_planted() {
+  opam exec -- dune build --root . --no-print-directory bin/main.exe || exit 1
+  # The compiler has fixed names for what it writes beside the program, so only one at a time.
+  if command -v flock > /dev/null; then exec 8> _build/planted.lock; flock 8; fi
+  ./_build/default/bin/main.exe build programs/planted/src/main.tes -o _build/planted || exit 1
+  exec 8>&-
+}
 if [ -z "$TESSERA_LIMITED" ]; then
   export TESSERA_LIMITED=1 TESSERA_FROM="$PWD"
   unset CARGO_TARGET_DIR CARGO_BUILD_TARGET
@@ -82,12 +89,13 @@ if [ -z "$TESSERA_LIMITED" ]; then
   if [ "$1" = planted ] && command -v flock > /dev/null; then
     lock=/tmp/tessera-planted-$(id -u)
     # A wrong word or an error of Git: said once, and without waiting for the lock.
-    planted="python3 test/planted.py"
-    if [ "$2" = --tessera ]; then
+    if [ "$2" = --python ]; then
       shift 2
       set -- planted "$@"
+      planted="python3 test/planted.py"
+    else
       planted=./_build/planted
-      opam exec -- dune build --root . --no-print-directory bin/main.exe && flock _build/planted.lock ./_build/default/bin/main.exe build programs/planted/src/main.tes -o $planted || exit 1
+      build_planted
     fi
     export TESSERA_PLANTED_BY="$planted"
     size=$(shift; $planted --count "$@") || exit 1
@@ -137,7 +145,13 @@ case "$1" in
     # @check: all programs of test/ and bench/ are compiled, but only those are linked that the tests or test/against_python.py start. The other words link
     # the rest, and so does ./check all: only there a function in C is missed that is nowhere.
     exec opam exec -- dune build --root . --no-print-directory @check @runtest bin/main.exe test/evaluate.exe ;;
-  planted) shift; exec opam exec -- ${TESSERA_PLANTED_BY:-python3 test/planted.py} "$@" ;;
+  planted)
+    shift
+    # Without systemd or flock nobody has chosen yet.
+    if [ -z "$TESSERA_PLANTED_BY" ]; then
+      if [ "$1" = --python ]; then shift; TESSERA_PLANTED_BY="python3 test/planted.py"; else build_planted; TESSERA_PLANTED_BY=./_build/planted; fi
+    fi
+    exec opam exec -- $TESSERA_PLANTED_BY "$@" ;;
   random) compiler; limit 60; cd _build/default/test && exec ./random_programs.exe "$2" "$3" ;;
   brackets) shift; compiler; limit 600; TESSERA_BACKEND="$here/backend/target/release" exec ./_build/default/test/brackets_say.exe "$@" ;;
   tasks) shift; compiler; limit 600; TESSERA_BACKEND="$here/backend/target/release" exec ./_build/default/test/tasks_say.exe "$@" ;;
@@ -169,7 +183,7 @@ case "$1" in
     opam exec -- dune build --root . --no-print-directory @code || exit 1; limit 600
     cd _build/default/test && TESSERA_BACKEND="$here/backend/target/release" OCAMLRUNPARAM=d=4 exec ./code_says.exe "$2" "$3" ;;
   links) compiler; limit 30; sh test/links_say.sh && exec sh test/links.sh ;;
-  land) python3 test/since.py && exec python3 test/landing.py ;;
+  land) compiler; python3 test/since.py && exec python3 test/landing.py ;;
   throws) compiler; limit 3600; cd test && exec ../_build/default/test/throws.exe "$2" "$3" ;;
   ends) compiler; limit 600; exec ./_build/default/test/always_ends.exe "$2" "$3" ;;
   names) compiler; exec python3 test/names.py "$2" "$3" ;;

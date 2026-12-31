@@ -37,7 +37,7 @@ No error of these files ends a build, and nobody waits longer than 40 ms for the
 ## Without it
 
 `TESSERA_KEEP_CODE=0` in front of `tessera` or `./check`: nothing that is kept is used, and nothing is kept. `./check all` may use it. `./check planted` always works
-without it (`test/planted.py` sets the switch), and so does the run on main twice a day, so that a mistake here cannot hide another one for long. The object is the same to the byte with and without: `./check code SEED COUNT` compares all programs here,
+without it (`programs/planted` sets the switch), and so does the run on main twice a day, so that a mistake here cannot hide another one for long. The object is the same to the byte with and without: `./check code SEED COUNT` compares all programs here,
 random ones and random changes, eight processes at once and with damage; a little of it is in the suite (`test/parts/same_code.ml`).
 
 ## The whole program of `tessera run`

@@ -70,6 +70,16 @@ code 1
 # no such commit
 git merge-base HEAD nowhere: fatal: Not a valid object name nowhere
 code 1
+# nothing since then
+none
+code 0
+# in turn
+turn
+code 0
+# in turn
+1 of 1 found, in M:SS minutes
+found        in Rust | FAILED one test
+code 0
 # the tests fail without a mistake
 FAILED one test
 PART one

@@ -1,7 +1,7 @@
 # What planted showed
 
-The first program with tasks: [the request](task.md), then on paper what the language lacked for it, then the language, then this program (`bn-250q`). It runs since 2026-12-31, next to `test/planted.py`,
-which `./check planted` still starts.
+The first program with tasks: [the request](task.md), then on paper what the language lacked for it, then the language, then this program (`bn-250q`). It runs since 2026-12-31, first next to
+`test/planted.py`, and now in its place.
 
 **The same verdicts.** Both ran the 50 mistakes in `src/eval.ml`: 50 of 50 found by both. The test that found one was the same for 32 to 38 of them: several tests fail, and the first one to speak counts. The same
 verdict too for eleven entries made for this: found, missed, never ends, takes all memory, does not compile, the suite does not run, output that is no valid text, and lines that are not there or stand there more than
@@ -29,5 +29,6 @@ What got in the way:
 4. **There was no queue that the copies share.** Each got its entries at the start, and at the end of a round some copies had nothing to do. Now a folder is the queue: a copy is free if a file with its name stands
    there. That works since tasks take turns only while they wait for a program.
 
-**Since `bn-26z0` it does all that the Python one does:** `--changed`, `--count`, mistakes in the Rust parts, and those that only the runtime that counts can find. `./check planted --tessera` starts it. The Python
-one stays what `./check planted` starts until this one has given the same verdicts for all entries and takes no longer.
+**Since `bn-26z0` it does all that the Python one does:** `--changed`, `--count`, mistakes in the Rust parts, and those that only the runtime that counts can find. On 2026-12-31 both ran all 1,978 entries, twice: the
+same verdict for each of them. The second time both knew what had found each mistake before, and it took 14:17 minutes against 14:35 of the Python one. So `./check planted` starts this one now, and
+`./check planted --python` the other, until this has been right for two days.
