@@ -39,6 +39,11 @@ if ! git diff --quiet main "$tested" -- src programs/compiler lib; then
   done
 fi
 
+if ! git diff --quiet main "$tested" -- land test/landing.py; then
+  said=$(cd "$space" && ./check land 2>&1) || { echo "$said"; echo "land: ./check land fails in $name"; exit 1; }
+  echo "$said" | grep "^land: " || true
+fi
+
 # The tests above took minutes. If another one has landed meanwhile, `tested` is without it, and what follows would take it out of main again:
 # so cases-ask took out all of tessera fmt, eleven seconds after it (2026-12-30). From here to the end only one lands at a time.
 exec 9>> .maw/landing

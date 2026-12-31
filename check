@@ -33,6 +33,7 @@
 #                                With --library also the functions of the library.
 #                                ./check proven does it for its random programs. See test/one_value.ml
 #   ./check steady SEED COUNT    does it say the same if lines and definitions about something else stand in between? 2,000 take a minute.
+#   ./check land                 does ./land bring in what was tested, also when main moves meanwhile and when two land at once? In throwaway repositories.
 #   ./check ends SEED COUNT      does the compiler come to an end with types that hold themselves in odd ways? 5,000 programs take about 15 seconds.
 #   ./check loops SEED COUNT     loops over commands with a state record: does one copy an array in each round, though nobody needs the old one?
 #                                2,000 take about 15 seconds. SHOW=20 shows more of those that do. See test/state_loops.py
@@ -126,6 +127,7 @@ case "$1" in
   proven) compiler; limit 600; exec ./_build/default/test/proven_says.exe "$2" "$3" $4 ;;
   values) shift; compiler; limit 600; if [ $# = 0 ] || [ "$*" = --library ]; then cd test && exec ../_build/default/test/one_value_says.exe "$@"; fi; cd "$TESSERA_FROM" && exec "$here/_build/default/test/one_value_says.exe" "$@" ;;
   steady) compiler; limit 600; exec ./_build/default/test/steady_says.exe "$2" "$3" ;;
+  land) exec python3 test/landing.py ;;
   ends) compiler; limit 600; exec ./_build/default/test/always_ends.exe "$2" "$3" ;;
   json) compiler; exec python3 test/json_python.py "$2" "$3" ;;
   tokens | tree | library) compiler; limit 120; cd test && exec ../_build/default/test/compare_tokens.exe "$1" "$2" "$3" "$here" ;;
