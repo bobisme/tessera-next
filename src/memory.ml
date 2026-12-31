@@ -177,7 +177,11 @@ let rec share t is known names e =
           | _ when not (is_ref layout i || Table.mem t.early v) -> Let (v, Part (x, i, layout), share t is known names b)
           | parts -> Let (v, Part (x, i, layout), share t is (M.add own (M.add i v (Option.value parts ~default:M.empty)) known) names b))
       | _ -> Let (v, share t is known names part, share t is known names b))
-  | Let (v, a, b) -> Let (v, share t is known names a, share t is known names b)
+  | Let (v, a, b) -> (
+      match share t is known names a with
+      (* An arm went away, and what is left is a variable. As in `norm`: `v` would be one more holder that nobody counts. *)
+      | Var w -> share t is known (M.add v w names) b
+      | a -> Let (v, a, share t is known names b))
   | Many (vs, a, b) -> Many (vs, share t is known names a, share t is known names b)
   | Sure (vs, a) -> Sure (vs, share t is known names a)
   | If (a, b, c) -> (

@@ -485,7 +485,12 @@ and guards scope functions depth ty =
     let more = (z, t) :: scope in
     if left = 0 then if Random.bool () then small scope ty else Printf.sprintf "%s(%s - 1, %s)" g n (small scope ty)
     else
-      match Random.int 6 with
+      match Random.int 7 with
+      | 6 ->
+          (* The same test once more: what is left of the second one is a name for a value that is there already. *)
+          let w = fresh () and test = Printf.sprintf "%s = 1" n and one () = typed (make scope functions (depth - 1) t) t in
+          Printf.sprintf "guard %s else %s\n      %s ← %s\n      %s ← (if %s then %s else %s)\n      swapped(((%s, %s, %s), %s)).0" test (small scope ty) w (one ()) z test w (one ()) z (one ()) z
+            (typed (small more ty) ty)
       | 0 | 1 -> let line = guard 6 scope in line ^ "\n      " ^ go (left - 1) scope
       | 5 ->
           let test = small more Boo and rest = go (left - 1) more in
@@ -502,7 +507,7 @@ and guards scope functions depth ty =
           Printf.sprintf "for %s in %s\n        %s\n      %s" (if_used z [ inner ]) (typed (small scope (Arr t)) (Arr t)) inner (go (left - 1) scope)
   in
   Printf.sprintf "(match 0\n    _ →\n     %s(%s: I64, %s: %s) → %s ←\n      guard %s > 0 else %s\n      %s\n     %s(%d, %s))" g n y (name ty) (name ty) n y
-    (go (1 + Random.int 2) ((n, Num) :: (y, ty) :: scope)) g (1 + Random.int 3) (small scope ty)
+    (go (1 + Random.int 2) ((n, Num) :: (y, ty) :: scope)) g (pick [ 1; 1; 2; 3 ]) (small scope ty)
 
 (* Names that are bound again, from their old values. *)
 and again scope functions depth ty =

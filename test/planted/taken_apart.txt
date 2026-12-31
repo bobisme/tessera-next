@@ -22,3 +22,8 @@ src/memory.ml
 src/flat.ml
 --     if not (folds || List.exists in_words groups) then f
 ++     if not folds || groups = [] then f
+
+== a name for a value that is there already counts as a value of its own, and nobody holds it
+src/memory.ml
+--       | Var w -> share t is known (M.add v w names) b
+++       | Var w when w < 0 -> share t is known (M.add v w names) b

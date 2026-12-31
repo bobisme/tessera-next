@@ -30,3 +30,37 @@ test "the arms that fit are taken, and the others ask for nothing"
   assert b("abc") = 4
   assert c("abc") = "3abc."
   assert d("abc") = "4"
+
+# Behind a test that is known, the same test leaves only a name for a value that is there already. It counts no holder: the value was freed after its first use, and
+# the memory went to the next text.
+named(c: I64, n: I64) → String ←
+  guard c = 0 else "other"
+  a ← f"number {n}"
+  v ← if c = 0 then a else "b"
+  w ← f"some other text {n}"
+  f"{v}, {w}, {v}"
+
+listed(c: I64, n: I64) → I64 ←
+  if c ≠ 0 then 0
+  else
+    xs ← [n, n + 1]
+    ys ← if c = 0 then xs else [n]
+    zs ← map(ys, x ↦ x × 1000)
+    sum(ys) + sum(zs) + sum(ys)
+
+type Pair ← ⟨name: String, place: (I64, String)⟩
+paired(kind: Option String, n: I64) → String ←
+  match kind
+    Some(k) →
+      p ← Pair⟨name: f"{k} {n}", place: (n, f"at {n}")⟩
+      q ← match kind
+        Some(_) → p
+        None → Pair⟨name: k, place: (0, k)⟩
+      r ← Pair⟨name: f"other {n}", place: q.place⟩
+      f"{q.name} {r.name} {q.place.1} {r.place.1} {q.name}"
+    None → "none"
+
+test "a name for a value that is there already"
+  assert named(0, 7) = "number 7, some other text 7, number 7" ∧ named(1, 7) = "other"
+  assert listed(0, 7) = 15030 ∧ listed(1, 7) = 0
+  assert paired(Some("k"), 7) = "k 7 other 7 at 7 at 7 k 7" ∧ paired(None, 7) = "none"
