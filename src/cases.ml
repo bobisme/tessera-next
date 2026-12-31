@@ -35,7 +35,7 @@ let growth = 80
 
 let parts e =
   match e with
-  | Var _ | Int _ | Str _ | Message _ | Plain _ | Jump _ | Stop _ -> []
+  | Var _ | Int _ | Str _ | Message _ | Plain _ | Fixed _ | Jump _ | Stop _ -> []
   | Let (_, a, b) | Many (_, a, b) | Block (_, a, b) -> [ a; b ]
   | If (a, b, c) -> [ a; b; c ]
   | Return a | Once (_, a, _) | Sure (_, a) -> [ a ]

@@ -2,23 +2,24 @@ type R ← ⟨a: Array I64, b: Array I64, w: Array (Array I64), n: I64⟩
 type Q ← ⟨r: R, f: I64 → Array I64, o: Option R⟩
 fixed ← [1, 2, 3]
 fixedRows ← [[1, 2], [3]]
+made(n: I64) → I64 ← if n > 1000 then made(n - 1000) else n
 f0(p0: I64, p1: Array (Array I64)) → Q ←
-  v1 ← [p0, ..update([5, 5], 0, v3 ↦ modulo(v3 + p0, 99))]
+  v1 ← [p0, ..update([made(5), 5], 0, v3 ↦ modulo(v3 + p0, 99))]
   (v5, v6) ← ([..v1, ..v1], [..v1, p0])
-  ⟨..(if p0 > 7 then ⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v11 ↦ [v11], o: None⟩ else ⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v12 ↦ [v12], o: None⟩), o: Some(⟨a: v6, b: v5, w: p1, n: p0⟩)⟩
+  ⟨..(if p0 > 7 then ⟨r: ⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩, f: v11 ↦ [v11], o: None⟩ else ⟨r: ⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩, f: v12 ↦ [v12], o: None⟩), o: Some(⟨a: v6, b: v5, w: p1, n: p0⟩)⟩
 f1(p0: Array (Array I64)) → (Array I64, Array I64) ←
   _ ← (v15 ↦ [v15])
   v16 ← take(Array.repeat(40, 1), 2)
-  (R⟨a: [1], b: fixed, w: [[2]], n: 1⟩.a, v16)
+  (R⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩.a, v16)
 f2(p0: R) → Array I64 ←
-  v21 ← R⟨a: (if 4 > 7 then fixed else Array.repeat(5, 8)), b: take([6, 7], 1), w: map([[1]], (v30 ↦ v30)), n: modulo(8 + 9, 7)⟩
+  v21 ← R⟨a: (if 4 > 7 then fixed else Array.repeat(5, 8)), b: take([made(6), 7], 1), w: map([[made(1)]], (v30 ↦ v30)), n: modulo(8 + 9, 7)⟩
   _ ← (v35 ↦ v35)
   _ ← v21
-  (_, v38) ← ([..fixed, 1], [3, ..Array.repeat(5, 0)])
+  (_, v38) ← ([..fixed, 1], [made(3), ..Array.repeat(5, 0)])
   v38
 main(input: String) → String ←
   _ ← length(input)
-  v46 ← f0(R⟨a: [1], b: fixed, w: [[2]], n: 1⟩.n, map([7, 3], (v51 ↦ [v51])))
-  v52 ← f1([[8]])
-  v54 ← f2(⟨..⟨a: [1], b: fixed, w: [[2]], n: 1⟩, a: fixed⟩)
+  v46 ← f0(R⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩.n, map([made(7), 3], (v51 ↦ [v51])))
+  v52 ← f1([[made(8)]])
+  v54 ← f2(⟨..⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩, a: fixed⟩)
   f"{v46.r} {v52} {v54}"

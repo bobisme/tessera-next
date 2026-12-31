@@ -380,6 +380,22 @@ let rec only name pattern =
 
 let is_enum cases = List.for_all (fun (_, parts) -> parts = []) cases
 
+(* The items of a short list of literals, or of a constant that is one: to work them out neither stops nor does anything. For a long one a loop is less code. *)
+let rec literals s (e : expr) =
+  let constant name = Hashtbl.find s.program.constants name in
+  let rec literal (e : expr) =
+    match e.e with
+    | Int _ | Float _ | Text _ | Rune _ | Bool _ | Case (_, []) -> Some e
+    | Constant name -> literal (constant name)
+    | _ -> None
+  in
+  match e.e with
+  | Constant name -> literals s (constant name)
+  | Array items when List.compare_length_with items 32 <= 0 ->
+      let found = List.filter_map (function One e -> literal e | Spread _ -> None) items in
+      if List.compare_lengths found items = 0 then Some found else None
+  | _ -> None
+
 (* One branch for each case. *)
 let by_case s value cases branch =
   if List.length cases = 1 then branch 0 (List.hd cases)
@@ -888,6 +904,15 @@ and lower_here env e : C.exp =
       | "Array.length", _ -> count
       | _ -> with_place env e.pos id (over_range s id (List.map (concrete env.vars) types)) (low :: count :: List.map (lower env) rest))
   | Call ({ e = Global ("Array.length", _); _ }, [ { e = Local own; _ } ]) when items_of env own <> None -> count_of (Option.get (items_of env own))
+  (* x ∈ ['a', 'b'] is x = 'a' ∨ x = 'b', as in a match. *)
+  | Call ({ e = Global ("Array.contains", [ item ]); _ }, [ xs; x ]) when literals s xs <> None ->
+      let ty = concrete env.vars item in
+      let any test = List.fold_right (fun item rest -> C.If (test item, truth true, rest)) (Option.get (literals s xs)) (truth false) in
+      let tag_of (item : expr) = match item.e with Case (tag, _) -> tag | _ -> assert false in
+      bind s (lower env x) (fun x ->
+          match parts_of s ty with
+          | `Cases (_, cases) when is_enum cases -> bind s (C.Tag x) (fun tag -> any (fun item -> equal_int tag (C.Int (Int64.of_int (tag_of item)))))
+          | _ -> any (fun item -> equal s ty x (lower env item)))
   (* Only room: how many there are is not known yet. *)
   | Call ({ e = Global ("Array.withRoom", types); _ }, [ { e = Call (_, [ { e = Local own; _ } ]); _ } ]) when Option.fold ~none:false ~some:leaves_out (items_of env own) ->
       call env e.pos "Array.withRoom" (List.map (concrete env.vars) types) [ C.Int 0L ]

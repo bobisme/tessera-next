@@ -104,3 +104,18 @@ src/memory.ml
 --           look f))
 ++           look f;
 ++           Hashtbl.remove again f.name))
+
+== constants that hold constants are put together however large it gets
+src/memory.ml
+-- let most_repeated = 1000
+++ let most_repeated = 100000
+
+== an array of constants is made each time
+src/memory.ml
+--   | Array (es, flag, _) -> all es (fun all -> Items (all, flag))
+++   | Array (es, flag, _) when List.length es > 1000 -> all es (fun all -> Items (all, flag))
+
+== what is written to stands in the program too, and is copied each time
+src/memory.ml
+--       let is_written = Table.mem t.anew v || not (S.is_empty (codes_of v rest.written)) in
+++       let is_written = Table.mem t.anew v in

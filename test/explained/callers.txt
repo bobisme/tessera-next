@@ -32,7 +32,6 @@ marked(seen, i)  explained/callers.tes:36
       kept:40   depends on the length: seen.items is used again in line 41, and only if there is no room behind its last item
       fresh:43  nobody else holds it
   new memory
-    line 37  Err("none")                  always
     line 38  Ok(⟨items: [..seen.items, …  always
     line 38  ⟨items: [..seen.items, i],…  always
     line 38  [..seen.items, i]            depends on the caller: only if somebody else holds seen.items, or if there is no room behind its last item

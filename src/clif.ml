@@ -220,12 +220,40 @@ let address ?(behind = "") s i =
   compute s [ "symbol_value.i64 "; declare s "gv" name (fun () -> "symbol colocated u1:" ^ name) ]
 
 (* An object that stands in the program: a word for its count, then the others. *)
-let static s key kind words layout tail =
-  let number = data_number s.n key in
-  let line i = Printf.sprintf "%s d%d %s%s" kind i (hex (word (header forever layout) ^ words)) tail in
-  address s ~behind:"+8" (number line)
+let static_number s key kind words layout tail =
+  data_number s.n key (fun i -> Printf.sprintf "%s d%d %s%s" kind i (hex (word (header forever layout) ^ words)) tail)
 
-let text_data s text = static s ("text " ^ text) "data" (word (Int64.of_int (String.length text)) ^ text) text_layout ""
+let static s key kind words layout tail = address s ~behind:"+8" (static_number s key kind words layout tail)
+let text_number s text = static_number s ("text " ^ text) "data" (word (Int64.of_int (String.length text)) ^ text) text_layout ""
+let text_data s text = address s ~behind:"+8" (text_number s text)
+let bare_number s tag = static_number s (Printf.sprintf "case %d" tag) "data" (word (Int64.of_int tag)) (object_layout 1 0L) ""
+let closure_number s name = static_number s ("closure " ^ name) "code" "" (object_layout 1 0L) (Printf.sprintf " %d" (function_number s.n "local" name))
+
+(* Data that holds addresses of other data. The same contents are there once. *)
+let linked s layout words =
+  let bytes = String.concat "" (List.map (function `Number n -> word n | `Behind _ -> word 0L) words) in
+  let links = List.mapi (fun i word -> match word with `Number _ -> "" | `Behind (number, bytes) -> Printf.sprintf " %d:%d:%d" (8 * (i + 1)) number bytes) words in
+  let links = String.concat "" links in
+  static_number s (String.concat " " [ "linked"; Int64.to_string layout; bytes; links ]) (if links = "" then "data" else "linked") bytes layout links
+
+let rec fixed_word s x =
+  match x with
+  | Number n -> `Number n
+  | Text text -> `Behind (text_number s text, 8)
+  | Bare tag -> `Behind (bare_number s tag, 8)
+  | Function name -> `Behind (closure_number s name, 8)
+  | Fields all ->
+      let refs = Array.of_list (List.map (function Number _ -> false | _ -> true) all) in
+      let words = List.map (fixed_word s) all in
+      `Behind (linked s (object_layout (List.length all) (marks refs 0)) words, 8)
+  (* As in lib.rs: the items, how many there is room for and how many there are; and the array, which knows where its first one is. *)
+  | Items (all, references) ->
+      let count = `Number (Int64.of_int (List.length all)) in
+      let words = List.map (fixed_word s) all in
+      let items = linked s (Int64.of_int (3 lor (references lsl 2))) (count :: count :: words) in
+      `Behind (linked s 2L [ count; `Behind (items, 24); `Behind (items, 8) ], 8)
+
+let fixed s x = match fixed_word s x with `Behind (number, _) -> address s ~behind:"+8" number | `Number n -> compute s [ "iconst.i64 "; Int64.to_string n ]
 
 let runtime s name values =
   compute s [ "call "; runtime_name s name (List.length values); "("; String.concat ", " values; ")" ]
@@ -449,10 +477,9 @@ let rec emit s env ~last e =
   | Var v -> give (M.find v env.vars)
   | Int n -> give (compute s [ "iconst.i64 "; Int64.to_string n ])
   | Str text | Message text -> give (text_data s text)
-  | Plain tag -> give (static s (Printf.sprintf "case %d" tag) "data" (word (Int64.of_int tag)) (object_layout 1 0L) "")
-  | Closure (name, [], _) ->
-      let number = function_number s.n "local" name in
-      give (static s ("closure " ^ name) "code" "" (object_layout 1 0L) (Printf.sprintf " %d" number))
+  | Plain tag -> give (address s ~behind:"+8" (bare_number s tag))
+  | Closure (name, [], _) -> give (address s ~behind:"+8" (closure_number s name))
+  | Fixed x -> give (fixed s x)
   | Let (v, value, body) -> (
       match one s env value with
       | None -> None
@@ -848,8 +875,13 @@ let func n code (f : func) =
 let program ?counting (functions, kinds) =
   let n = numbers ?counting kinds in
   let note_function counting (f : Core.func) =
+    let rec functions = function
+      | Function name -> if not (is_for_the_runtime name) then Hashtbl.replace counting.closures name ()
+      | Fields all | Items (all, _) -> List.iter functions all
+      | Number _ | Text _ | Bare _ -> ()
+    in
     let rec closures e =
-      (match e with Closure (name, _, _) when not (is_for_the_runtime name) -> Hashtbl.replace counting.closures name () | _ -> ());
+      (match e with Closure (name, _, _) -> functions (Function name) | Fixed x -> functions x | _ -> ());
       match e with
       | Dup (_, e) | Drop (_, e) | Open (_, _, _, _, e) | Release (_, e) -> closures e
       | Reuse (_, es, _) -> List.iter closures es

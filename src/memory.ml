@@ -19,6 +19,9 @@ open Core
 module S = Set.Make (Int)
 module M = Map.Make (Int)
 
+(* `amount`: the words of all that is in it, texts not counted. `repeated`: those that stand somewhere else too. *)
+type counted = { constant : fixed; amount : int; repeated : int }
+
 type tables = {
   kinds : kind Table.t; (* of all variables *)
   results : (string, kind list) Hashtbl.t;
@@ -31,6 +34,9 @@ type tables = {
   early : unit Table.t; (* numbers that were read in front of a call: see `early` *)
   mutable gone : int; (* arms that `share` found to be never reached *)
   unsure : unit Table.t; (* words of a case that may be of another one, but not behind their `Sure` *)
+  fixed : counted Table.t; (* what is made of constants only, also if it is made anew because of `anew` *)
+  mutable times : int Table.t Lazy.t; (* how often each variable stands in the function that is looked at *)
+  anew : unit Table.t; (* what goes into something that is written to *)
   fresh : unit -> int;
 }
 
@@ -44,7 +50,40 @@ let tag = room - 1
 let part i = i + 1
 
 (* Stands in the program itself, so it is always there. *)
-let is_static = function Str _ | Message _ | Plain _ | Closure (_, [], _) -> true | _ -> false
+let is_static = function Str _ | Message _ | Plain _ | Closure (_, [], _) | Fixed _ -> true | _ -> false
+
+(* Whoever writes a program doubles a value in each line with `a1 ← Two(a0, a0)`, and has 2^30 of them after thirty. So what stands in more than one place may have so many
+   words together, and a text that is put together so many bytes. *)
+let most_repeated = 1000
+
+(* Made of constants only? With more than 23 words the marks of an object stand in front of its count: rare, so not here. *)
+let fixed_of t e =
+  let one = function
+    | Int n -> Some { constant = Number n; amount = 1; repeated = 0 }
+    | Var v -> (
+        match Table.find_opt t.fixed v with
+        | Some ({ constant = Fields _ | Items _; amount; _ } as x) when Table.find_opt (Lazy.force t.times) v <> Some 1 -> Some { x with repeated = amount }
+        | found -> found)
+    | _ -> None
+  in
+  let plain constant = Some { constant; amount = 1; repeated = 0 } in
+  let all es make =
+    let found = List.filter_map one es in
+    let sum of_one = List.fold_left (fun n x -> n + of_one x) 0 found in
+    let repeated = sum (fun x -> x.repeated) in
+    if List.compare_lengths found es = 0 && repeated <= most_repeated then Some { constant = make (List.map (fun x -> x.constant) found); amount = 1 + sum (fun x -> x.amount); repeated } else None
+  in
+  match e with
+  | Str s -> plain (Text s)
+  | Plain n -> plain (Bare n)
+  | Closure (f, [], _) -> plain (Function f)
+  | Object (_, es, _) when List.compare_length_with es 23 <= 0 -> all es (fun all -> Fields all)
+  | Array (es, flag, _) -> all es (fun all -> Items (all, flag))
+  | Join (es, _) ->
+      let texts = List.filter_map (fun e -> match one e with Some { constant = Text s; _ } -> Some s | _ -> None) es in
+      if List.compare_lengths texts es = 0 && List.fold_left (fun n s -> n + String.length s) 0 texts <= most_repeated then plain (Text (String.concat "" texts)) else None
+  | Runtime ("I64_text", [ Int n ], _) -> plain (Text (Int64.to_string n))
+  | _ -> None
 
 (* ---- 1. names for everything ---- *)
 
@@ -334,7 +373,7 @@ let early t e =
 let rec find_kinds t e =
   match e with
   | Var v -> Table.find_opt t.kinds v
-  | Str _ | Message _ | Plain _ | Object _ | Array _ | Join _ -> Some Ref
+  | Str _ | Message _ | Plain _ | Fixed _ | Object _ | Array _ | Join _ -> Some Ref
   | Closure (name, _, _) -> Hashtbl.replace t.by_address name (); Some Ref
   | Let (v, a, b) ->
       Table.replace t.kinds v (Option.value (find_kinds t a) ~default:Raw);
@@ -399,8 +438,9 @@ let rec codes_of v set =
   let c = first_of v set in
   if c < 0 then S.empty else S.add c (codes_of v (S.remove c set))
 
+let node ?(written = S.empty) ?(behind = M.empty) ?(on_the_way = S.empty) d uses taken makes = { d; uses; taken; on_the_way; written; behind; makes }
+
 let rec annotate t labels e =
-  let node ?(written = S.empty) ?(behind = M.empty) ?(on_the_way = S.empty) d uses taken makes = { d; uses; taken; on_the_way; written; behind; makes } in
   let jumps n = not (M.is_empty n.behind) in
   let before_jump n set = if jumps n then set else S.empty in
   let both a b = if M.is_empty a then b else if M.is_empty b then a else M.union (fun _ uses _ -> Some uses) a b in
@@ -412,7 +452,16 @@ let rec annotate t labels e =
   | Var _ | Int _ -> node (Leaf e) none none none
   | _ when is_static e -> node (Leaf e) none none none
   | Let (v, a, b) ->
-      let first = annotate t labels a in
+      let fixed = fixed_of t a in
+      Option.iter (Table.replace t.fixed v) fixed;
+      let rest = annotate t labels b in
+      (* Nobody may write into what stands in the program: it would be copied for that each time. So then it is made here, as anything else. *)
+      let is_written = Table.mem t.anew v || not (S.is_empty (codes_of v rest.written)) in
+      (match a with
+      | (Object (_, es, _) | Array (es, _, _)) when is_written -> List.iter (function Var w when Table.mem t.fixed w -> Table.replace t.anew w () | _ -> ()) es
+      | _ -> ());
+      let a = match fixed with Some x when not (is_static a || is_written) -> Fixed x.constant | _ -> a in
+      let first = match a with Object _ | Array _ | Join _ | Runtime _ -> act t a | _ -> annotate t labels a in
       let parent =
         match a with
         | Part (Var x, _, _) | Item (Var x, _, _) -> Some (Some x)
@@ -420,11 +469,13 @@ let rec annotate t labels e =
         | _ -> None
       in
       Option.iter (Table.replace t.parents v) parent;
+      if parent = None then Table.remove t.parents v;
       (match a with Part (_, i, layout) -> Table.replace t.origins v (i, layout) | _ -> ());
-      let rest = annotate t labels b in
       let is_read = match a with Part (Var _, _, _) -> true | _ -> false in
       (* Left over from a record that was not made. It must not count as a use: `⟨..s, n⟩` behind a test that uses up `s.a`, if `a` is replaced later. *)
       if is_read && is_reference t v && S.is_empty (codes_of v rest.uses) then rest
+      (* It went into something else that stands in the program. Of a Message `uses` says nothing. *)
+      else if fixed <> None && S.is_empty (codes_of v rest.uses) then rest
       else
       let through set =
         match a with Part (Var x, i, _) when (not (S.is_empty set)) && is_reference t v && not (S.is_empty (codes_of v set)) -> S.singleton (code x (part i)) | _ -> none
@@ -465,27 +516,34 @@ let rec annotate t labels e =
   | Return a ->
       let a = annotate t labels a in
       { a with d = NReturn a }
-  | Once (name, a, k) ->
+  | Once (name, a, k) -> (
       let a = annotate t labels a in
-      { a with d = NOnce (name, a, k) }
+      match a.d with
+      | Leaf x when is_static x -> a
+      | NLet (v, { d = Leaf x; _ }, { d = Leaf (Var w); _ }) when v = w && is_static x -> node (Leaf x) none none none
+      | _ -> { a with d = NOnce (name, a, k) })
   | Stop _ | StopNumbers _ -> node (NStop e) none none none
-  | _ ->
-      let es = Cases.parts e in
-      let what = match e with Part (_, i, _) -> part i | Tag _ -> tag | _ -> whole in
-      (* `compare` sees at once that it is the same one, `=` goes through all words. *)
-      let is_known x layout = List.exists (fun other -> compare other layout = 0) (Table.find_all t.layouts x) in
-      (match e with Part (Var x, _, layout) when not (is_known x layout) -> Table.add t.layouts x layout | _ -> ());
-      let add (uses, taken) operand takes =
-        match operand with
-        | Var v when is_reference t v ->
-            let c = code v what in
-            (S.add c uses, if takes then S.add c taken else taken)
-        | _ -> (uses, taken)
-      in
-      let uses, taken = List.fold_left2 add (none, none) es (takes t e) in
-      let writes = writes_to t e in
-      let written = if List.mem true writes then snd (List.fold_left2 add (none, none) es writes) else none in
-      node (Act e) ~written uses taken (match e with Object (_, es, _) -> S.singleton (List.length es) | _ -> none)
+  | _ -> ( match fixed_of t e with Some x -> node (Leaf (Fixed x.constant)) none none none | None -> act t e)
+
+(* An operation on variables and numbers. *)
+and act t e =
+    let none = S.empty in
+    let es = Cases.parts e in
+    let what = match e with Part (_, i, _) -> part i | Tag _ -> tag | _ -> whole in
+    (* `compare` sees at once that it is the same one, `=` goes through all words. *)
+    let is_known x layout = List.exists (fun other -> compare other layout = 0) (Table.find_all t.layouts x) in
+    (match e with Part (Var x, _, layout) when not (is_known x layout) -> Table.add t.layouts x layout | _ -> ());
+    let add (uses, taken) operand takes =
+      match operand with
+      | Var v when is_reference t v ->
+          let c = code v what in
+          (S.add c uses, if takes then S.add c taken else taken)
+      | _ -> (uses, taken)
+    in
+    let uses, taken = List.fold_left2 add (none, none) es (takes t e) in
+    let writes = writes_to t e in
+    let written = if List.mem true writes then snd (List.fold_left2 add (none, none) es writes) else none in
+    node (Act e) ~written uses taken (match e with Object (_, es, _) -> S.singleton (List.length es) | _ -> none)
 
 (* ---- 3. which parameters does a function take over? ---- *)
 
@@ -507,7 +565,7 @@ let infer t functions =
     | Let (_, a, b) | Many (_, a, b) | Block (_, a, b) -> find a; find b
     | If (a, b, c) -> find a; find b; find c
     | Return a | Once (_, a, _) | Sure (_, a) -> find a
-    | Var _ | Int _ | Str _ | Message _ | Plain _ | Jump _ | Stop _ -> ()
+    | Var _ | Int _ | Str _ | Message _ | Plain _ | Fixed _ | Jump _ | Stop _ -> ()
     | e -> List.iter find (Cases.parts e)
   in
   List.iter (fun f -> caller := f.name; find f.body) functions;
@@ -529,6 +587,7 @@ let infer t functions =
   in
   let found = Hashtbl.create 64 in
   let look f =
+    t.times <- lazy (let times = Table.create 64 in Cases.tally times 1 f.body; times);
     let body = annotate t M.empty f.body in
     Hashtbl.replace found f.name body;
     let modes = Hashtbl.find t.modes f.name and writes = Hashtbl.find t.writes f.name in
@@ -928,6 +987,9 @@ let placed ?keep functions fresh =
       origins = Table.create 1024;
       layouts = Table.create 64;
       early = Table.create 16;
+      fixed = Table.create 64;
+      times = lazy (Table.create 1);
+      anew = Table.create 8;
       gone = 0;
       unsure = Table.create 64;
       fresh;

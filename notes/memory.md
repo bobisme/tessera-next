@@ -106,6 +106,16 @@ a small state back in words only borrowed the old one, so its caller held both.
 `TESSERA_CHECK=copies` does not count an array with one holder that moves because it has no room left for one item more. That is a copy too, but each
 time the room doubles, so all of them together cost no more than the items.
 
+## What is made of constants only (bn-27ck, 2026-12-30)
+
+`[1, 2]`, `⟨name: "add", run: n ↦ n + 1⟩`, `Some("a")` and what consists of them stand in the program (`Core.Fixed`): nobody makes or frees them. Their
+count begins at `FOREVER`, so whoever writes makes a copy first, as with anything that somebody else holds. Where the compiler sees that a literal is
+written to, as in `pushed([7, 8], n)`, it is made there as before: a copy would be the same work and one object more. An object of more than 23 words is
+always made, since its marks stand in front of its count.
+
+`x ∈ ['a', 'b']` with at most 32 literals compares with one after the other, as `match` does. 1,000,000 questions with nine runes: 349 M instructions
+before, 186 with the array in the program, 38 with comparisons.
+
 ## What it does not show
 
 - One program, one machine. Programs with many small functions or deep recursion were not measured.

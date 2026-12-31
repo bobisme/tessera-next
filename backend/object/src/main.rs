@@ -6,6 +6,7 @@
 //! function export NAME
 //! data NAME HEX              the bytes; writable, since every object has a count
 //! code NAME HEX NUMBER       the same, and behind it the address of a function
+//! linked NAME HEX P:N:B ...  the same as data, and at byte P stands the address of data N, B bytes behind its beginning
 //! zero NAME SIZE             writable, starts as zeros
 //! code
 //! function u0:3(i64) -> i64 tail { ... }     Cranelift's own text form, u0:N is function N, u1:N data N
@@ -15,7 +16,7 @@ use cranelift_codegen::ir::{Function, Signature, UserFuncName};
 use cranelift_codegen::isa::CallConv;
 use cranelift_codegen::settings::{self, Configurable};
 use cranelift_codegen::{Context, isa};
-use cranelift_module::{DataDescription, FuncId, Linkage, Module, ModuleReloc};
+use cranelift_module::{DataDescription, DataId, FuncId, Linkage, Module, ModuleReloc};
 use cranelift_object::{ObjectBuilder, ObjectModule};
 use std::error::Error;
 
@@ -150,6 +151,19 @@ fn translate(input: &str, output: &str, mut store: Option<kept::Store>) -> Resul
                 data.set_align(8);
                 let function = module.declare_func_in_data(FuncId::from_u32(number.parse()?), &mut data);
                 data.write_function_addr(place, function);
+                module.define_data(id, &data)?;
+            }
+            ["linked", name, hex, ref links @ ..] => {
+                let id = module.declare_data(name, Linkage::Local, true, false)?;
+                let mut data = DataDescription::new();
+                data.define(bytes(hex)?.into_boxed_slice());
+                data.set_align(8);
+                for link in links {
+                    let numbers = link.split(':').map(str::parse).collect::<Result<Vec<u32>, _>>()?;
+                    let &[place, number, behind] = &numbers[..] else { return Err(format!("unknown line: {line}").into()) };
+                    let other = module.declare_data_in_data(DataId::from_u32(number), &mut data);
+                    data.write_data_addr(place, other, behind.into());
+                }
                 module.define_data(id, &data)?;
             }
             ["zero", name, size] => {

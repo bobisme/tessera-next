@@ -100,7 +100,7 @@ let plain ~name params body =
         let a = go a in
         let b = go b in
         StopNumbers (go place, a, "", b, "")
-    | Many _ | Words _ | Sure _ | Dup _ | Drop _ | Open _ | Reuse _ | Release _ -> failwith "this is put in only behind the keys"
+    | Fixed _ | Many _ | Words _ | Sure _ | Dup _ | Drop _ | Open _ | Reuse _ | Release _ -> failwith "this is put in only behind the keys"
   in
   let body = go body in
   (params, body)
@@ -110,7 +110,7 @@ let named body =
   let found = ref [] and known = ref true in
   let rec go e =
     match e with
-    | Var _ | Int _ | Str _ | Message _ | Plain _ | Jump _ | Stop _ -> ()
+    | Var _ | Int _ | Str _ | Message _ | Plain _ | Fixed _ | Jump _ | Stop _ -> ()
     | Call (f, es, _) | Closure (f, es, _) ->
         found := f :: !found;
         List.iter go es

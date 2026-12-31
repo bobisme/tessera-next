@@ -259,3 +259,41 @@ go(xs: Array I64 [n], i: I64[0..]) → Array I64 [n] ← if i = 0 then xs else g
 main(input: String) → String ← f"{sum(go([1, 2, 3, length(input)], 10))}"
 -- line 3 array: new 1
 -- line 3 items: new 1
+
+== what is made of constants only stands in the program: the array, the records in it and their texts
+type Command ← ⟨name: String, marks: Array I64⟩
+commands() → Array Command ← [⟨name: "add", marks: [1, 2]⟩, ⟨name: "drop", marks: []⟩]
+go(n: I64, all: I64) → I64 ← if n = 0 then all else go(n - 1, all + length(commands()[modulo(n, 2)].marks))
+main(input: String) → String ← f"{go(10, length(input))}"
+
+== but not what somebody writes to: then it is made there, and not copied
+go(n: I64, all: I64) → I64 ← if n = 0 then all else go(n - 1, all + length([..[7, 8], n]))
+main(input: String) → String ← f"{go(10, length(input))}"
+-- line 1 array: new 10
+-- line 1 items: new 20, moved 10
+
+== nor what would be as large as 2 to the number of its lines: the last ones have more than 1000 words
+type T ← Leaf(I64) | Two(T, T)
+depth(t: T) → I64 ← match t
+  Leaf(n) → n
+  Two(a, _) → 1 + depth(a)
+main(input: String) → String ←
+  a0 ← T.Leaf(1)
+  a1 ← T.Two(a0, a0)
+  a2 ← T.Two(a1, a1)
+  a3 ← T.Two(a2, a2)
+  a4 ← T.Two(a3, a3)
+  a5 ← T.Two(a4, a4)
+  a6 ← T.Two(a5, a5)
+  a7 ← T.Two(a6, a6)
+  a8 ← T.Two(a7, a7)
+  a9 ← T.Two(a8, a8)
+  a10 ← T.Two(a9, a9)
+  a11 ← T.Two(a10, a10)
+  a12 ← T.Two(a11, a11)
+  f"{depth(a12)}{input}"
+-- line 14 T: new 1, of bytes 32, shared 1, dup 1
+-- line 15 T: new 1, of bytes 32, shared 1, dup 1
+-- line 16 T: new 1, of bytes 32, shared 1, dup 1
+-- line 17 T: new 1, of bytes 32, shared 1, dup 1
+-- line 18 T: new 1, of bytes 32, at once 1, drop 1

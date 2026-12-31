@@ -42,6 +42,15 @@ type told = {
 let told : told option ref = ref None
 let tell f = match !told with Some told -> f told | None -> ()
 
+(* What is made of constants only. It stands in the program, so it is there once and nobody makes or frees it. *)
+type fixed =
+  | Number of int64
+  | Text of string
+  | Bare of int (* as Plain *)
+  | Function of string (* one that takes nothing along *)
+  | Fields of fixed list (* the words of an object *)
+  | Items of fixed list * int (* an array, and what the runtime has to know of its items *)
+
 type exp =
   | Var of int
   | Int of int64
@@ -77,6 +86,7 @@ type exp =
   | Stop of string
   | StopNumbers of exp * exp * string * exp * string (* place, a, sign, b, reason *)
   (* Put in by Memory: *)
+  | Fixed of fixed
   | Dup of int * exp (* one more holder *)
   | Drop of int * exp (* one less *)
   | Open of int * layout * (int * int) list * int option * exp
@@ -178,6 +188,14 @@ let print func =
       (match memory with Some m -> Printf.sprintf ", memory v%d" m | None -> "")
   in
   let names vs = String.concat ", " (List.map (Printf.sprintf "v%d") vs) in
+  let rec fixed = function
+    | Number n -> Int64.to_string n
+    | Text s -> Place.quoted s
+    | Bare n -> Printf.sprintf "⟨%d⟩" n
+    | Function f -> "closure " ^ f
+    | Fields all -> Printf.sprintf "⟨%s⟩" (String.concat ", " (List.map fixed all))
+    | Items (all, _) -> Printf.sprintf "[%s]" (String.concat ", " (List.map fixed all))
+  in
   let rec small e =
     let all es = String.concat ", " (List.map small es) in
     match e with
@@ -194,6 +212,7 @@ let print func =
     | Case (e, layout) -> Printf.sprintf "%s as case %d" (small e) layout.case
     | Object (_, es, _) -> Printf.sprintf "⟨%s⟩" (all es)
     | Plain n -> Printf.sprintf "⟨%d⟩" n
+    | Fixed x -> "fixed " ^ fixed x
     | Array (es, _, _) -> Printf.sprintf "[%s]" (all es)
     | Join (es, _) -> Printf.sprintf "join(%s)" (all es)
     | Tag e -> small e ^ ".case"

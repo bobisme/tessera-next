@@ -2,50 +2,51 @@ type R ← ⟨a: Array I64, b: Array I64, w: Array (Array I64), n: I64⟩
 type Q ← ⟨r: R, f: I64 → Array I64, o: Option R⟩
 fixed ← [1, 2, 3]
 fixedRows ← [[1, 2], [3]]
+made(n: I64) → I64 ← if n > 1000 then made(n - 1000) else n
 f0(p0: (Array I64, Array I64)) → (Array I64, Array I64) ←
-  v1 ← ⟨..Q⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v4 ↦ [v4], o: None⟩.r, n: R⟨a: [1], b: fixed, w: [[2]], n: 1⟩.n⟩
-  v7 ← map([7, ..Array.repeat(7, 7)], v8 ↦ modulo(v8 × v8, 50))
+  v1 ← ⟨..Q⟨r: ⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩, f: v4 ↦ [v4], o: None⟩.r, n: R⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩.n⟩
+  v7 ← map([made(7), ..Array.repeat(7, 7)], v8 ↦ modulo(v8 × v8, 50))
   if 5 > 4 then
-    _ ← [..[3, 6], length(v7)]
-    ([1], [2])
+    _ ← [..[made(3), 6], length(v7)]
+    ([made(1)], [made(2)])
   else
     _ ← Q⟨r: v1, f: (v20 ↦ [v20]), o: None⟩.r
-    ([1], [2])
+    ([made(1)], [made(2)])
 f1(p0: Array I64) → Array I64 ←
-  _ ← ⟨..⟨..R⟨a: [1], b: fixed, w: [[2]], n: 1⟩, w: [[1]]⟩, w: update(fixedRows, 0, v27 ↦ v27)⟩
-  v29 ← (if (if 3 > 3 then 4 else 6) > 0 then [3, 3] else drop([..p0, 7], 1))
+  _ ← ⟨..⟨..R⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩, w: [[made(1)]]⟩, w: update(fixedRows, 0, v27 ↦ v27)⟩
+  v29 ← (if (if 3 > 3 then 4 else 6) > 0 then [made(3), 3] else drop([..p0, 7], 1))
   v35 ← [..p0, ..v29]
   _ ← (v38 ↦ [v38])
   match set(v29, 0, 6)
     Some(v39) →
-      _ ← (if (if 6 > 2 then 2 else 8) > 1 then v35[0] else sum(take(v35, 2)))
+      _ ← (if (if 6 > 2 then 2 else 8) > 1 then v35[made(0)] else sum(take(v35, 2)))
       (if sum(take(v39, 2)) > 3 then drop([..v35, 7], 1) else sort(v39))
     None →
       _ ← p0
       take(v35, 1)
 f2(p0: (Array I64, Array I64), p1: Array (Array I64), p2: Array (Array I64)) → (Array I64, Array I64) ←
-  v53 ← f1(take([3, 9], 1))
-  v56 ← ⟨..Q⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v59 ↦ [v59], o: None⟩, o: Some(⟨a: [1], b: fixed, w: [[2]], n: 1⟩)⟩.r
+  v53 ← f1(take([made(3), 9], 1))
+  v56 ← ⟨..Q⟨r: ⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩, f: v59 ↦ [v59], o: None⟩, o: Some(⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩)⟩.r
   _ ← (v62 ↦ v62)
   _ ← [..f1(v53), v56.n]
-  ([1], [2])
+  ([made(1)], [made(2)])
 f3(p0: Q, p1: Array I64 → Array I64, down: I64) → Q ←
   if down > 0 then
     _ ← 0
-    f3(⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v66 ↦ [v66], o: None⟩, (if 0 > 9 then p1 else p1), down - 1)
+    f3(⟨r: ⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩, f: v66 ↦ [v66], o: None⟩, (if 0 > 9 then p1 else p1), down - 1)
   else
     v69 ← p0
-    if length([[2]]) > 1 then
+    if length([[made(2)]]) > 1 then
       _ ← [..getOr(set(Array.repeat(10, 3), 0, 2), fixed), ..map(fixed, v77 ↦ modulo(v77 × v77, 50))]
-      ⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v79 ↦ [v79], o: None⟩
+      ⟨r: ⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩, f: v79 ↦ [v79], o: None⟩
     else
-      v80 ← ⟨..⟨..v69, r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩⟩, f: (_ ↦ Array.repeat(17, 4))⟩
-      ⟨..(if 8 > 6 then v69 else v80), o: Some(fold(0..<4, ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, (v88, _) ↦ v88))⟩
+      v80 ← ⟨..⟨..v69, r: ⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩⟩, f: (_ ↦ Array.repeat(17, 4))⟩
+      ⟨..(if 8 > 6 then v69 else v80), o: Some(fold(0..<4, ⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩, (v88, _) ↦ v88))⟩
 f3Down(p0: Q, p1: Array I64 → Array I64) → Q ← f3(p0, p1, 3)
 main(input: String) → String ←
   n ← length(input)
-  v90 ← f0(([6, 1], [0, 6]))
-  v94 ← f1(map([1, 2], v95 ↦ modulo(v95 × n, 50)))
+  v90 ← f0(([made(6), 1], [made(0), 6]))
+  v94 ← f1(map([made(1), 2], v95 ↦ modulo(v95 × n, 50)))
   v97 ← f2((if n > 3 then v90 else v90), fold(0..<3, fixedRows, (v98, _) ↦ v98), map(v94, (v101 ↦ [v101])))
-  v102 ← f3Down((if n > 0 then ⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v103 ↦ [v103], o: None⟩ else ⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v104 ↦ [v104], o: None⟩), (v105 ↦ v105))
+  v102 ← f3Down((if n > 0 then ⟨r: ⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩, f: v103 ↦ [v103], o: None⟩ else ⟨r: ⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩, f: v104 ↦ [v104], o: None⟩), (v105 ↦ v105))
   f"{v90} {v94} {v97} {v102.r}"

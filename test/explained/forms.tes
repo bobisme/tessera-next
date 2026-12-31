@@ -7,9 +7,10 @@ total(s: S) → I64 ← length(s.items) + length(s.more)
 whole(s: S, i: I64) → S ← ⟨..s, items: update(s.items, i, x ↦ x + total(s))⟩
 
 # 2: a guard that changes an array which an arm still reads
-guard(s: S, i: I64) → S ← match i
-  _ if sum(update(s.items, 0, x ↦ x + i)) < 0 → s
-  _ → ⟨..s, items: [..s.items, i]⟩
+guard(s: S, i: I64) → S ←
+  match i
+    _ if sum(update(s.items, 0, x ↦ x + i)) < 0 → s
+    _ → ⟨..s, items: [..s.items, i]⟩
 
 # 3: a row with a name
 row(s: S, k: I64) → S ←
@@ -18,13 +19,17 @@ row(s: S, k: I64) → S ←
 
 # 4: the old state in the other arm
 write(items: Array I64, i: I64, down: I64) → Result (Array I64) String ←
-  if down > 0 then write(items, i, down - 1) else if i < 0 then Err("negative") else Ok(must(set(items, i, 1)))
-failing(s: S, i: I64) → S ← match write(s.items, i, 1)
-  Ok(items) → ⟨..s, items⟩
-  Err(why) → ⟨..s, errors: [..s.errors, why]⟩
+  if down > 0 then write(items, i, down - 1)
+  else if i < 0 then Err("negative") else Ok(must(set(items, i, 1)))
+failing(s: S, i: I64) → S ←
+  match write(s.items, i, 1)
+    Ok(items) → ⟨..s, items⟩
+    Err(why) → ⟨..s, errors: [..s.errors, why]⟩
 
-# 5: a constant of the program
-start ← [1, 2, 3, 4]
+# 5: a constant of the program that is worked out when somebody needs it first, and one that stands in the program
+start ← [1, 2, 3, length("four")]
+stands ← [1, 2, 3, 4]
+fromStands(i: I64) → Array I64 ← must(set(stands, i, 9))
 fromStart(i: I64) → Array I64 ← must(set(start, i, 9))
 
 # 6: a loop over the state, with 1 in it
@@ -36,10 +41,12 @@ swapped(xs: Array a, i: I64, x: a) → Array a ←
   must(set(must(set(xs, i, old)), 0, x))
 
 # 8: the function decides
-over(xs: Array (Array I64), f: Array I64 → Array I64) → Array (Array I64) ← map(xs, x ↦ must(set(f(x), 0, 1)))
+over(xs: Array (Array I64), f: Array I64 → Array I64) → Array (Array I64) ←
+  map(xs, x ↦ must(set(f(x), 0, 1)))
 
 # 9: a function that lives as long as the loop holds all of s, so each round copies (bn-1wnv)
-round(s: S) → S ← ⟨..s, items: fold(0..<3, s.items, (xs, j) ↦ update(xs, j, x ↦ modulo(x + total(s), 100)))⟩
+round(s: S) → S ←
+  ⟨..s, items: fold(0..<3, s.items, (xs, j) ↦ update(xs, j, x ↦ modulo(x + total(s), 100)))⟩
 
 # 10: in front of all others, so all of them are written again each time, though nobody else holds them
 ahead(xs: Array I64, n: I64) → Array I64 ← [n, ..xs]
@@ -49,11 +56,13 @@ fromEmpty(big: Array I64) → Array I64 ←
   empty: Array I64 ← []
   [..empty, ..big]
 middle(xs: Array I64, i: I64) → Array I64 ← [..take(xs, i), 7, ..drop(xs, i)]
-relatives(xs: Array I64) → Array I64 ← fold(0..<3, xs, (all, i) ↦ filter(sort(reverse(all)), x ↦ x > i))
+relatives(xs: Array I64) → Array I64 ←
+  fold(0..<3, xs, (all, i) ↦ filter(sort(reverse(all)), x ↦ x > i))
 flat(xs: Array (Array I64)) → Array I64 ← flatten(xs)
 
 # 12: a state that has no name of its own is not called as in the library
-twoOf(xs: Array I64) → (Array I64, Array I64) ← fold(0..<3, (xs, xs), ((a, b), i) ↦ (must(set(a, 0, i)), [..a, length(b)]))
+twoOf(xs: Array I64) → (Array I64, Array I64) ←
+  fold(0..<3, (xs, xs), ((a, b), i) ↦ (must(set(a, 0, i)), [..a, length(b)]))
 
 # 13: a state that the program names nowhere, held by the array of all states
 raised(xs: Array I64, i: I64) → Array I64 ← must(set(xs, 0, i))
@@ -63,7 +72,8 @@ states(xs: Array I64) → Array (Array I64) ← scan([1, 2, 3], xs, raised)
 turning(n: I64) → Array I64 ← fold(0..<n, [0], (all, i) ↦ [i, ..all])
 
 # 15: what a Dict or a Set hands out is written item by item, also in a loop where only the number of them is wanted
-counted(d: Dict String I64) → Dict String I64 ← fold(0..<3, d, (all, i) ↦ insert(all, "n", length(keys(all)) + i))
+counted(d: Dict String I64) → Dict String I64 ←
+  fold(0..<3, d, (all, i) ↦ insert(all, "n", length(keys(all)) + i))
 both(a: Set String, b: Set String) → Set String ← Set.union(a, b)
 numbered(xs: Array String) → Array (I64, String) ← enumerate(xs)
 
@@ -82,8 +92,12 @@ rounds(xs: Array I64) → I64 ←
   n ← fold(0..<3, 0, (n, i) ↦ n + sum(update(xs, i, x ↦ x + 1)))
   n + xs[0]
 
+# 19: a literal has no room, but if nothing stands behind it, nothing is made
+two() → Array I64 ← [1, 2]
+behind(xs: Array I64, ys: Array I64) → Array I64 ← [..xs, ..ys]
+
 main(input: String) → String ←
   n ← length(input) + 1
-  s ← S⟨items: [1, 2, 3], more: [n], rows: [[n], [2]], errors: []⟩
+  s ← S⟨items: [n, 2, 3], more: [n], rows: [[n], [n + 1]], errors: []⟩
   s ← round(steps(failing(row(guard(s, n), 5), n - 1), 7))
-  f"{s.items} {s.more} {s.rows} {s.errors} {fromStart(1)} {swapped([1, 2], 1, n)} {over([[1]], x ↦ [..x, n])} {ahead([1], n)} {fromEmpty([n])} {middle([1, 2], 1)} {relatives([3, 1, 2])} {flat([[n], [1]])} {twoOf([n]).0} {states([n])} {turning(n)} {length(counted(Dict.from([(input, n)])))} {length(Set.items(both(Set.from([input]), Set.from(["b"]))))} {length(numbered([input]))} {lastOne([n]).1} {summed(s).items} {rounds([n, 1, 2])}"
+  f"{s.items} {s.more} {s.rows} {s.errors} {fromStart(1)} {fromStands(1)} {swapped([n, 2], 1, n)} {over([[n]], x ↦ [..x, n])} {ahead([n], n)} {fromEmpty([n])} {middle([n, 2], 1)} {relatives([3, 1, n])} {flat([[n], [n]])} {behind(two(), take([n], n - 2))} {twoOf([n]).0} {states([n])} {turning(n)} {length(counted(Dict.from([(input, n)])))} {length(Set.items(both(Set.from([input]), Set.from(["b"]))))} {length(numbered([input]))} {lastOne([n]).1} {summed(s).items} {rounds([n, 1, 2])}"

@@ -2,39 +2,40 @@ type R ← ⟨a: Array I64, b: Array I64, w: Array (Array I64), n: I64⟩
 type Q ← ⟨r: R, f: I64 → Array I64, o: Option R⟩
 fixed ← [1, 2, 3]
 fixedRows ← [[1, 2], [3]]
+made(n: I64) → I64 ← if n > 1000 then made(n - 1000) else n
 f0(p0: R, p1: R, p2: Q) → R ←
   v1 ← p1
   _ ← v1
-  ⟨a: [1], b: fixed, w: [[2]], n: 1⟩
+  ⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩
 f1(p0: R, p1: R) → R ←
-  v4 ← [7, 8]
-  ⟨a: (if 2 > 0 then v4 else v4), b: [..v4, 5], w: [[1], ..drop([..fixedRows, v4], 1)], n: 5⟩
+  v4 ← [made(7), 8]
+  ⟨a: (if 2 > 0 then v4 else v4), b: [..v4, 5], w: [[made(1)], ..drop([..fixedRows, v4], 1)], n: 5⟩
 f2(p0: Array I64 → Array I64, p1: (Array I64, Array I64)) → Option (Array I64) ←
-  v13 ← (if R⟨a: [1], b: fixed, w: [[2]], n: 1⟩.n > 7 then (if 6 > 7 then Array.repeat(9, 6) else fixed) else Q⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v20 ↦ [v20], o: None⟩.r.a)
-  v21 ← (if R⟨a: [1], b: fixed, w: [[2]], n: 1⟩.n > 2 then v13 else p1.1)
+  v13 ← (if R⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩.n > 7 then (if 6 > 7 then Array.repeat(9, 6) else fixed) else Q⟨r: ⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩, f: v20 ↦ [v20], o: None⟩.r.a)
+  v21 ← (if R⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩.n > 2 then v13 else p1.1)
   match set(v21, 0, 6)
     Some(_) →
       v28 ← getOr(set(take(Array.repeat(3, 1), 2), 0, 9), fixed)
-      map(map(Some([4]), _ ↦ v28), _ ↦ [..v28, ..v28])
+      map(map(Some([made(4)]), _ ↦ v28), _ ↦ [..v28, ..v28])
     None →
-      _ ← ⟨..f0(⟨a: [1], b: fixed, w: [[2]], n: 1⟩, ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, ⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v40 ↦ [v40], o: None⟩), w: map(v13, (v42 ↦ [v42]))⟩
+      _ ← ⟨..f0(⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩, ⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩, ⟨r: ⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩, f: v40 ↦ [v40], o: None⟩), w: map(v13, (v42 ↦ [v42]))⟩
       map((if 5 > 7 then None else None), v43 ↦ [..v43, 4])
 f3(p0: Option (Array I64)) → Array (Array I64) ←
-  (_, v50) ← ([1], [2])
+  (_, v50) ← ([made(1)], [made(2)])
   update(Array.repeat(2, v50), 0, v52 ↦ [..v52, 8])
 f4(p0: R) → R ←
-  _ ← (sort([8, 2]), p0.b)
+  _ ← (sort([made(8), 2]), p0.b)
   if sum(take(fixed, 2)) > 5 then
-    v63 ← ⟨..R⟨a: Array.repeat(13, 9), b: Array.repeat(8, 1), w: [[5]], n: 6⟩, n: length(fixed)⟩
+    v63 ← ⟨..R⟨a: Array.repeat(13, 9), b: Array.repeat(8, 1), w: [[made(5)]], n: 6⟩, n: length(fixed)⟩
     v63
   else
     v72 ← p0
-    match map(Some([4]), v74 ↦ v74)
+    match map(Some([made(4)]), v74 ↦ v74)
       Some(_) →
-        _ ← ⟨..(if 6 > 4 then Q⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v79 ↦ [v79], o: None⟩ else ⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v80 ↦ [v80], o: None⟩), o: Some(f0(v72, p0, ⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v81 ↦ [v81], o: None⟩))⟩
+        _ ← ⟨..(if 6 > 4 then Q⟨r: ⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩, f: v79 ↦ [v79], o: None⟩ else ⟨r: ⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩, f: v80 ↦ [v80], o: None⟩), o: Some(f0(v72, p0, ⟨r: ⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩, f: v81 ↦ [v81], o: None⟩))⟩
         (if 3 > 3 then (if 1 > 3 then v72 else p0) else ⟨..v72, w: fixedRows⟩)
       None →
-        _ ← R⟨a: flatten(fixedRows), b: [..fixed, 7], w: [[1], ..drop([..[[1]], [3, 0]], 1)], n: sum(take(Array.repeat(11, 3), 2))⟩
+        _ ← R⟨a: flatten(fixedRows), b: [..fixed, 7], w: [[made(1)], ..drop([..[[made(1)]], [made(3), 0]], 1)], n: sum(take(Array.repeat(11, 3), 2))⟩
         p0
 f5(p0: Array I64 → Array I64, p1: R) → Array (Array I64) ←
   _ ← p1
@@ -42,15 +43,15 @@ f5(p0: Array I64 → Array I64, p1: R) → Array (Array I64) ←
   v103 ← f2(p0, (Array.repeat(2, 3), fixed))
   match v103
     Some(v107) →
-      _ ← Q⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v109 ↦ [v109], o: None⟩
+      _ ← Q⟨r: ⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩, f: v109 ↦ [v109], o: None⟩
       map(f3(v103), _ ↦ v107)
     None →
       _ ← (v111 ↦ v111)
       f3((if v99 > 5 then v103 else v103))
 main(input: String) → String ←
   n ← length(input)
-  v113 ← f0(f4(⟨a: [1], b: fixed, w: [[2]], n: 1⟩), ⟨..⟨a: [1], b: fixed, w: [[2]], n: 1⟩, a: [6, 4]⟩, (if n > 8 then ⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v118 ↦ [v118], o: None⟩ else ⟨r: ⟨a: [1], b: fixed, w: [[2]], n: 1⟩, f: v119 ↦ [v119], o: None⟩))
-  v120 ← f1(⟨a: [1], b: fixed, w: [[2]], n: 1⟩, v113)
+  v113 ← f0(f4(⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩), ⟨..⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩, a: [made(6), 4]⟩, (if n > 8 then ⟨r: ⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩, f: v118 ↦ [v118], o: None⟩ else ⟨r: ⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩, f: v119 ↦ [v119], o: None⟩))
+  v120 ← f1(⟨a: [made(1)], b: fixed, w: [[made(2)]], n: 1⟩, v113)
   v122 ← f2((v123 ↦ v123), (Array.repeat(2, 0), Array.repeat(12, 8)))
   v127 ← f3(v122)
   v128 ← f4((if n > 6 then v120 else v113))

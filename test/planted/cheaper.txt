@@ -10,8 +10,8 @@ src/clif.ml
 
 == what stands in the program begins with its count
 src/clif.ml
---   address s ~behind:"+8" (number line)
-++   address s ~behind:"+0" (number line)
+-- let static s key kind words layout tail = address s ~behind:"+8" (static_number s key kind words layout tail)
+++ let static s key kind words layout tail = address s ~behind:"+0" (static_number s key kind words layout tail)
 
 == the object writer does not see where a fixed value begins
 backend/object/src/reader.rs

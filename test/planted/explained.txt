@@ -90,8 +90,8 @@ backend/runtime/src/lib.rs
 
 == a real copy passes for a first item
 src/explain.ml
---         if surely <> [] then Some (Length_of,
-++         if surely <> [] then Some (No_items,
+--         if surely <> [] then Some (Length_of, List.map (fun text -> text ^ ", and only if " ^ when_full) surely)
+++         if surely <> [] then Some (No_items, List.map (fun text -> text ^ ", and only if " ^ when_full) surely)
 
 == reverse and sort write nothing again
 src/explain.ml
@@ -207,3 +207,8 @@ src/definitions.ml
 src/explain.ml
 --   let all = Hashtbl.fold (fun id (f : Typed.func) all -> if is_library f.at || Types.is_smaller id then all else (f.at, id) :: all) program.functions [] in
 ++   let all = Hashtbl.fold (fun id (f : Typed.func) all -> if is_library f.at then all else (f.at, id) :: all) program.functions [] in
+
+== an array that stands in the program is copied also if nothing is written behind it
+src/explain.ml
+--       makes (if is_append then Joined else Held_or when_full) others;
+++       makes (if is_append && false then Joined else Held_or when_full) others;

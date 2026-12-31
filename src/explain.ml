@@ -163,6 +163,21 @@ let rec at_most depth shape =
 
 let limited = at_most deep
 
+(* What stands in the program is held by it. *)
+let rec fixed = function
+  | Core.Number _ -> leaf
+  | Text _ -> a_text
+  | Bare _ -> of_holders [ (Program, true) ]
+  | Function f -> { leaf with i = { h = [ (Program, true) ]; code = [ Function f ]; text = false } }
+  | Fields all ->
+      let parts = List.filter (fun (_, x) -> match x with Core.Number _ -> false | _ -> true) (List.mapi (fun i x -> (i, x)) all) in
+      limited { (of_holders [ (Program, true) ]) with parts = List.map (fun (i, x) -> (i, fixed x)) parts }
+  | Items ([], _) -> of_holders [ (Empty, true) ]
+  | Items (all, _) -> (
+      match List.sort_uniq compare (List.map fixed (List.filter (function Core.Number _ -> false | _ -> true) all)) with
+      | [] -> of_holders [ (Program, true) ]
+      | first :: rest -> limited { (of_holders [ (Program, true) ]) with parts = [ (items, List.fold_left join first rest) ] })
+
 let rec inside shape = function
   | [] -> shape
   | k :: _ when k = somewhere -> let all = all_below shape in { i = all; parts = []; below = all }
@@ -376,9 +391,9 @@ let join_ways a b = match (a, b) with None, other | other, None -> other | Some 
 (* `Again`: all items of an array are written into another one, whoever holds what. TESSERA_CHECK=copies does not count that. *)
 type about = Copies | Again | New
 
-(* When it happens: always; if somebody else holds it; the same, or if this is so of its length; the same, and only if this is so. `Grows`: items go behind the others. Whoever shares the room
+(* When it happens: always; if somebody else holds it; the same, or if this is so of its length; the same, and only if this is so. `Joined`: the array for all items, if there are some to write behind it. `Grows`: items go behind the others. Whoever shares the room
    there may use it, but `Cut` and `Empty` count here. *)
-type condition = Whatever | Held | Held_or of string | Held_and of string | Grows
+type condition = Whatever | Held | Held_or of string | Held_and of string | Joined | Grows
 
 type site = { about : about; op : string (* as Clif calls it *); pos : Syntax.pos; by : Syntax.pos (* as in a mark *); condition : condition; holders : holders; why : string; mixed : bool (* as in a call *) }
 
@@ -494,7 +509,7 @@ let next_use st v path behind =
     | Call (called, es, pos) -> among ~called pos es
     | Apply (f, es, _, pos) -> among pos (f :: es)
     | Runtime (_, es, mark) | Closure (_, es, mark) | Object (_, es, mark) | Array (es, _, mark) | Join (es, mark) | Reuse (_, es, mark) -> among (place_in_program mark) es
-    | Int _ | Str _ | Message _ | Plain _ | Jump _ | Stop _ -> ()
+    | Int _ | Str _ | Message _ | Plain _ | Fixed _ | Jump _ | Stop _ -> ()
     | e -> among nowhere (Cases.parts e)
   in
   match List.iter go behind with () -> None | exception Found (pos, called) -> Some (pos, called)
@@ -721,7 +736,8 @@ let rec eval t env st targets e =
   | Var _ when is_ref t e -> ( match (e, target) with Var v, Some own -> Some (hand_on st v own) | _ -> Some st)
   | Str _ | Message _ -> Option.map (as_static target) (gives st a_text)
   | Plain _ -> Option.map (as_static target) (gives st (of_holders [ (Program, true) ]))
-  | Closure (f, [], _) -> Option.map (as_static target) (gives st { leaf with i = { h = [ (Program, true) ]; code = [ Function f ]; text = false } })
+  | Closure (f, [], _) -> Option.map (as_static target) (gives st (fixed (Function f)))
+  | Fixed x -> Option.map (as_static target) (gives st (fixed x))
   | Var _ | Int _ -> gives st leaf
   | Let (v, (Part (Var x, i, _) as part), b) when is_ref t (Var v) -> after v part; eval t env (reads st v x i) targets b
   | Let (v, Item (Var x, _, _), b) when is_ref t (Var v) -> Table.replace t.from_array v (); eval t env (reads st v x items) targets b
@@ -899,7 +915,7 @@ and runtime t env st targets name es mark =
       let others = List.filter is_holder shape.i.h in
       let is_append = name = "Array_append" in
       copies Grows shape.i.h;
-      makes (Held_or when_full) others;
+      makes (if is_append then Joined else Held_or when_full) others;
       let item, st =
         match (is_append, given) with
         | false, _ ->
@@ -1032,6 +1048,10 @@ let verdict t (top : func) site h =
     | Whatever -> Some (Always, if site.why = "" then [] else [ site.why ])
     | Held -> if surely <> [] then Some (Always, surely) else by_holders ""
     | Held_or length -> if surely <> [] then Some (Always, surely) else if others = [] then only Length_of ("only if " ^ length) else by_holders (", or if " ^ length)
+    | Joined ->
+        if surely <> [] then Some (Length_of, List.map (fun text -> text ^ ", and only if there is something to write behind it") surely)
+        else if others = [] then only Length_of ("only if " ^ when_full)
+        else by_holders (", or if " ^ when_full)
     | Held_and length -> if surely <> [] then Some (Length_of, List.map (fun text -> text ^ ", and only if " ^ length) surely) else by_holders (", and only if " ^ length)
     | Grows ->
         if surely <> [] then Some (Length_of, List.map (fun text -> text ^ ", and only if " ^ when_full) surely)

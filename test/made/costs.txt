@@ -1,13 +1,13 @@
 == states
-    5123  new in all
-  132900  bytes
-     900  dup
-    4206  drop
+    4820  new in all
+  125612  bytes
+    1203  dup
+    4205  drop
     2086  taken apart
        0  arrays copied
        6  arrays that moved to grow
-    1801  Expr in deep
     1801  function in check
+    1500  Expr in deep
      600  text in deep
      300  function in Dict.insert
      300  text in check, function in line 10
@@ -15,18 +15,18 @@
        7  DictEntry in Dict.change
        6  items in check
        4  text in main
-       2  array in Dict.empty
        2  array in Dict.slotsFor
-       2  array in main
        2  items in Dict.change
        2  items in Dict.slotsFor
+       1  array in Dict.change
+       1  array in main
        1  text in the entry
 
 == birds
-   21255  new in all
-  707361  bytes
-   20280  dup
-   20647  drop
+   19323  new in all
+  645521  bytes
+   16237  dup
+   14626  drop
     5937  taken apart
        0  arrays copied
      219  arrays that moved to grow
@@ -35,7 +35,6 @@
     2000  items in String.wordsFrom
     2000  text in String.linesFrom
     1979  Sighting in parseLine
-    1979  array in main, function in line 911
     1979  function in Array.foldFrom, joined
     1929  Array_exchange in Dict.change
      300  text in String.filled
@@ -45,6 +44,7 @@
      126  items in String.filled
      100  text in String.padStart
       50  DictEntry in Dict.change
+      50  array in main, function in line 911
       50  text in String.padEnd
       50  tuple in Array.foldFrom, joined
       50  tuple in main, function in line 37
@@ -58,20 +58,18 @@
        3  array in main
        3  items in main
        2  array in Array.map
-       2  array in Dict.empty
        2  items in Array.map
+       1  array in Dict.change
        1  array in Dict.entries
        1  array in String.lines
-       1  array in constant places
        1  items in Dict.entries
-       1  items in constant places
        1  text in main
        1  text in the entry
 
 == tickets
-    6943  new in all
-  265846  bytes
-   11069  dup
+    6933  new in all
+  265382  bytes
+   11050  dup
    13624  drop
     1635  taken apart
        0  arrays copied
@@ -96,8 +94,6 @@
      100  Option in Json.readOption
      100  tuple in pick, function in line 86
        6  items in Array.foldFrom, joined
-       5  array in constant Json.read
-       5  items in constant Json.read
        3  text in main
        2  Option in readFlags
        2  array in readFlags

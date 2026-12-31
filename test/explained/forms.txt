@@ -6,182 +6,184 @@ whole(s, i)  explained/forms.tes:7
     line 7  x ↦ x + total(s)             always: a function that holds s
 guard(s, i)  explained/forms.tes:10
   copies
-    line 11  update(s.items, 0, x ↦ x +…  always: s.items is used again in line 11
-    line 12  [..s.items, i]               depends on the caller: only if somebody else holds s.items, and only if there is no room behind its last item
+    line 12  update(s.items, 0, x ↦ x +…  always: s.items is used again in line 12
+    line 13  [..s.items, i]               depends on the caller: only if somebody else holds s.items, and only if there is no room behind its last item
   new memory
-    line 11  x ↦ x + i       always: a function that holds i
-    line 12  [..s.items, i]  depends on the caller: only if somebody else holds s.items, or if there is no room behind its last item
-row(s, k)  explained/forms.tes:15
+    line 12  x ↦ x + i       always: a function that holds i
+    line 13  [..s.items, i]  depends on the caller: only if somebody else holds s.items, or if there is no room behind its last item
+row(s, k)  explained/forms.tes:16
   copies
-    line 17  set(s.rows, 0, must(set(fi…  depends on the caller: only if somebody else holds s.rows
-    line 17  set(first, 0, k)             always: an item of s.rows is used again in line 17
+    line 18  set(s.rows, 0, must(set(fi…  depends on the caller: only if somebody else holds s.rows
+    line 18  set(first, 0, k)             always: an item of s.rows is used again in line 18
   new memory: none
-failing(s, i)  explained/forms.tes:22
+failing(s, i)  explained/forms.tes:24
   copies
-    line 22  write(s.items, i, 1)  always in write, line 21: s.items is used again in line 24
-    line 24  [..s.errors, why]     depends on the caller: only if somebody else holds s.errors, and only if there is no room behind its last item
+    line 25  write(s.items, i, 1)  always in write, line 23: s.items is used again in line 27
+    line 27  [..s.errors, why]     depends on the caller: only if somebody else holds s.errors, and only if there is no room behind its last item
   new memory
-    line 23  ⟨..s, items⟩                 always
-    line 24  ⟨..s, errors: [..s.errors,…  always
-    line 24  [..s.errors, why]            depends on the caller: only if somebody else holds s.errors, or if there is no room behind its last item
-fromStart(i)  explained/forms.tes:28
+    line 26  ⟨..s, items⟩                 always
+    line 27  ⟨..s, errors: [..s.errors,…  always
+    line 27  [..s.errors, why]            depends on the caller: only if somebody else holds s.errors, or if there is no room behind its last item
+fromStart(i)  explained/forms.tes:33
   copies
-    line 28  set(start, i, 9)  always: it stands in the program
+    line 33  set(start, i, 9)  always: it stands in the program
   new memory
-    line 28  start  depends on the caller in start, line 27: only the first time that somebody needs this constant
-steps(s, n)  explained/forms.tes:31
+    line 33  start  depends on the caller in start, line 30: only the first time that somebody needs this constant
+steps(s, n)  explained/forms.tes:36
   copies
-    line 31  whole(t, modulo(i, 3))  depends on the caller in whole, line 7: only if somebody else holds s or s.items
+    line 36  whole(t, modulo(i, 3))  depends on the caller in whole, line 7: only if somebody else holds s or s.items
   new memory
-    line 31  whole(t, modulo(i, 3))  always in whole, line 7: the function in line 7 still holds it
-    line 31  whole(t, modulo(i, 3))  always in whole, line 7: a function that holds s
-{"function": "swapped", "file": "explained/forms.tes", "line": 34, "types": ["String"], "copies": [
-  {"file": "explained/forms.tes", "line": 36, "code": "set(xs, i, old)", "known": "depends on the caller", "why": ["only if somebody else holds xs"]}
+    line 36  whole(t, modulo(i, 3))  always in whole, line 7: the function in line 7 still holds it
+    line 36  whole(t, modulo(i, 3))  always in whole, line 7: a function that holds s
+{"function": "swapped", "file": "explained/forms.tes", "line": 39, "types": ["String"], "copies": [
+  {"file": "explained/forms.tes", "line": 41, "code": "set(xs, i, old)", "known": "depends on the caller", "why": ["only if somebody else holds xs"]}
 ], "writtenAgain": [], "newMemory": [], "calledFrom": []}
-over(xs, f)  explained/forms.tes:39
+over(xs, f)  explained/forms.tes:44
   copies
-    line 39  set(f(x), 0, 1)  unknown: perhaps f is used again in the next round of the loop; perhaps something in f is used again in the next round of the loop; perhaps whoever calls it keeps xs; perhaps something else still holds it
-    line 39  f(…)             depends on the function handed in: each time it is called
-    left out: the first item of an array without items, which copies nothing: line 39
+    line 45  set(f(x), 0, 1)  unknown: perhaps f is used again in the next round of the loop; perhaps something in f is used again in the next round of the loop; perhaps whoever calls it keeps xs; perhaps something else still holds it
+    line 45  f(…)             depends on the function handed in: each time it is called
+    left out: the first item of an array without items, which copies nothing: line 45
   all items written again, whoever holds them
-    line 39  f(…)  depends on the function handed in: each time it is called
+    line 45  f(…)  depends on the function handed in: each time it is called
   new memory
-    line 39  map(xs, x ↦ must(set(f(x),…  always
-    line 39  f(…)                         depends on the function handed in: each time it is called
-round(s)  explained/forms.tes:42
+    line 45  map(xs, x ↦ must(set(f(x),…  always
+    line 45  f(…)                         depends on the function handed in: each time it is called
+round(s)  explained/forms.tes:48
   copies
-    line 42  update(xs, j, x ↦ modulo(x…  always: s.items still holds it
+    line 49  update(xs, j, x ↦ modulo(x…  always: s.items still holds it
   new memory
-    line 42  ⟨..s, items: fold(0..<3, s…  depends on the caller: only if somebody else holds s
-    line 42  x ↦ modulo(x + total(s), 1…  always: a function that holds s
-ahead(xs, n)  explained/forms.tes:45
+    line 49  ⟨..s, items: fold(0..<3, s…  depends on the caller: only if somebody else holds s
+    line 49  x ↦ modulo(x + total(s), 1…  always: a function that holds s
+ahead(xs, n)  explained/forms.tes:52
   copies: none
   all items written again, whoever holds them
-    line 45  [n, ..xs]  always: all items of xs are written behind the others
+    line 52  [n, ..xs]  always: all items of xs are written behind the others
   new memory
-    line 45  [n, ..xs]  always
-fromEmpty(big)  explained/forms.tes:48
+    line 52  [n, ..xs]  always
+fromEmpty(big)  explained/forms.tes:55
   copies: none
-    left out: the first item of an array without items, which copies nothing: line 50
+    left out: the first item of an array without items, which copies nothing: line 57
   all items written again, whoever holds them
-    line 50  [..empty, ..big]  always: all items of big are written behind the others
+    line 57  [..empty, ..big]  always: all items of big are written behind the others
   new memory
-    line 49  []                always
-    line 50  [..empty, ..big]  depends on the length: only if there is no room behind its last item
-middle(xs, i)  explained/forms.tes:51
+    line 56  []                always
+    line 57  [..empty, ..big]  depends on the length: only if there is no room behind its last item
+middle(xs, i)  explained/forms.tes:58
   copies
-    line 51  take(xs, i)  depends on the length: only if it is less than a quarter of an array with room for more than 16
-    line 51  drop(xs, i)  depends on the length: only if it is less than a quarter of an array with room for more than 16
+    line 58  take(xs, i)  depends on the length: only if it is less than a quarter of an array with room for more than 16
+    line 58  drop(xs, i)  depends on the length: only if it is less than a quarter of an array with room for more than 16
     and 1 that it cannot tell from here: --all
   all items written again, whoever holds them
-    line 51  [..take(xs, i), 7, ..drop(…  always: all items of what stands behind the .. are written behind the others
+    line 58  [..take(xs, i), 7, ..drop(…  always: all items of what stands behind the .. are written behind the others
   new memory
-    line 51  take(xs, i)  always: xs is used again in line 51
+    line 58  take(xs, i)  always: xs is used again in line 58
     and 2 that it cannot tell from here: --all
-relatives(xs)  explained/forms.tes:52
+relatives(xs)  explained/forms.tes:59
   copies: none
-    left out: the first item of an array without items, which copies nothing: line 52
-  all items written again, whoever holds them
-    line 52  filter(sort(reverse(all)),…  always: its items are written into another array
-    line 52  sort(reverse(all))           always: all its items are put in order
-    line 52  reverse(all)                 always: its items are written into another array
-  new memory
-    line 52  filter(sort(reverse(all)),…  always
-    line 52  reverse(all)                 always
-flat(xs)  explained/forms.tes:53
-  copies: none
-    left out: the first item of an array without items, which copies nothing: line 53
-  all items written again, whoever holds them
-    line 53  flatten(xs)  always: its items are written into another array
-  new memory
-    line 53  flatten(xs)  always
-twoOf(xs)  explained/forms.tes:56
-  copies
-    line 56  set(a, 0, i)      always: a is used again in line 56; b is still needed behind it
-    line 56  [..a, length(b)]  depends on the length: only if something in front of it was left out and there is no room behind its last item
-  new memory
-    line 56  [..a, length(b)]  depends on the length: only if there is no room behind its last item
-states(xs)  explained/forms.tes:60
-  copies
-    line 60  scan([1, 2, 3], xs, raised…  unknown in raised, line 59: perhaps something else still holds it
     left out: the first item of an array without items, which copies nothing: line 60
+  all items written again, whoever holds them
+    line 60  filter(sort(reverse(all)),…  always: its items are written into another array
+    line 60  sort(reverse(all))           always: all its items are put in order
+    line 60  reverse(all)                 always: its items are written into another array
   new memory
-    line 60  scan([1, 2, 3], xs, raised…  always
-    line 60  [1, 2, 3]                    always
-turning(n)  explained/forms.tes:63
+    line 60  filter(sort(reverse(all)),…  always
+    line 60  reverse(all)                 always
+flat(xs)  explained/forms.tes:61
+  copies: none
+    left out: the first item of an array without items, which copies nothing: line 61
+  all items written again, whoever holds them
+    line 61  flatten(xs)  always: its items are written into another array
+  new memory
+    line 61  flatten(xs)  always
+twoOf(xs)  explained/forms.tes:64
+  copies
+    line 65  set(a, 0, i)      always: a is used again in line 65; b is still needed behind it
+    line 65  [..a, length(b)]  depends on the length: only if something in front of it was left out and there is no room behind its last item
+  new memory
+    line 65  [..a, length(b)]  depends on the length: only if there is no room behind its last item
+states(xs)  explained/forms.tes:69
+  copies
+    line 69  scan([1, 2, 3], xs, raised…  unknown in raised, line 68: perhaps something else still holds it
+    left out: the first item of an array without items, which copies nothing: line 69
+  new memory
+    line 69  scan([1, 2, 3], xs, raised…  always
+turning(n)  explained/forms.tes:72
   copies: none
   all items written again, whoever holds them
-    line 63  [i, ..all]  always: all items of all are written behind the others
+    line 72  [i, ..all]  always: all items of all are written behind the others
   new memory
-    line 63  [0]         always
-    line 63  [i, ..all]  always
-lastOne(xs)  explained/forms.tes:71
+    line 72  [i, ..all]  always
+lastOne(xs)  explained/forms.tes:81
   copies
-    line 72  update(xs, length(xs) - 1,…  always: xs is used again in line 73
+    line 82  update(xs, length(xs) - 1,…  always: xs is used again in line 83
   new memory: none
-summed(s)  explained/forms.tes:76
+summed(s)  explained/forms.tes:86
   copies
-    line 77  update(all, i, x ↦ modulo(…  always: s.items is used again in line 78
+    line 87  update(all, i, x ↦ modulo(…  always: s.items is used again in line 88
   new memory
-    line 77  x ↦ modulo(x + total(s), 1…  always: a function that holds s
-    line 78  [length(s.items)]            always
-rounds(xs)  explained/forms.tes:81
+    line 87  x ↦ modulo(x + total(s), 1…  always: a function that holds s
+    line 88  [length(s.items)]            always
+rounds(xs)  explained/forms.tes:91
   copies
-    line 82  update(xs, i, x ↦ x + 1)  always: xs is used again in line 83; xs is used again in the next round of the loop
+    line 92  update(xs, i, x ↦ x + 1)  always: xs is used again in line 93; xs is used again in the next round of the loop
   new memory: none
-main(input)  explained/forms.tes:85
+main(input)  explained/forms.tes:99
   copies
-    line 88  round(steps(failing(row(gu…  always in round, line 42: s.items still holds it
-    line 88  failing(row(guard(s, n), 5…  always in write, line 21: s.items is used again in line 24
-    line 88  row(guard(s, n), 5)          always in row, line 17: an item of s.rows is used again in line 17
-    line 88  guard(s, n)                  always in guard, line 11: s.items is used again in line 11
-    line 89  fromStart(1)                 always in fromStart, line 28: it stands in the program
-    line 89  over([[1]], x ↦ [..x, n])    unknown in over, line 39: perhaps the array in line 89 still holds it
-    line 89  [..x, n]                     depends on the length: the array in line 89 still holds it, and only if there is no room behind its last item
-    line 89  middle([1, 2], 1)            unknown in middle, line 51: perhaps something else still holds it, and only if there is no room behind its last item; perhaps xs is used again in line 51, and only if there is no room behind its last item
-    line 89  middle([1, 2], 1)            depends on the length in middle, line 51: only if it is less than a quarter of an array with room for more than 16
-    line 89  middle([1, 2], 1)            depends on the length in middle, line 51: only if it is less than a quarter of an array with room for more than 16
-    line 89  twoOf([n]).0                 always in twoOf, line 56: a is used again in line 56; b is still needed behind it
-    line 89  states([n])                  unknown in raised, line 59: perhaps something else still holds it
-    line 89  lastOne([n]).1               always in lastOne, line 72: xs is used again in line 73
-    line 89  summed(s).items              always in summed, line 77: s.items is used again in line 78
-    line 89  rounds([n, 1, 2])            always in rounds, line 82: xs is used again in line 83; xs is used again in the next round of the loop
-    left out: the first item of an array without items, which copies nothing: line 88, line 89
+    line 102  round(steps(failing(row(gu…  always in round, line 49: s.items still holds it
+    line 102  failing(row(guard(s, n), 5…  always in write, line 23: s.items is used again in line 27
+    line 102  row(guard(s, n), 5)          always in row, line 18: an item of s.rows is used again in line 18
+    line 102  guard(s, n)                  always in guard, line 12: s.items is used again in line 12
+    line 103  fromStart(1)                 always in fromStart, line 33: it stands in the program
+    line 103  fromStands(1)                always in fromStands, line 32: it stands in the program
+    line 103  over([[n]], x ↦ [..x, n])    unknown in over, line 45: perhaps the array in line 103 still holds it
+    line 103  [..x, n]                     depends on the length: the array in line 103 still holds it, and only if there is no room behind its last item
+    line 103  middle([n, 2], 1)            unknown in middle, line 58: perhaps something else still holds it, and only if there is no room behind its last item; perhaps xs is used again in line 58, and only if there is no room behind its last item
+    line 103  middle([n, 2], 1)            depends on the length in middle, line 58: only if it is less than a quarter of an array with room for more than 16
+    line 103  middle([n, 2], 1)            depends on the length in middle, line 58: only if it is less than a quarter of an array with room for more than 16
+    line 103  behind(two(), take([n], n …  depends on the length in behind, line 97: it stands in the program, and only if there is no room behind its last item
+    line 103  take([n], n - 2)             depends on the length: only if it is less than a quarter of an array with room for more than 16
+    line 103  twoOf([n]).0                 always in twoOf, line 65: a is used again in line 65; b is still needed behind it
+    line 103  states([n])                  unknown in raised, line 68: perhaps something else still holds it
+    line 103  lastOne([n]).1               always in lastOne, line 82: xs is used again in line 83
+    line 103  summed(s).items              always in summed, line 87: s.items is used again in line 88
+    line 103  rounds([n, 1, 2])            always in rounds, line 92: xs is used again in line 93; xs is used again in the next round of the loop
+    left out: the first item of an array without items, which copies nothing: line 102, line 103
   all items written again, whoever holds them
-    line 89  ahead([1], n)                always in ahead, line 45: all items of xs are written behind the others
-    line 89  fromEmpty([n])               always in fromEmpty, line 50: all items of big are written behind the others
-    line 89  middle([1, 2], 1)            always in middle, line 51: all items of what stands behind the .. are written behind the others
-    line 89  relatives([3, 1, 2])         always in relatives, line 52: its items are written into another array
-    line 89  relatives([3, 1, 2])         always in relatives, line 52: all its items are put in order
-    line 89  relatives([3, 1, 2])         always in relatives, line 52: its items are written into another array
-    line 89  flat([[n], [1]])             always in flat, line 53: its items are written into another array
-    line 89  turning(n)                   always in turning, line 63: all items of all are written behind the others
-    line 89  counted(Dict.from([(input,…  always in counted, line 66: its items are written into another array
-    line 89  Set.items(both(Set.from([i…  always: its items are written into another array
-    line 89  both(Set.from([input]), Se…  always in both, line 67: its items are written into another array
-    line 89  numbered([input])            always in numbered, line 68: its items are written into another array
+    line 103  ahead([n], n)                always in ahead, line 52: all items of xs are written behind the others
+    line 103  fromEmpty([n])               always in fromEmpty, line 57: all items of big are written behind the others
+    line 103  middle([n, 2], 1)            always in middle, line 58: all items of what stands behind the .. are written behind the others
+    line 103  relatives([3, 1, n])         always in relatives, line 60: its items are written into another array
+    line 103  relatives([3, 1, n])         always in relatives, line 60: all its items are put in order
+    line 103  relatives([3, 1, n])         always in relatives, line 60: its items are written into another array
+    line 103  flat([[n], [n]])             always in flat, line 61: its items are written into another array
+    line 103  behind(two(), take([n], n …  always in behind, line 97: all items of ys are written behind the others
+    line 103  turning(n)                   always in turning, line 72: all items of all are written behind the others
+    line 103  counted(Dict.from([(input,…  always in counted, line 76: its items are written into another array
+    line 103  Set.items(both(Set.from([i…  always: its items are written into another array
+    line 103  both(Set.from([input]), Se…  always in both, line 77: its items are written into another array
+    line 103  numbered([input])            always in numbered, line 78: its items are written into another array
   new memory
-    line 87  [1, 2, 3]                    always
-    line 87  [n]                          always
-    line 87  [[n], [2]]                   always
-    line 87  [n]                          always
-    line 87  [2]                          always
-    line 87  []                           always
-    line 88  round(steps(failing(row(gu…  always in round, line 42: a function that holds s
-    line 88  steps(failing(row(guard(s,…  always in whole, line 7: the function in line 7 still holds it
-    line 88  steps(failing(row(guard(s,…  always in whole, line 7: a function that holds s
-    line 88  failing(row(guard(s, n), 5…  always in failing, line 23
-    line 88  failing(row(guard(s, n), 5…  always in failing, line 24
-    line 88  guard(s, n)                  always in guard, line 11: a function that holds i
-    line 89  f"{s.items} {s.more} {s.ro…  always: a text
-    line 89  .items                       always: a text
-    line 89  .more                        always: a text
-    line 89  .rows                        always: a text
-    line 89  .errors                      always: a text
-    line 89  fromStart(1)                 always: a text
-    line 89  swapped([1, 2], 1, n)        always: a text
-    line 89  [1, 2]                       always
-    and 63 more: --all
+    line 101  [n, 2, 3]                    always
+    line 101  [n]                          always
+    line 101  [[n], [n + 1]]               always
+    line 101  [n]                          always
+    line 101  [n + 1]                      always
+    line 102  round(steps(failing(row(gu…  always in round, line 49: a function that holds s
+    line 102  steps(failing(row(guard(s,…  always in whole, line 7: the function in line 7 still holds it
+    line 102  steps(failing(row(guard(s,…  always in whole, line 7: a function that holds s
+    line 102  failing(row(guard(s, n), 5…  always in failing, line 26
+    line 102  failing(row(guard(s, n), 5…  always in failing, line 27
+    line 102  guard(s, n)                  always in guard, line 12: a function that holds i
+    line 103  f"{s.items} {s.more} {s.ro…  always: a text
+    line 103  .items                       always: a text
+    line 103  .more                        always: a text
+    line 103  .rows                        always: a text
+    line 103  .errors                      always: a text
+    line 103  fromStart(1)                 always: a text
+    line 103  fromStands(1)                always: a text
+    line 103  swapped([n, 2], 1, n)        always: a text
+    line 103  [n, 2]                       always
+    and 64 more: --all
 explained/forms.tes: there is no function hole; the nearest is whole
 explained/forms.tes: there is no function map in the program; the library has Array.map, Option.map, Result.map, Stream.map
 explained/forms.tes: there is no function nothingLikeIt

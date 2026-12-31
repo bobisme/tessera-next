@@ -251,6 +251,10 @@ let rec make scope functions depth ty =
               let t = pick [ Lev; Siz; Mon; Bag; Pair (Lev, Num); Pair (Str, Siz); Pair (Bag, Mon) ] in
               Printf.sprintf "(%s %s %s)" (typed (go t) t) (pick [ "<"; "≤"; ">"; "≥"; "="; "≠" ]) (typed (go t) t));
             (fun () -> Printf.sprintf "(%s ∈ %s)" (typed (go Num) Num) (typed (go (Arr Num)) (Arr Num)));
+            (fun () ->
+              let t = pick [ Num; Dec; Str; Lev; Boo ] in
+              let items = List.init (pick [ 0; 1; 2; 3; 5; 32; 33 ]) (fun _ -> make [] [] 0 t) in
+              Printf.sprintf "(%s ∈ [%s])" (typed (go t) t) (String.concat ", " items));
           ]
       | Arr t ->
           [

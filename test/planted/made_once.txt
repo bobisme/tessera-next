@@ -1,0 +1,46 @@
+== an array that stands in the program is written to
+backend/runtime/src/memory.rs
+-- pub unsafe fn is_alone(object: *const Word) -> bool {
+++ pub unsafe fn is_alone(object: *const Word) -> bool { if unsafe { *count(object) >= FOREVER } { return true }
+
+== an array that stands in the program is written to, in own
+backend/runtime/src/lib.rs
+--         if *count(array) | *count(*array.add(2) as *const Word) == 1 { array } else { own_copy(array) }
+++         if *count(array) | *count(*array.add(2) as *const Word) == 1 || *count(array) >= FOREVER { array } else { own_copy(array) }
+
+== an array that stands in the program is written to, in push
+backend/runtime/src/lib.rs
+--         if *count(array) | *count(held) == 1 && end == held.add(2 + used as usize) && used < *held {
+++         if (*count(array) | *count(held) == 1 || *count(array) >= FOREVER) && end == held.add(2 + used as usize) && used <= *held {
+
+== the items of an array that stands in the program begin one place too far on
+src/clif.ml
+--       `Behind (linked s 2L [ count; `Behind (items, 24); `Behind (items, 8) ], 8)
+++       `Behind (linked s 2L [ count; `Behind (items, 32); `Behind (items, 8) ], 8)
+
+== texts in an array that stands in the program count as numbers
+src/clif.ml
+--       let items = linked s (Int64.of_int (3 lor (references lsl 2))) (count :: count :: words) in
+++       let items = linked s (Int64.of_int (3 lor (references * 0))) (count :: count :: words) in
+
+== two arrays with the same numbers and other texts are one
+src/clif.ml
+--   static_number s (String.concat " " [ "linked"; Int64.to_string layout; bytes; links ])
+++   static_number s (String.concat " " [ "linked"; Int64.to_string layout; bytes ])
+
+== what is left of a value that went into another one is forgotten where it is needed too
+src/memory.ml
+--       else if fixed <> None && S.is_empty (codes_of v rest.uses) then rest
+++       else if fixed <> None && S.is_empty (S.filter (fun c -> c = code v whole) rest.taken) then rest
+
+== a literal behind an ∈ that is not the first one is not looked at
+src/lower.ml
+--       let any test = List.fold_right (fun item rest -> C.If (test item, truth true, rest)) (Option.get (literals s xs)) (truth false) in
+++       let any test = List.fold_right (fun item _ -> C.If (test item, truth true, truth false)) (Option.get (literals s xs)) (truth false) in
+
+== a list with something else than literals counts as one of literals
+src/lower.ml
+--       if List.compare_lengths found items = 0 then Some found else None
+--   | _ -> None
+++       if found <> [] || items = [] then Some found else None
+++   | _ -> None
