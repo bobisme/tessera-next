@@ -1,11 +1,12 @@
 #!/bin/sh
-# planted_trial.sh PROGRAM: programs/planted in a small repository, with a dune, a systemd-run, a systemctl and a df that only do what it needs. For parts/planted.ml.
+# planted_trial.sh PROGRAM TOOLS: programs/planted in a small repository, with a dune, a systemd-run, a systemctl and a df that only do what it needs. For parts/planted.ml.
 # The commands in copies.tes run for real. What the real systemd does is tried by hand: planted_memory.sh.
 set -e
-program=$1
+program=$1 tools=$2
 at=$(mktemp -d)
 trap 'rm -rf "$at"' EXIT
-export HOME="$at/home" TMPDIR="$at/tmp dir" PATH="$at/tools:$PATH" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+# It starts 3,000 processes, so PATH begins with the folder that has nearly all of them.
+export HOME="$at/home" TMPDIR="$at/tmp dir" PATH="$at/tools:/usr/bin:/bin:$PATH" LC_ALL=C GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 unset XDG_CACHE_HOME
 copies="$HOME/.cache/tessera-planted"
 mkdir -p "$HOME" "$TMPDIR" "$at/tools" "$at/repo/src" "$at/repo/test/planted" "$at/repo/backend/target/release" "$at/repo/bin"
@@ -17,18 +18,7 @@ cat > systemd-run <<'E'
 while [ "$1" != sh ] && [ "$1" != true ]; do shift; done
 exec "$@"
 E
-# Everything is in one group, and its count stands in $HOME/group.
-cat > systemctl <<'E'
-#!/bin/sh
-case "$*" in *show*) [ -e "$HOME/group" ] && echo "/../../..$HOME/group" ;; esac
-exit 0
-E
-echo '#!/bin/sh' > rustc
-cat > df <<'E'
-#!/bin/sh
-echo "Filesystem 1024-blocks Used Available"
-if [ -e "$HOME/full" ]; then echo "disk 9 9 1"; else echo "disk 9 9 9999999"; fi
-E
+for name in systemctl rustc df; do ln -s "$tools" $name; done
 cat > dune <<'E'
 #!/bin/sh
 echo "a warning" >&2
@@ -75,7 +65,7 @@ cat > test/made_same.exe <<'E'
 #!/bin/sh
 if [ ! -e counting ]; then echo "FAILED nothing counts here"; elif grep -q wrong counting ../../../src/a.ml; then echo "FAILED it makes ≤ more"; else echo "made: 1"; fi
 E
-chmod +x test/*.exe bin/main.exe backend/build "$at"/tools/*
+chmod +x test/*.exe bin/main.exe backend/build "$at/tools/dune" "$at/tools/systemd-run"
 cp backend/runtime.rs backend/target/release/tessera-runtime.o
 touch backend/target/release/tessera-object backend/target/release/tessera-libc.so
 echo 'let a = good' > src/a.ml

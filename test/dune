@@ -18,6 +18,12 @@
   (language c)
   (names instructions moments terminal)))
 
+(rule
+ (target planted_tools)
+ (deps planted_tools.c)
+ (action
+  (run cc -O1 -o %{target} %{deps})))
+
 ; Which modules use which, for the keys of what the evaluator said (results.ml).
 (rule
  (target modules.txt)
@@ -62,6 +68,7 @@
   tasks.tes
   tasks.txt
   planted_trial.sh
+  planted_tools
   planted_trial.txt
   process_dear.txt
   commands.txt

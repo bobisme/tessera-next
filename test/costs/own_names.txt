@@ -1,2 +1,2 @@
-342 own_names
+242 own_names
 22 own_names, evaluator

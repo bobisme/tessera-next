@@ -5,16 +5,17 @@ open Harness
 (* Its own tests have files in memory, which are texts there. Here are those that are none, and the words of the command. *)
 let path = "../programs/foldiff/src/main.tes"
 
-let picture last = "\xff\xd8\xff\xe0\000" ^ String.make 70_000 '\xfe' ^ last
+(* Longer than what is read at once: one pair that differs, one that is equal and one that has moved. The evaluator needs 0.1 G for each. *)
+let long last = String.make 70_000 '\xfe' ^ last
 
 let files =
   [
-    ("old/photos/a.jpg", picture "a");
-    ("new/photos/2026/beach.jpg", picture "a");
-    ("old/changed.jpg", picture "a");
-    ("new/changed.jpg", picture "b");
-    ("old/same.jpg", picture "c");
-    ("new/same.jpg", picture "c");
+    ("old/photos/a.jpg", long "m");
+    ("new/photos/2026/beach.jpg", long "m");
+    ("old/changed.jpg", long "a");
+    ("new/changed.jpg", long "b");
+    ("old/same.jpg", long "c");
+    ("new/same.jpg", long "c");
     ("new/longer", "\xff\xff");
     ("old/longer", "\xff");
     ("new/.hidden", "h");
@@ -29,7 +30,7 @@ let files =
 let cases =
   [
     ( [ "old"; "new" ],
-      "+ .hidden\n~ changed.jpg (70006 → 70006 bytes)\n~ longer (1 → 2 bytes)\n> photos/a.jpg → photos/2026/beach.jpg\n1 added, 0 removed, 2 changed, 1 moved, 1 the same\n(code 1)" );
+      "+ .hidden\n~ changed.jpg (70001 → 70001 bytes)\n~ longer (1 → 2 bytes)\n> photos/a.jpg → photos/2026/beach.jpg\n1 added, 0 removed, 2 changed, 1 moved, 1 the same\n(code 1)" );
     ([ "old"; "--ignore"; "photos"; "old/" ], "0 added, 0 removed, 0 changed, 0 moved, 3 the same\n(code 0)");
     ([ "odd"; "odder" ], "~ caf\xf4\x8f\xbb\xa8 (1 → 1 bytes)\n- caf\xf4\x8f\xbb\xa9\n+ z\n1 added, 1 removed, 1 changed, 0 moved, 0 the same\n(code 1)");
     ([ "old"; "newer" ], "foldiff: there is no folder newer\n(code 2)");

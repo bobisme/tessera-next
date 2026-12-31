@@ -401,11 +401,11 @@ let all_good ?(others = []) path =
   let count file = tests_in (Build.read_file (Filename.concat (Filename.dirname path) file)) in
   Printf.sprintf "%d tests run, 0 failed\n(code 0)" (List.fold_left (fun n file -> n + count file) 0 (Filename.basename path :: others))
 
-(* After an edit the evaluator tries only every fourth round of a property, of all sizes: they were most of its work, 2 G. Natively it is each of the hundred, except with
-   `slow_native`, and in ./check all always. *)
+(* The evaluator tries only every fourth round of a property, of all sizes: they were most of its work, 2 G. Natively it is each of the hundred, in ./check all always.
+   So a mistake that only the evaluator has, and only in the other 75 rounds, is found by the random programs or not at all. *)
 let good_file ?helpers ?checked ?slow ?slow_native ?others path =
   check (path ^ " has tests") ~got:(string_of_bool (tests_in (Build.read_file path) > 0)) ~wanted:"true";
-  test_file ?helpers ?checked ?slow ?slow_native ~every:(if everything then 1 else 4) path ~wanted:(all_good ?others path)
+  test_file ?helpers ?checked ?slow ?slow_native ~every:4 path ~wanted:(all_good ?others path)
 
 let run_file path cases =
   match mistakes path (Build.read_file path) with

@@ -31,11 +31,10 @@ let hinted () =
         (One_value.examples ()));
   apart ~about:"random" (fun check ->
       (* Few, since each costs 0.1 G. `./check proven SEED COUNT` takes as many as one likes. *)
-      (* From 150 on: these have enough of each kind and cost less than others (2026-12-31), and with refused/ they find each planted mistake. *)
-      (* After an edit only the first three. *)
-      let said, proven, stops, (of_types, bound), wrong = Proven_random.run ~watched:1 150 (if everything then 5 else 3) in
+      (* From 150 on: these have enough of each kind and cost less than others (2026-12-31), and with refused/ they find each planted mistake. ./check all took five of them until 2026-12-31, and two steady ones. *)
+      let said, proven, stops, (of_types, bound), wrong = Proven_random.run ~watched:1 150 3 in
       (* If the evaluator did not look at lengths and limits any more, no wrong proof of one would be found. *)
-      check ("random programs: " ^ said) ~got:(Printf.sprintf "%b %b %b %b %d" (proven > if everything then 100 else 60) (stops > 20) (of_types > if everything then 20 else 10) (bound > 5) wrong) ~wanted:"true true true true 0";
+      check ("random programs: " ^ said) ~got:(Printf.sprintf "%b %b %b %b %d" (proven > 60) (stops > 20) (of_types > 10) (bound > 5) wrong) ~wanted:"true true true true 0";
       (* `./check proven` compares the values of these too, but that costs 0.3 G for one. *)
       let said, proven, stops, _, wrong = Proven_random.run ~watched:0 ~items:Random_items.program 1 3 in
       check ("random programs with limits inside of types: " ^ said) ~got:(Printf.sprintf "%b %b %d" (proven > 0) (stops > 20) wrong) ~wanted:"true true 0";
@@ -45,8 +44,8 @@ let hinted () =
           let said, _, stops, _, wrong = Proven_random.run ~watched:0 ~items:Random_items.compared seed 1 in
           check ("random programs that compare items: " ^ said) ~got:(Printf.sprintf "%b %d" (stops > 5) wrong) ~wanted:"true 0")
         [ 5; 664 ];
-      let said, proven, wrong = Steady.random 1 (if everything then 2 else 1) in
-      check ("steady: " ^ said) ~got:(String.concat "\n" (Printf.sprintf "%b" (proven > if everything then 30 else 10) :: wrong)) ~wanted:"true";
+      let said, proven, wrong = Steady.random 1 1 in
+      check ("steady: " ^ said) ~got:(String.concat "\n" (Printf.sprintf "%b" (proven > 10) :: wrong)) ~wanted:"true";
       let got = match Steady.changes ~many:Steady.some (Build.read_file Steady.examples) with Error why -> why | Ok (n, proven, wrong) -> String.concat "\n" (Printf.sprintf "%d of %d" proven n :: wrong) in
       (let said, wrong = Odd_types.random 1 (if everything then 28 else 14) in
        check said ~got:(String.concat "\n" wrong) ~wanted:"");

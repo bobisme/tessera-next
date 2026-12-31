@@ -54,10 +54,11 @@ where it matters (`bn-38j`).
 - Each file in `test/parts/` is a part of the suite, for one program or one area, and says so itself in its last line (`part` in `test/harness.ml`, which has
   what they share). There is no list of them: for a new program or area add a file. Those with the same `~side` share a process; the longest process
   decides how long an edit takes, and `TESSERA_TEST_PARTS=1` shows the seconds of each.
-  One more program in `refused/` costs 0.5 M, one in `stops/` 4 M, a file in `good/` 30 M, and 45 M more in `./check all` (2026-12-31: after an edit 23 G in all; 57 G for `./check all`, 70 G on a PC that has no machine code yet).
+  One more program in `refused/` costs 0.5 M, one in `stops/` 4 M, a file in `good/` 30 M, and 45 M more in `./check all` (2026-12-31: after an edit 23 G in all; 53 G for `./check all`, about 65 G on a PC that has no machine code yet).
 - **Never run a program of a compiler that you are changing without limits.** `./check` sets them for memory and time, also in
   `./check tessera run FILE` and `./check random SEED COUNT`. Outside of it: `(ulimit -v 2097152 -t 10 && ./program)`. A mistake in the compiler once took 81 GB and Bob's desktop down with it.
-- Everything that runs, runs natively, natively with checked memory, and in the evaluator (`src/eval.ml`), with the same result: all of it in `./check all`.
+- Everything that runs, runs natively, natively with checked memory, and in the evaluator (`src/eval.ml`), with the same result: all of it in `./check all`, but of the 100 rounds
+  of a property the evaluator takes 25 there too.
 - Every new part gets two to five entries in `test/planted/`: mistakes that somebody could make there. `./check planted --changed main` has to find
   those of the changed files before a merge; all of them run twice a day on main (Bob, 2026-12-30). A test that never fails proves nothing.
 - Expected results come from the guide or from working them out, not from what the compiler printed.

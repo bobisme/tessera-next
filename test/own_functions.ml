@@ -15,11 +15,14 @@ let library_names () =
   (* toJson and fromJson stand only below a type: refused/own_json.txt. *)
   List.filter (fun name -> not (Scope.is_json name)) (List.sort_uniq compare (Hashtbl.fold one world.library.functions []))
 
+let either = Str.regexp_string " could mean either; take another name, such as own"
+
 (* Which of these definitions are refused for their name. Nothing else may be wrong with them. *)
 let refused before definitions =
   let text = before ^ String.concat "" (List.map (fun (_, definition) -> definition ^ "\n") definitions) ^ "main(input: String) → String ← input\n" in
   let one (_, message) =
-    let is_it (name, _) = Str.string_match (Str.regexp (name ^ " takes .* could mean either; take another name, such as own")) message 0 in
+    let is_about = match Str.search_forward either message 0 with _ -> true | exception Not_found -> false in
+    let is_it (name, _) = is_about && String.starts_with ~prefix:(name ^ " takes ") message in
     match List.find_opt is_it definitions with Some (name, _) -> name | None -> failwith message
   in
   match Check.program ~file:"names.tes" [ Check.single "names.tes" (Parser.program "names.tes" text) ] with Ok _ -> [] | Error found -> List.map one found
