@@ -93,7 +93,7 @@ src/lexer.ml
 
 == an edit of the counting does not count for a lowered program
 test/results.ml
--- let counted_files = files_of [ "memory"; "clif" ]
+-- let counted_files = files_of [ "machine_text" ]
 ++ let counted_files = files_of [ "clif" ]
 
 == the lowered program does not count for its key
@@ -113,8 +113,8 @@ test/results.ml
 
 == the machine code: json.ml does not count
 test/results.ml
--- let maker_files = files_of [ "lower"; "clif"; "json" ]
-++ let maker_files = files_of [ "lower"; "clif" ]
+-- let maker_files = files_of [ "lower"; "machine_text"; "json" ]
+++ let maker_files = files_of [ "lower"; "machine_text" ]
 
 == how a program is made does not count for its key
 test/suite.ml

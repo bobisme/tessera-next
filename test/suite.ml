@@ -141,7 +141,7 @@ let native_job name program ~made functions ~inputs work compare =
             Option.iter (fun time -> Results.passed ~time by_program outcomes) (Results.time by_lowered);
             { outcomes; keys = []; ran = false }
         | None -> (
-            let text = Clif.program (Lower.counted lowered) in
+            let text = Machine_text.of_lowered lowered in
             let key = Results.key ~setup ~text ~inputs in
             match Results.find ~setup key with
             | Some outcomes ->
@@ -1487,6 +1487,9 @@ let results () =
     ]
   in
   let texts = List.concat_map (fun n -> [ String.make n '\000'; String.make n 'a' ]) (List.init 100 succ) @ List.init 800 (fun i -> String.init 100 (fun k -> Char.chr (if k = i / 8 then 1 lsl (i mod 8) else 0))) in
+  let place file = Place.place ~main:"a/main.tes" { Syntax.file; line = 3; col = 5 } in
+  (* The library stops at a line of its own only if something is wrong in it, so no program shows this. *)
+  check "the place of a stop" ~got:(String.concat "| " (List.map place [ "a/main.tes"; "a/other.tes"; "library" ])) ~wanted:"line 3: | in other.tes, line 3: | in the library, line 3: ";
   check "another digest for another text" ~got:(string_of_int (List.length (List.sort_uniq compare (List.map Digest.string texts)))) ~wanted:"1000";
   check "another key for whatever is different" ~got:(string_of_int (List.length (List.sort_uniq compare all))) ~wanted:"11";
   check "the same key for the same" ~got:(key ()) ~wanted:(List.hd all);
@@ -1495,12 +1498,19 @@ let results () =
   check "the files of the evaluator" ~got:(String.concat " " (List.filter (( <> ) "not_in_tessera") (Results.evaluator_files (Build.read_file "modules.txt"))))
     ~wanted:"common derived drawn eval hashtbl json letter_tables letters outside place ranges rules spelling typed types";
   check "the files that make the machine code" ~got:(String.concat " " (List.filter (( <> ) "not_in_tessera") (Results.maker_files (Build.read_file "modules.txt"))))
-    ~wanted:"cases clif common core cover derived drawn flat hashtbl impossible joined json lower memory out place ranges rules scope spelling syntax typed types";
+    ~wanted:"cases clif common core cover derived drawn flat hashtbl impossible joined json lower machine_text memory out place ranges rules scope spelling syntax typed types";
   let setups = List.map (fun changed -> Results.evaluator_setup ~read:(fun name -> if name = changed then "changed" else name) (Build.read_file "modules.txt")) [ ""; "eval"; "json"; "derived"; "spelling" ] in
   check "another file of the evaluator" ~got:(string_of_int (List.length (List.sort_uniq compare setups))) ~wanted:"5";
   let maker ?(setup = "s") changed = Results.maker_setup ~setup ~read:(fun name -> if name = changed then "changed" else name) (Build.read_file "modules.txt") in
   check "another file behind the checked program" ~got:(string_of_int (List.length (List.sort_uniq compare (maker ~setup:"r" "" :: List.map maker [ ""; "clif"; "json"; "memory"; "types"; "eval" ])))) ~wanted:"6";
-  check "the files behind the lowered program" ~got:(String.concat " " (Results.counted_files (Build.read_file "modules.txt"))) ~wanted:"cases clif core flat hashtbl memory out place";
+  let runner changed = Results.runner ~read:(fun name -> if name = changed then "changed" else name) in
+  check "another file that runs the programs" ~got:(string_of_int (List.length (List.sort_uniq compare (List.map runner [ ""; "build.ml"; "child.ml"; "child_stubs.c"; "dune" ])))) ~wanted:"5";
+  (* If something new comes here that can change what a program is taken to say, it belongs to Results.runner_files. *)
+  let uses_of_build = List.find (String.starts_with ~prefix:"../src/build.ml:") (String.split_on_char '\n' (Build.read_file "modules.txt")) in
+  let is_ours name = Sys.file_exists (Printf.sprintf "../src/%s.ml" (String.uncapitalize_ascii name)) in
+  (* Of eval.ml it has only the type of an outcome, and digest.ml makes the keys themselves. *)
+  check "what build.ml uses" ~got:(String.concat " " (List.filter is_ours (List.tl (String.split_on_char ' ' uses_of_build)))) ~wanted:"Child Clif Digest Eval";
+  check "the files behind the lowered program" ~got:(String.concat " " (Results.counted_files (Build.read_file "modules.txt"))) ~wanted:"cases clif core flat hashtbl machine_text memory out place";
   let counted ?(setup = "s") changed = Results.counted_setup ~setup ~read:(fun name -> if name = changed then "changed" else name) (Build.read_file "modules.txt") in
   check "another file behind the lowered program" ~got:(string_of_int (List.length (List.sort_uniq compare (counted ~setup:"r" "" :: List.map counted [ ""; "clif"; "memory"; "flat"; "types" ])))) ~wanted:"5";
   let lowered ?(setup = "s") ?(inputs = [ "i" ]) ?(last = 1) name = Results.key_of_lowered ~setup ~lowered:{ code = [ { name; params = []; results = []; body = Core.Int 0L } ]; last } ~inputs in
@@ -1682,7 +1692,7 @@ let holders () =
             [ Build.execute ~input base []; Build.execute ~check:true ~input base []; { Eval.out = count form; err = ""; code = 0 } ])
           forms
       in
-      native_job path program ~made:"main" Lower.run_lowered ~inputs:(List.map few forms) work
+      native_job path program ~made:"main" Lower.run_lowered ~inputs:(Lazy.force this_file :: List.map few forms) work
         (fun outcomes ->
           let all_wanted = List.concat (List.map2 (fun form answer -> [ show answer; show answer; wanted form ^ "(code 0)" ]) forms answers) in
           let names = List.concat_map (fun form -> [ form; form ^ ", checked"; form ^ ", counted" ]) forms in

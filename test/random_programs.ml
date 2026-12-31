@@ -1074,7 +1074,7 @@ let one ~quick seed size =
       in
       match if quick && seed mod 4 > 0 then None else with_own () with Some why -> bad ("with functions of one's own (Own_functions.behind): " ^ why) | None ->
       let key = Results.key ~setup ~text ~inputs:(List.map fst runs) in
-      match if quick then Results.find ~setup key else None with
+      match if quick && not (with_valgrind || with_copies) then Results.find ~setup key else None with
       | Some outcomes when outcomes = List.map snd runs -> unchanged
       | _ -> (
           match Build.link_text text base with

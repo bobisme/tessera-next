@@ -43,3 +43,18 @@ f(s: Shape) → I64 ← match s
 type Shape ← Circle(I64) | Ball(I64) | Empty
 f((Circle(r) | Ball(r)): Shape) → I64 ← r
 -- 2:4: this does not cover every case, such as Empty
+
+== the names of alternatives count among those beside them
+type Side ← Left(I64) | Right(I64)
+a(Left(n) | Right(n): Side, n: I64) → I64 ← n
+b(s: (Side, I64)) → I64 ← match s
+  (Left(n) | Right(n), n) → n
+c(s: Side) → I64 ←
+  n ← 1
+  Left(n) | Right(n) ← s
+  n
+d(s: Array (Side, I64)) → Array I64 ← map(s, ((Left(n) | Right(n), n)) ↦ n)
+-- 2:29: the name n stands twice, first at 2:8; take another name for one of them
+-- 4:24: the name n stands twice, first at 4:9; take another name for one of them
+-- 7:8: n already has a value here. It can get a new one that is made from the old one, but this one is not; take another name
+-- 9:68: the name n stands twice, first at 9:53; take another name for one of them

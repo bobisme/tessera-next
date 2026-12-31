@@ -22,3 +22,33 @@ test/results.ml
 test/suite.ml
 --   Types.count := Lazy.force unknown_types;
 ++   ignore (Lazy.force unknown_types);
+
+== the names of alternatives do not count
+src/syntax.ml
+--   | POr parts -> names_in (List.hd parts)
+++   | POr _ -> []
+
+== of a comparison only the left side is looked into
+src/syntax.ml
+--   | Compare (first, rest) -> first :: List.map snd rest
+++   | Compare (first, _) -> [ first ]
+
+== a stop in the library says its line in another way
+src/place.ml
+-- "in the library, line %d: "
+++ "in library, line %d: "
+
+== the last step to the machine code goes through a file that is not in its key
+test/machine_text.ml
+-- Memory.counted lowered
+++ (ignore Lower.joins; Memory.counted lowered)
+
+== the text of a program is not in its key where the way to it changes
+test/results.ml
+-- let maker_files = files_of [ "lower"; "machine_text"; "json" ]
+++ let maker_files = files_of [ "lower"; "clif"; "json" ]
+
+== a stub in C does not count
+test/results.ml
+-- "child.ml"; "child_stubs.c"; "dune"
+++ "child.ml"; "dune"

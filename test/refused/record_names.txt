@@ -161,3 +161,10 @@ type Far ← ⟨aare: I64, at: I64, by: I64⟩
 type Near ← ⟨aares: I64, zoom: I64, at: I64, by: I64⟩
 a() → String ← toJson(⟨aare: 1, zoom: 2, at: 3, by: 4⟩)
 -- 3:23: no record type has just these fields. Near comes closest: write aares in place of aare. Write Near in front of the record, too
+
+
+== records without a type on both sides of a comparison in a record without one
+f(n: I64) → Bool ←
+  p ← ⟨x: 1, same: ⟨yy: n⟩ = ⟨zz: n⟩⟩
+  p.same
+-- 2:7: no record type has just these fields. For new ones write type Name ← ⟨x: …, same: …⟩, type Name2 ← ⟨yy: …⟩ and type Name3 ← ⟨zz: …⟩ above, and Name in front of the record here

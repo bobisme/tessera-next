@@ -1559,12 +1559,9 @@ let made_functions s =
   let rec go found = match Queue.take_opt s.waiting with None -> List.rev found | Some make -> go (make () :: found) in
   go []
 
-(* A program before the counting of references. `last`: its largest variable. The rest of the way to the machine code sees nothing else. *)
-type lowered = { code : C.func list; last : int }
+type lowered = Memory.lowered = { code : C.func list; last : int }
 
-let counted { code; last } =
-  let last = ref last in
-  Memory.program code (fun () -> incr last; !last)
+let counted = Memory.counted
 
 let finish s body =
   let first = { C.name = entry; params = []; results = [ C.Raw ]; body } in

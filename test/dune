@@ -9,6 +9,7 @@
 (rule
  (target modules.txt)
  (deps
+  machine_text.ml
   (glob_files ../src/*.ml))
  (action
   (with-stdout-to
@@ -42,6 +43,9 @@
   outside.txt
   packages.txt
   suite.ml
+  machine_text.ml
+  ../src/child_stubs.c
+  ../src/dune
   world.ml
   (glob_files ../src/*.ml)
   (source_tree good)
@@ -65,6 +69,10 @@
  (alias runtest)
  (deps
   random_programs.exe
+  ../src/build.ml
+  ../src/child.ml
+  ../src/child_stubs.c
+  ../src/dune
   ../backend/target/release/tessera-object
   ../backend/target/release/tessera-runtime.o
   ../backend/target/release/tessera-libc.so)

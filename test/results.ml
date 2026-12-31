@@ -21,7 +21,11 @@ let setup_of ~commands ~files = Build.setup_of ~commands ~files:(version :: file
 
 (* TESSERA_JOINS=0 and TESSERA_FLAT=0 change the machine code, but neither the checked program nor a source file. *)
 let switches () = Printf.sprintf "joins %b, flat %b" !Lower.joins !Flat.on
-let setup () = digest [ version; Build.setup (); switches () ]
+
+(* What starts a native program and takes its answer. build.ml uses clif.ml too, but only to make what the keys know anyway: the text. *)
+let runner_files = [ "build.ml"; "child.ml"; "child_stubs.c"; "dune" ]
+let runner ~read = digest (List.concat_map (fun name -> [ name; read name ]) runner_files)
+let setup () = digest [ version; Build.setup (); switches (); runner ~read:(fun name -> Build.read_file ("../src/" ^ name)) ]
 
 (* ---- the evaluator ---- *)
 
@@ -45,10 +49,10 @@ let files_of names modules =
 
 (* Nothing in eval.ml or lower.ml names json.ml: it puts its functions into Derived.makers when the program starts. *)
 let evaluator_files = files_of [ "eval"; "json" ]
-let maker_files = files_of [ "lower"; "clif"; "json" ]
+let maker_files = files_of [ "lower"; "machine_text"; "json" ]
 
 (* What makes the machine code from what Lower.run_lowered gives. No types there: so if an edit of the checker or of lower.ml leaves that as it is, the rest does too. *)
-let counted_files = files_of [ "memory"; "clif" ]
+let counted_files = files_of [ "machine_text" ]
 
 let setup_with ~read what files = digest (version :: what :: Sys.ocaml_version :: List.concat_map (fun name -> [ name; read name ]) files)
 let evaluator_setup ~read modules = setup_with ~read "evaluator" (evaluator_files modules)
@@ -73,7 +77,7 @@ let program_digest ~library (program : Typed.program) =
 let key_of_program ~setup ~program ~inputs = digest (setup :: program :: inputs)
 
 (* With the files as they stand beside the tests. *)
-let source name = Build.read_file (Printf.sprintf "../src/%s.ml" name)
+let source name = Build.read_file (if name = "machine_text" then "machine_text.ml" else Printf.sprintf "../src/%s.ml" name)
 let evaluator () = evaluator_setup ~read:source (Build.read_file "modules.txt")
 let maker ~setup = maker_setup ~read:source ~setup (Build.read_file "modules.txt")
 let counted ~setup = counted_setup ~read:source ~setup (Build.read_file "modules.txt")
