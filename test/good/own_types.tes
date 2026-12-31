@@ -1,18 +1,18 @@
-# Types of one's own with names of the library. The library goes on with its own ones.
+# Types of one's own with names that the library uses for itself, or in a module. The library goes on with its own ones.
 
-type Dict k v ← ⟨pairs: Array (k, v), size: I64⟩
-type Option a ← Nothing | Just(a) | Some(a)
+type Kind k v ← ⟨pairs: Array (k, v), size: I64⟩
+type Exit a ← Nothing | Just(a) | Some(a)
 type DictEntry ← ⟨a: I64⟩
 type Descending ← Up | Down
 
 test "both work side by side"
-  mine: Dict String I64 ← ⟨pairs: [("a", 1)], size: 1⟩
+  mine: Kind String I64 ← ⟨pairs: [("a", 1)], size: 1⟩
   assert mine.size = 1 ∧ f"{mine}" = "⟨pairs: [(\"a\", 1)], size: 1⟩"
   groups ← groupBy([1, 2, 3, 4], n ↦ remainder(n, 2))
   assert entries(groups) = [(1, [1, 3]), (0, [2, 4])] ∧ 1 ∈ groups
   assert sortBy([1, 3, 2], n ↦ descending(n)) = [3, 2, 1]
-  own: Option I64 ← Option.Some(5)
-  assert f"{own}{Option.Just(1)}{Descending.Down}" = "Some(5)Just(1)Down"
+  own: Exit I64 ← Exit.Some(5)
+  assert f"{own}{Exit.Just(1)}{Descending.Down}" = "Some(5)Just(1)Down"
 
 type Meters ← Meters (F64)
 type Figure ← Round (I64) | Flat

@@ -30,8 +30,3 @@ d: DictEntry I64 I64 ← 1
 -- 2:5: there is no function push
 -- 3:5: there is no type DictEntry
 -- 4:4: there is no type DictEntry
-
-== a type of one's own is another one
-type Option a ← None | Some(a)
-f(xs: Dict String I64) → Option I64 ← xs["a"]
--- 2:41: expected Option I64, got Option I64; one of them is the type of this name in the library, the other one that of this program

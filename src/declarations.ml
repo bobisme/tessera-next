@@ -26,7 +26,8 @@ let declare ?(others = Hashtbl.create 1) ?(alone = []) world names ~library defi
   in
   let new_type name pos =
     once "type" name pos;
-    if List.mem_assoc name basic then error pos "%s is built in" name
+    let is_built_in = List.mem_assoc name basic || (not library) && Hashtbl.mem world.library.types name && not (is_hidden world ~library "type" name) in
+    if is_built_in then error pos "%s is a built-in type, and its name means the same in every file; take another name, such as Own%s" name name
   in
   (* Among the functions of the library are Json.read and others, though it has no such type. *)
   let taken name = Hashtbl.mem world.library.types name || Hashtbl.fold (fun id _ found -> found || fst (split_name id) = name) world.library.functions false in
@@ -98,6 +99,11 @@ let declare ?(others = Hashtbl.create 1) ?(alone = []) world names ~library defi
     (* Whatever is imported: its types can come along in a result, without a name here. *)
     Below.use world.reaches (Hashtbl.find others m).reaches
   in
+  let is_offered wanted = function
+    | Function { name; pub; _ } | Constant { name; pub; _ } | RecordType { name; pub; _ } | CaseType { name; pub; _ } | Alias { name; pub; _ } -> pub && name = wanted
+    | Use { names = Some all; pub; _ } -> pub && List.mem_assoc wanted all
+    | _ -> false
+  in
   let stands_alone (name, file) =
     let other = Hashtbl.find others file in
     Hashtbl.replace world.alone name ();
@@ -121,6 +127,7 @@ let declare ?(others = Hashtbl.create 1) ?(alone = []) world names ~library defi
           Below.use world.reaches other.reaches
       | Offer { file = Some file; name; pos } ->
           once "offer" name pos;
+          if List.exists (is_offered name) definitions then error pos "%s is defined twice: with pub in this file, too" name;
           need_pub (Hashtbl.find others file) pos (if is_upper_name name then "type" else "value") name
       | Offer { file = None; name; pos } ->
           once "offer" name pos;

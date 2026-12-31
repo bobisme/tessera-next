@@ -1,0 +1,26 @@
+== a type of one's own with the name of a built-in one: length(Dict.from([(1, 2)])) would be another call with it
+type Dict k v ← ⟨n: I64⟩
+  from(pairs: Array (k, v)) → Dict k v ← ⟨n: 0⟩
+  length(d: Dict k v) → I64 ← d.n
+f() → I64 ← length(Dict.from([(1, 2)]))
+-- 1:1: Dict is a built-in type, and its name means the same in every file; take another name, such as OwnDict
+
+== with pub in another file, which this one uses
+use self.report
+f() → I64 ← report.steps
+=== report.tes
+pub steps: I64 ← 1
+pub type Step ← ⟨n: I64⟩
+-- report.tes:2:5: Step is a built-in type, and its name means the same in every file; take another name, such as OwnStep
+
+== a second name
+type Set ← Array I64
+f(s: Set) → I64 ← length(s)
+-- 1:1: Set is a built-in type, and its name means the same in every file; take another name, such as OwnSet
+
+== those of the modules, and those that the library keeps for itself, are free
+type Date ← ⟨day: I64⟩
+type Exit ← Way | Door
+type Descending ← Way | Down
+f(d: Date, e: Exit) → (I64, Bool, Bool) ← (d.day, e = Exit.Way, Descending.Down = Descending.Way)
+-- good

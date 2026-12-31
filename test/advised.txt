@@ -27,8 +27,8 @@ f(state: State) → I64 ←
 
 == a record
 type State ← ⟨text: String, at: I64⟩
-type Step ← ⟨token: String, state: State⟩
-next(state: State) → Step ← ⟨token: state.text, state⟩
+type Move ← ⟨token: String, state: State⟩
+next(state: State) → Move ← ⟨token: state.text, state⟩
 f(state: State) → I64 ←
   ⟨token, state: _⟩ ← next(state)
   state.at + length(token)
@@ -121,8 +121,8 @@ f(state: State) → I64 ← match next(state)
 
 == a record in Some
 type State ← ⟨text: String, at: I64⟩
-type Step ← ⟨token: String, state: State⟩
-next(state: State) → Option Step ← if state.at > 3 then Some(⟨token: state.text, state⟩) else None
+type Move ← ⟨token: String, state: State⟩
+next(state: State) → Option Move ← if state.at > 3 then Some(⟨token: state.text, state⟩) else None
 f(state: State) → I64 ← match next(state)
   Some(⟨token, state: _⟩) → state.at + length(token)
   None → 0

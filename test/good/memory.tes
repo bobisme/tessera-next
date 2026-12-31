@@ -195,16 +195,16 @@ test "a ? that returns while memory waits to be used again"
   assert counted((1, f"{1}"), Ok(2)) = Ok((3, "1"))
   assert counted((1, f"{1}"), Err(f"{5}")) = Err("5")
 
-type Step ← ⟨score: I64, before: Array Step⟩
+type Move ← ⟨score: I64, before: Array Move⟩
 
-played(n: I64, history: Array Step) → Array Step ← if n = 0 then history else played(n - 1, [..history, ⟨score: n, before: history⟩])
+played(n: I64, history: Array Move) → Array Move ← if n = 0 then history else played(n - 1, [..history, ⟨score: n, before: history⟩])
 
 test "an item that holds the array it is put into"
   steps ← played(6, [])
   assert length(steps) = 6 ∧ length(steps[5].before) = 5 ∧ steps[5].before[4].score = 2
 
 # `part` is held only here, but its items are those of `all`, and what comes behind them holds `all`.
-wound(all: Array Step) → Array Step ←
+wound(all: Array Move) → Array Move ←
   part ← slice(all, 1, length(all))
   [..part, ⟨score: 7, before: all⟩]
 

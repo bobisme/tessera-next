@@ -508,16 +508,6 @@ pub type Later ← I64 → Same
 f(n: I64) → I64 ← n
 -- 3:5: Later is pub, but the type Row in it is not; write pub in front of that, too
 
-== a type of the library and one of the same name, with a type of another file in them
-use self.a
-type Option a ← Nothing | Just(a)
-f(o: Option a.Row) → I64 ← 1
-b ← f(get([a.make(1)], 0))
-=== a.tes
-pub type Row ← ⟨n: I64⟩
-pub make(n: I64) → Row ← ⟨n⟩
--- 4:7: expected Option Row, got Option Row; one of them is the type of this name in the library, the other one that of this program
-
 == ? hands on an error of the same name from another file
 use self.a
 type Problem ← Bad(I64)

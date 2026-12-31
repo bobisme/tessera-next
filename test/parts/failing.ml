@@ -44,7 +44,7 @@ let failing_files =
    FAILED double \"bad\"\n  got 4, expected 5\nFAILED \"a block\"\n  line 7: this does not hold: 2 = 3\n\
    FAILED \"simple keeps the value\"\n  line 27: this does not hold: 175 = 0\n  with e = E.Mul(E.Add(E.Num(9), E.Num(-434)), E.Mul(E.Num(9), E.Num(0)))\n\
    FAILED \"never deep\"\n  line 41: this does not hold\n\
-  \  with line = Line.If(Step.Not(Step.Not(Step.Not(Step.Both(Tree.Fork(Line.If(Step.Both(Tree.Leaf), None), Tree.Fork(Line.Block([]), Tree.Leaf)))))), Some(Line.Block([Line.If(Step.Not(Step.Both(Tree.Leaf)), Some(Line.Block([]))), Line.Block([Line.If(Step.Both(Tree.Leaf), None), Line.Block([])])])))\n  with x = -6.872325701946093e17\n\
+  \  with line = Line.If(Move.Not(Move.Not(Move.Not(Move.Both(Tree.Fork(Line.If(Move.Both(Tree.Leaf), None), Tree.Fork(Line.Block([]), Tree.Leaf)))))), Some(Line.Block([Line.If(Move.Not(Move.Both(Tree.Leaf)), Some(Line.Block([]))), Line.Block([Line.If(Move.Both(Tree.Leaf), None), Line.Block([])])])))\n  with x = -6.872325701946093e17\n\
    7 tests run, 7 failed\n(code 1)"
 
 let () = part __FILE__ ~side:"other files with tests" (fun () ->

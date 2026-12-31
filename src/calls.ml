@@ -184,11 +184,9 @@ let member env pos typ name =
   in
   match if below <> None then below else Words.find env pos typ name with
   | Some f -> f
-  (* Set.from of the library is not meant if the program has a type Set. *)
   | None when (not env.in_library) && Type_names.type_named env.world pos typ <> None ->
       let record = match Option.map look (Type_names.type_named env.world pos typ) with Some (Con (key, _)) when List.mem name makers -> record_words env key typ | _ -> None in
-      error pos "there is no %s.%s%s" typ name
-        (if library_function env full = None then Option.fold ~none:"" ~some:(fun words -> ". " ^ words) record else Printf.sprintf "; %s is a type of this program here, not that of the library. To use both, give it another name" typ)
+      error pos "there is no %s.%s%s" typ name (Option.fold ~none:"" ~some:(fun words -> ". " ^ words) record)
   | None -> (
       need_use env.world ~library:env.in_library pos typ;
       match library_function env full with
@@ -359,6 +357,7 @@ let choose env name first =
 (* A function of one's own, whose first parameter has this type, against those of the library: could name(value) mean either? Types of the program are free,
    also where the library's takes any type. A whole number written out can be an F64, so that one goes for both. *)
 let clash env pos name first ~instead =
+  let has_order env key = own_operation env.world.table key "<" <> None || (match Hashtbl.find_opt env.world.table key with Some d -> d.ordered | None -> false) in
   let of_any = library_function env ("." ^ name) in
   let below key = library_function env (key ^ "." ^ name) in
   let also words = Some (words, Printf.sprintf "and so does %s of the library" name) in
@@ -370,7 +369,14 @@ let clash env pos name first ~instead =
     | Some g when is_about key g -> also words
     | Some _ -> has words key
     | None when key = "F64" && below "I64" <> None -> has words "I64"
-    | None -> if of_any <> None && not (of_program env (Con (key, []))) then also words else None
+    | None when of_any <> None && not (of_program env (Con (key, []))) -> also words
+    (* max(a: Cents, b: Cents) beside Cents(a) < Cents(b), or iterate(a: Cents, …): the call had a meaning without it. *)
+    | None -> (
+        match of_any with
+        | Some g when List.exists (fun (group, _) -> group = "Ord") g.where -> if has_order env key then Some (words, Printf.sprintf "and %s has an order, so %s of the library takes it too" (plain key) name) else None
+        (* toJson stands below its type, and impossible takes a text. *)
+        | Some { ptypes = first :: _; _ } when (match look first with Var _ -> not (is_json name) | _ -> false) -> also words
+        | _ -> None)
   in
   let found =
     if env.in_library then None
@@ -460,13 +466,50 @@ let looks_in ?(whole = false) env (at : pos) (e : expr) =
   in
   match around e with Some n -> n | None -> all e
 
+(* The cases without a type in front that stand anywhere in here. *)
+let rec bare_cases (e : expr) =
+  (match e.e with Name case when is_upper_name case && split_case case = None && not (List.mem_assoc case always_short) -> [ (case, e.pos) ] | _ -> []) @ List.concat_map bare_cases (inner e)
+
+(* While an argument is looked at a second time, the calls in it are not asked again: the first look has done that, and else each level would double the time. *)
+let is_asking = ref false
+
 (* A call of a name that one's own function `f` and the library have. The first argument is looked at once: with the type that `f` wants if its outer type
    can be seen before, and else without. *)
 let own_or_library env want (e : expr) name f first others =
   let others = List.map (fun a -> `Open a) others in
   let own first = apply env want e.pos f (first :: others) in
   let is_function name = not (is_upper_name name || Names.mem name env.locals || constant env name <> None) in
-  let by_type value ty = match instead_of env name f ty with Some g -> apply env want e.pos g (`Done (Lazy.force value) :: others) | None -> own (if Lazy.is_val value then `Done (Lazy.force value) else `Open first) in
+  (* max(Cents(1), …) with max(a: Money, …) of one's own: a type Cents ← Cents(I64) that is added would turn Money.Cents into its case, and the call into another one.
+     So if such a case stands in there, and all of it fits the type that one's own wants as well, nobody can tell. *)
+  let one_reading () =
+    let two (case, pos) =
+      match only_case ~making:false env pos case with
+      | None | (exception Mistake _) -> None
+      | Some own -> (
+          (* Also a type that has no name here: one's own function can come from another file alone. *)
+          let has key _ found = if key <> own.type_name && (not (is_kinds key || is_foreign env.world key)) && case_in env.world.table key case <> None then key :: found else found in
+          let others = List.sort compare (Hashtbl.fold has env.world.table []) in
+          let is_wanted key = match List.map look f.ptypes with Con (wanted, _) :: _ -> key = wanted | _ -> false in
+          match if List.exists is_wanted others then List.filter is_wanted others else others with [] -> None | others -> Some (case, pos, own.type_name, others))
+    in
+    match if !is_asking then None else List.find_map two (bare_cases first) with
+    | None -> ()
+    | Some (case, pos, it, others) -> (
+        let vars = instantiate f.tparams in
+        is_asking := true;
+        let found = Fun.protect ~finally:(fun () -> is_asking := false) (fun () -> attempt ~keep:(fun _ -> false) env (fun () -> expr env (substitute vars (List.hd f.ptypes)) first)) in
+        match found with
+        | Error _ -> ()
+        | Ok _ ->
+            let mine, library = types_with_case env case in
+            let full key =
+              let named = List.find_opt (fun (_, one) -> one = key) (mine @ library) in
+              let file, own = split_file key in
+              Printf.sprintf "%s.%s" (match named with Some (typ, _) -> typ | None when file = "" -> own | None -> Printf.sprintf "self.%s.%s" file own) case
+            in
+            error pos "%s could be %s, for the %s of your own, or %s; write one of them" case (String.concat " or " (List.map full others)) name (full it))
+  in
+  let by_type value ty = match instead_of env name f ty with Some g -> one_reading (); apply env want e.pos g (`Done (Lazy.force value) :: others) | None -> own (if Lazy.is_val value then `Done (Lazy.force value) else `Open first) in
   let value = lazy (expr env (fresh ()) first) in
   match (first.e, List.map look f.ptypes) with
   | _, Var _ :: _ -> own (`Open first)

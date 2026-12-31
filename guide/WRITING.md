@@ -189,12 +189,13 @@ once for each item.
 
 A function of your own may have the name of a built-in one if its first argument has another type: `abs(m: Money)` stands beside `abs` of numbers, and
 `abs(x)` means yours for a `Money`. For the same type, as in `abs(n: I64)`, or for any type, as in `length(x: a)`, it is refused, wherever it stands:
-take another name. The same beside a built-in one that takes any type, as `min(a: Bool, b: Bool)`; only for your own types there is no such limit. And for F64 beside one
+take another name. The same beside a built-in one that takes any type, as `min(a: Bool, b: Bool)`. For your own types there is no such limit, but
+for `iterate` and `loopFuel`, and for `max`, `min`, `compare` and `descending` of a type that has an order: these exist already. And for F64 beside one
 for I64, as `gcd(x: F64)`, since a 4 can be both. A function with a name of its own inside of another one, as in `lines ← x ↦ …`, takes that name for the rest of the
 block, so there `lines(text)` means yours too. Parameters, and names in the patterns of a `match`, can have any name. If nobody knows yet what `x` is, as in `x ↦ abs(x)`, yours is meant.
 To find out which one is meant, a call or a calculation in the first place is looked at by itself, without the type that yours wants there: beside `trim(xs: Array F64)`
-write `trim([1.0, 2.0] × 2)`, not `trim([1, 2] × 2)`. A `type Date` of yours goes on working if there is a built-in one some
-day. A value called `count` or `lines` does not get in the way of the function `count(...)` or `lines(...)`.
+write `trim([1.0, 2.0] × 2)`, not `trim([1, 2] × 2)`. **A type of your own cannot have the name of a built-in
+one** that stands without `std.`, such as `Dict`, `Step` or `Option`; `Date` and `Exit` are free. A value called `count` or `lines` does not get in the way of the function `count(...)` or `lines(...)`.
 
 ## Definitions and expressions
 
@@ -321,7 +322,8 @@ area(Group([Circle(1), Box(⟨w: 2, h: 5⟩), Empty])) ⇒ 13
   pattern. Everywhere else its type stands in front: `s ← Shape.Circle(3)`, `f"{Shape.Empty}"`. The same holds for a case as a function, `map(sizes, Circle)`. That
   type alone decides, also for a case of yours called `None`, so a type or case that is added elsewhere never changes what a line means.
 - Only `Some`, `None`, `Ok` and `Err` say their type themselves, and the only case of a type with the same name:
-  after `type Cents ← Cents(I64)` write `Cents(250)`. Give a type with a single case that form.
+  after `type Cents ← Cents(I64)` write `Cents(250)`. Give a type with a single case that form. If another type has a case `Cents` too, `f(Cents(250))` is refused
+  where a function `f` for each of the two would take it: then write `Cents.Cents(250)`.
 - `f"{shape}"` is `Circle(3)`. A failed test, a stopped program and `tessera compare` say `Shape.Circle(3)`, so that you can copy it into a test.
 - A type may contain itself where that can end: in an `Option`, an `Array`, a `Dict`, a function, or beside a case without it. `type Node ← ⟨value: I64, next: Node⟩` is
   refused, since each `Node` would need another one first: write `next: Option Node`.

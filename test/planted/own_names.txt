@@ -40,13 +40,13 @@ src/calls.ml
 
 == a function for a Bool beside one for any type is not refused
 src/calls.ml
---     | None -> if of_any <> None && not (of_program env (Con (key, []))) then also words else None
-++     | None -> None
+--     | None when of_any <> None && not (of_program env (Con (key, []))) -> also words
+++     | None when of_any <> None && key = "" -> also words
 
 == a type of one's own is not free beside a function for any type
 src/calls.ml
---     | None -> if of_any <> None && not (of_program env (Con (key, []))) then also words else None
-++     | None -> if of_any <> None then also words else None
+--     | None when of_any <> None && not (of_program env (Con (key, []))) -> also words
+++     | None when of_any <> None -> also words
 
 == a tuple beside a function for any type is not refused
 src/calls.ml
@@ -153,3 +153,61 @@ src/calls.ml
 src/calls.ml
 --   | Call ({ e = Name "impossible"; _ }, _) -> Type (fresh ())
 ++
+
+== the order of a type of one's own does not matter for its own max
+src/calls.ml
+-- g.where -> if has_order env key then
+++ g.where -> if has_order env key && key = "" then
+
+== only an order in a line below the type counts, not that of its cases
+src/calls.ml
+-- None || (match Hashtbl.find_opt env.world.table key with Some d -> d.ordered | None -> false) in
+++ None || (match Hashtbl.find_opt env.world.table key with Some d -> d.ordered && key = "" | None -> false) in
+
+== one's own max is refused for a type without an order, too
+src/calls.ml
+-- g.where -> if has_order env key then
+++ g.where -> if has_order env key || key <> "" then
+
+== one's own iterate changes that of the library
+src/calls.ml
+-- Var _ -> not (is_json name) | _ -> false) -> also words
+++ Var _ -> not (is_json name) && key = "" | _ -> false) -> also words
+
+== a case of two types goes to the one that has only this case
+src/calls.ml
+-- Some g -> one_reading (); apply
+++ Some g -> if name = "" then one_reading (); apply
+
+== a case of two types is refused, also if only one of them fits
+src/calls.ml
+--         | Error _ -> ()
+--         | Ok _ ->
+--             let mine
+++         | Error _ | Ok _ ->
+++             let mine
+
+== a type of one's own can have the name of a built-in one
+src/declarations.ml
+-- Hashtbl.mem world.library.types name && not (is_hidden
+++ Hashtbl.mem world.library.types name && name = "" && not (is_hidden
+
+== lib.tes offers a function twice, once as its own
+src/declarations.ml
+--           if List.exists (is_offered name) definitions then
+++           if List.exists (is_offered name) definitions && name = "" then
+
+== a case of two types is asked for only if this file names both
+src/calls.ml
+-- case_in env.world.table key case <> None then key :: found else found in
+++ case_in env.world.table key case <> None && (fst (split_file key) = env.world.file) then key :: found else found in
+
+== a type that does not fit is advice, too
+src/calls.ml
+-- match if List.exists is_wanted others then
+++ match if List.exists is_wanted others && others = [] then
+
+== each level of calls looks twice at the one below
+src/calls.ml
+--         is_asking := true;
+++         is_asking := false;

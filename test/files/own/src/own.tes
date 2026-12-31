@@ -4,7 +4,6 @@ use self.own_other
 use self.own_other (find, min)
 
 type Q ← ⟨x: I64⟩
-type Edge ← Near | Far
 
 test "by name"
   assert find(⟨x: 1⟩) = 1 ∧ min(⟨x: 2⟩, ⟨x: 1⟩).x = 1
@@ -13,8 +12,8 @@ test "by name"
 test "only with the module in front"
   assert own_other.compare(⟨x: 5⟩, ⟨x: 1⟩) = 4 ∧ compare(5, 1) = 1
 
-test "a type of the library that one of this file hides has another name in borders.tes"
-  assert stencil([1, 5], [1], Border.Skip, (_, near) ↦ near) = [[5], []] ∧ Edge.Near ≠ Edge.Far
+test "a type of the library, by a second name from borders.tes"
+  assert stencil([1, 5], [1], Border.Skip, (_, near) ↦ near) = [[5], []]
 
 test "a day of another file"
   assert own_other.Day.from(7) = Some(7) ∧ filterMap([0, 1, 8], own_other.Day.from) = [1]

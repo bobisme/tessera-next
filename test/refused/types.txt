@@ -96,4 +96,4 @@ f(ds: Array (Dict String I64)) → I64 ← length(groupBy(ds, d ↦ d))
 
 == a second name for a built-in type
 type I64 ← Array String
--- 1:1: I64 is built in
+-- 1:1: I64 is a built-in type, and its name means the same in every file; take another name, such as OwnI64

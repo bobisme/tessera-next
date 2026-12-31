@@ -41,7 +41,7 @@ pub type State ← Open as "open" | Closed
 type Row ← ⟨n: I64⟩
 type Page a ← ⟨items: Array a⟩
 type Rows ← Array Row
-type Step ← I64 → I64
+type Move ← I64 → I64
 type Both a ← (a, Page a)
 type Only ← Row
 a(text: String) → Result Rows JsonError ← Rows.fromJson(text)
@@ -54,7 +54,7 @@ g(text: String) → Result Row String ← Row.fromJson(text)
 h() → Bool ← isOk(Row.fromJson(3))
 i(text: String) → Bool ← isOk(Row.fromJson(text, true))
 j(text: String) → Bool ← isOk(I64.fromJson(text))
-p(text: String) → Bool ← isOk(Step.fromJson(text))
+p(text: String) → Bool ← isOk(Move.fromJson(text))
 q(text: String) → Bool ← isOk((Page a).fromJson(text))
 l(text: String) → Bool ← isOk(Nobody.fromJson(text))
 m(text: String) → Row ← Row.fromJson(text)

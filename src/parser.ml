@@ -1323,6 +1323,8 @@ let rec definition ?(pub = false) p =
       | _ -> error at "pub offers what stands in a file of your own, as in pub self.report.total")
   | LOWER "pub", UPPER name when not (List.mem (behind p 2).token [ SIGN "."; SIGN "(" ]) ->
       advance p;
+      (* pub, and the name on the next line: that begins something new. *)
+      if peek p = END then fail p "a definition";
       stands_alone p (pos p) name;
       advance p;
       Offer { file = None; name; pos = at }

@@ -26,9 +26,9 @@ property "simple keeps the value"
   for e: E
     assert value(simple(e)) = value(e)
 
-# No case of Step ends by itself.
-type Line ← Block(Array Line) | If(Step, Option Line)
-type Step ← Not(Step) | Do(Line) | Both(Tree Line)
+# No case of Move ends by itself.
+type Line ← Block(Array Line) | If(Move, Option Line)
+type Move ← Not(Move) | Do(Line) | Both(Tree Line)
 type Tree a ← Fork(a, Tree a) | Leaf
 
 deep(line: Line) → I64 ← match line

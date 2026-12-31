@@ -9,7 +9,7 @@ type Kind ← Small | Large(I64) | Named(String, Place)
 type Level ← Low < Middle < High
 type Box a ← ⟨item: a, others: Array a ← []⟩
 type Names ← Dict String (Array Place)
-type Step ← (I64, Place) → Kind
+type Move ← (I64, Place) → Kind
 
 type Meter ← Meter(F64)
   (a: Meter) + (b: Meter) ← a
@@ -94,7 +94,7 @@ wrongInside(n: I64) → Option String ← n
 wrongSides(m: Meter, s: Second) → Meter ← m × s
 wrongOpen ← ([], 1)
 wrongMiddle(n: I64) → Bool ← nope < n < gone
-wrongDemands(step: Step, name: String) → (Bool, String) ← ([step] = [step], sum([name]))
+wrongDemands(step: Move, name: String) → (Bool, String) ← ([step] = [step], sum([name]))
 wrongLibrary(n: I64) → String ← trim(n)
 wrongLine(n: I64) → I64 ←
   n + 1

@@ -253,15 +253,6 @@ other ←
 -- 4:12: ? hands an error to the caller, and there is none here; write match
 -- 7:3: a guard ends the function around it, and there is none here; write if … then … else …
 
-== an error of the library with the name of one of one's own
-use std.fs
-type IOError ← | Bad
-f(path: String) → Result String IOError
-  uses fs.read
-  ←
-  Ok(fs.readText(path)?)
--- 6:23: expected IOError, got IOError; one of them is the type of this name in the library, the other one that of this program
-
 == a ? in a for with a guard, in a function that returns an Option: a mistake in the value
 type A ← | Aa
 u(n: I64) → Result Unit A ← Ok(())
@@ -271,17 +262,6 @@ f(ns: Array I64) → Option I64 ←
     u("a")?
   Some(1)
 -- 6:7: expected I64, got String
-
-== several kinds, one with the name of a type of the library
-use std.fs
-type IOError ← | Bad
-type Other ← | Oh
-f(path: String) → Result String (IOError | Other)
-  uses fs.read
-  ←
-  Ok(fs.readText(path)?)
-g(n: I64) → Result I64 (IOError | Other) ← if n > 0 then Err(IOError.Bad) else Err(Other.Oh)
--- 7:23: expected (IOError | Other), got IOError
 
 == what is bound again in the condition of a guard has its old value behind the block, though the else binds it too
 f(n: I64) → I64 ←

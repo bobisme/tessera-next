@@ -5,9 +5,9 @@ use self.checked_money
 use self.checked_money (Money)
 
 type Shape ← Circle(I64) | Box(I64, String) | Dot
-type Set ← Set(I64)
-  size(Set(n): Set) → I64 ← n
-  of(n: I64) → Set ← Set(n)
+type Bag ← Bag(I64)
+  size(Bag(n): Bag) → I64 ← n
+  of(n: I64) → Bag ← Bag(n)
 type Names ← Array String
 
 # By the short name: of this file, of the library, of a type.
@@ -17,7 +17,7 @@ trimmed(lines: Array String) → Array String ← map(lines, trim)
 lengths(rows: Array (Array I64), words: Array String) → (Array I64, Array I64) ← (map(rows, length), map(words, length))
 generic(pairs: Array (I64, String)) → Array (String, I64) ← map(pairs, turned)
 turned((a, b): (a, b)) → (b, a) ← (b, a)
-sizes(all: Array Set) → Array I64 ← map(all, size)
+sizes(all: Array Bag) → Array I64 ← map(all, size)
 moneys(all: Array Money) → Array I64 ← map(all, cents)
 folded(xs: Array I64) → I64 ← fold(xs, 0, max)
 asked(xs: Array I64) → Array (I64 → I64) ← [double, x ↦ x + length(xs), abs]
@@ -74,8 +74,8 @@ texts(words: Array String) → Array I64 ← map(words, String.length)
 empty() → Dict String I64 ← Dict.from([])
 counted(words: Array String) → Dict String I64 ← Dict.from(map(words, word ↦ (word, String.length(word))))
 numbers(words: Array String) → Array (Option I64) ← map(words, word ↦ toOption(I64.parse(word)))
-sets(xs: Array I64) → Array Set ← map(xs, Set.of)
-setSizes(xs: Array Set) → Array I64 ← map(xs, Set.size)
+sets(xs: Array I64) → Array Bag ← map(xs, Bag.of)
+setSizes(xs: Array Bag) → Array I64 ← map(xs, Bag.size)
 decimals(xs: Array I64) → Array F64 ← map(xs, F64.from)
 joined(words: Names) → String ← Array.join(words, "-")
 half() → F64 ← F64.pi ÷ 2.0
@@ -105,13 +105,13 @@ seventh(n: I64) → I64 ← n // 7
 
 test "by the short name"
   assert (own([1, 2]), trimmed([" a "]), lengths([[1], []], ["ab"])) = ([2, 4], ["a"], ([1, 0], [2]))
-  assert (generic([(1, "a")]), sizes([Set(3)]), folded([1, 5, 2]), map(asked([1, 2]), f ↦ f(-3))) = ([("a", 1)], [3], 5, [-6, -1, 3])
+  assert (generic([(1, "a")]), sizes([Bag(3)]), folded([1, 5, 2]), map(asked([1, 2]), f ↦ f(-3))) = ([("a", 1)], [3], 5, [-6, -1, 3])
   assert (inRecord().run(4), apply(double, 2), noArguments(seven), ordered(["bbb", "a"]), hides([1, 2])) = (8, 4, 7, ["a", "bbb"], 9)
   assert (reversed([1, 2], [[1, 2]]), contains(3, 3)) = (([-1, -2], [[2, 1]]), true)
 
 test "with a type in front"
   assert (zeros(2), full([[1, 2]]), texts(["ab"]), length(empty()), counted(["ab"])["ab"]) = ([0, 0], [2], [2], 0, Some(2))
-  assert (numbers(["1", "x"]), sets([1]), setSizes([Set.of(4)]), decimals([1]), joined(["a", "b"])) = ([Some(1), None], [Set(1)], [4], [1.0], "a-b")
+  assert (numbers(["1", "x"]), sets([1]), setSizes([Bag.of(4)]), decimals([1]), joined(["a", "b"])) = ([Some(1), None], [Bag(1)], [4], [1.0], "a-b")
   assert 1.57 < half() < 1.58
   assert (unknownYet(), map(dates(["2026-01-02", "x"]), isSome)) = ([2, 2], [true, false])
   assert (withType([Money.ofCents(3)]), otherFile(["a"])[0].name) = ([3, 3], "a")

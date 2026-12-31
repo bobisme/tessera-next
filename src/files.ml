@@ -170,7 +170,7 @@ let load ?(keep = max_int) ?package ?files ~read path text =
         | [], [] -> None
         | [], place :: _ -> mistake pos (Printf.sprintf "%s has no pub in %s.tes, so other files cannot use it" name place.file); None
         | all, _ ->
-            mistake pos (Printf.sprintf "%s is a type of %s; write one of them in full" name (String.concat " and " (List.map (fun place -> Printf.sprintf "self.%s.%s" place.file name) all)));
+            mistake pos (Printf.sprintf "%s is a type of %s; one of them needs another name" name (String.concat " and " (List.map (fun place -> "self." ^ place.file) all)));
             None
     in
     List.filter_map one wanted

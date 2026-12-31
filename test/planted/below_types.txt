@@ -80,11 +80,6 @@ src/calls.ml
 -- (is_function_local env name || is_function_constant env name) -> (
 ++ (is_function_local env name) -> (
 
-== the library has the functions of an own type
-src/calls.ml
---   | None when (not env.in_library) && Type_names.type_named env.world pos typ <> None ->
-++   | None when (not env.in_library) && Type_names.type_named env.world pos typ <> None && library_function env full = None ->
-
 == a property draws opaque values inside of others
 src/definitions.ml
 --         List.find_map go (parts @ inside)

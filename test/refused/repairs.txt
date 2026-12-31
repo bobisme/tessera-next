@@ -62,11 +62,6 @@ type Checked ← Result I64 (Checked | NumberError)
 read(text: String) → Checked ← I64.parse(text)
 -- 1:1: Checked stands for itself, so this has no end; only a type with cases or fields can have itself inside, as in type Numbers ← End | More(I64, Numbers)
 
-== a second name with the name of a library type
-type Result a ← Result a String
-f(n: I64) → Result I64 ← Ok(n)
--- 1:1: Result stands for itself, so this has no end; only a type with cases or fields can have itself inside, as in type Numbers ← End | More(I64, Numbers)
-
 == through several second names, and with parameters
 type A ← Array B
 type B ← I64 → C String

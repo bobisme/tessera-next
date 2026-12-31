@@ -64,12 +64,6 @@ pub abs(n: I64) → I64 ← n
 pub size((n, _): (I64, I64)) → I64 ← n
 -- report.tes:1:5: abs takes an I64 first, and so does abs of the library, so abs(…) could mean either; take another name, such as ownAbs
 
-== a type of one's own with the name of one of the library is another type
-type Dict ← ⟨n: I64⟩
-keys(d: Dict) → I64 ← d.n
-f() → I64 ← keys(⟨n: 1⟩)
--- good
-
 == one's own function that takes the first argument is the only one looked at
 type P ← ⟨x: I64⟩
 min(a: P, b: P) → P ← a

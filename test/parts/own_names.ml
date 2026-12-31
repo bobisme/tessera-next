@@ -29,11 +29,11 @@ let own_calls =
     ("a function", "NAME(f: I64 → I64, n: I64) → I64 ← f(n)", [ "NAME(n ↦ n + 1, 2)"; "NAME(same, 2)"; "NAME(if yes then same else double, 2)" ]);
     ("a tuple", "NAME((a, b): (P, F64)) → F64 ← if a.x = 1 then b else 0.5", [ "NAME((⟨x: 1⟩, 2))"; "NAME((one, 2))"; "NAME(same((one, 2.0)))" ]);
     ("a text", "NAME(t: String, n: F64) → String ← f\"{t} {n}\"", [ "NAME(\"a\", 1)"; "NAME(NAME(f\"{1}\", 2), 3)" ]);
-    ("a type with the name of one of the library", "NAME(d: Dict) → I64 ← d.x", [ "NAME(⟨x: 1, own: true⟩)" ]);
+    ("a type with a name that the library keeps for itself", "NAME(d: Descending) → I64 ← d.x", [ "NAME(⟨x: 1, own: true⟩)" ]);
   ]
 
 let own_helpers =
-  "type P ← ⟨x: I64⟩\ntype Q ← ⟨x: I64⟩\ntype Dict ← ⟨x: I64, own: Bool⟩\none: P ← ⟨x: 7⟩\nmany: Array P ← [one, ⟨x: 2⟩]\nyes ← true\n\
+  "type P ← ⟨x: I64⟩\ntype Q ← ⟨x: I64⟩\ntype Descending ← ⟨x: I64, own: Bool⟩\none: P ← ⟨x: 7⟩\nmany: Array P ← [one, ⟨x: 2⟩]\nyes ← true\n\
    same(x: a) → a ← x\neach(f: a → b, x: a) → b ← f(x)\ndouble(n: I64) → I64 ← n × 2\ndecimal(x: F64) → F64 ← x\n\
    decimals(xs: Array F64) → Array F64 ← xs\nfailed(p: P) → Result F64 P ← Err(p)\n"
 
@@ -43,7 +43,7 @@ let refused_of_some =
   [ ("a record type", ""); ("two of them", ""); ("I64", "abs " ^ any); ("F64", "abs compare descending from min"); ("any type", "abs compare contains descending from getOr length map min sum");
     ("arrays of any type", "compare contains descending length map min sum"); ("arrays of one type", "compare contains descending length map min sum");
     ("arrays of F64", "compare contains descending length map min sum"); ("a Result", "compare descending getOr map min"); ("an Option", "compare descending getOr map min");
-    ("a function", any); ("a tuple", any); ("a text", "compare contains descending from length min"); ("a type with the name of one of the library", "") ]
+    ("a function", any); ("a tuple", any); ("a text", "compare contains descending from length min"); ("a type with a name that the library keeps for itself", "") ]
 
 let own_names () =
   let replace name text = String.concat name (Str.split_delim (Str.regexp_string "NAME") text) in

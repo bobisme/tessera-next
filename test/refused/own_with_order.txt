@@ -1,0 +1,32 @@
+== a function like max of the library, for a type of one's own that has an order: without it the same call means that of the library
+type P ← ⟨x: I64⟩
+  (a: P) < (b: P) ← a.x < b.x
+type Q ← A < B
+type R ← ⟨x: I64⟩
+max(_: P, b: P) → P ← b
+compare(_: Q, _: Q) → I64 ← 3
+min(_: R, b: R) → R ← b
+-- 5:1: max takes a P first, and P has an order, so max of the library takes it too, so max(…) could mean either; take another name, such as ownMax
+-- 6:1: compare takes a Q first, and Q has an order, so compare of the library takes it too, so compare(…) could mean either; take another name, such as ownCompare
+
+== descending needs an order, iterate and loopFuel take every type
+type Level ← Low < High
+type P ← ⟨x: I64⟩
+descending(l: Level) → Level ← l
+iterate(p: P, n: I64, f: P → P) → P ← if n > 0 then f(p) else p
+loopFuel(p: P, n: I64) → I64 ← p.x + n
+-- 3:1: descending takes a Level first, and Level has an order, so descending of the library takes it too, so descending(…) could mean either; take another name, such as ownDescending
+-- 4:1: iterate takes a P first, and so does iterate of the library, so iterate(…) could mean either; take another name, such as ownIterate
+-- 5:1: loopFuel takes a P first, and so does loopFuel of the library, so loopFuel(…) could mean either; take another name, such as ownLoopFuel
+
+== without an order one's own descending is free
+type P ← ⟨x: I64⟩
+descending(p: P) → I64 ← -p.x
+f() → I64 ← descending(⟨x: 1⟩)
+-- good
+
+== a type of one's own that looks like one that the library keeps for itself
+type Descending a ← ⟨x: a⟩
+f(d: Descending I64) → I64 ← d.x
+g() → I64 ← f(descending(1))
+-- 3:15: expected Descending I64, got Descending I64; one of them is the type of this name in the library, the other one that of this program

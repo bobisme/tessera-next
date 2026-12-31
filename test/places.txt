@@ -44,20 +44,20 @@ Lost is new in State. These places compile, but do not name it:
   `_` takes it: 4 one, 5 one
 
 == an order
-type Step ← Low < Middle < High
-a(s: Step) → Bool ← s ≥ Step.High
-b(s: Step) → Bool ← s < Step.Middle
-c(s: Step) → Bool ← Step.High > s
+type Move ← Low < Middle < High
+a(s: Move) → Bool ← s ≥ Move.High
+b(s: Move) → Bool ← s < Move.Middle
+c(s: Move) → Bool ← Move.High > s
 -- Middle < High >> Middle < High < Urgent
-Urgent is new in Step. These places compile, but do not name it:
-  `≥ Step.High` is true for it: 2 a
-  `< Step.High` is false for it: 4 c
-  `< Step.Middle` is false for it: 3 b
+Urgent is new in Move. These places compile, but do not name it:
+  `≥ Move.High` is true for it: 2 a
+  `< Move.High` is false for it: 4 c
+  `< Move.Middle` is false for it: 3 b
 -- Low < Middle < High >> Lowest < Low < Middle < High
-Lowest is new in Step. These places compile, but do not name it:
-  `< Step.Middle` is true for it: 3 b
-  `≥ Step.High` is false for it: 2 a
-  `< Step.High` is true for it: 4 c
+Lowest is new in Move. These places compile, but do not name it:
+  `< Move.Middle` is true for it: 3 b
+  `≥ Move.High` is false for it: 2 a
+  `< Move.High` is true for it: 4 c
 
 == many cases, and what names the others
 type Sign ← A | B | C | D | E | F

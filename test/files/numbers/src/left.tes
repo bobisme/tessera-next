@@ -1,7 +1,7 @@
 use self.right (Kind)
 
 pub type Row ← ⟨name: String, weight: I64⟩
-pub type Option a ← Nothing | Some(a, a)
+pub type Choice a ← Nothing | Some(a, a)
 pub type Problem ← Bad(I64) | Good
 pub type Names ← Array String
 

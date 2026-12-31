@@ -1,9 +1,8 @@
 # update, mapFold, splitWhen, allPairs, partitionPoint, unfold, stencil, gridStencil, cells, zipWith and table (bn-1b5).
 # Expected results are worked out by hand.
 
-# Has the name of a type of the library, whose functions go on with their own.
-type Step ← ⟨from: I64, to: I64⟩
-road: Step ← ⟨from: 1, to: 2⟩
+type Move ← ⟨from: I64, to: I64⟩
+road: Move ← ⟨from: 1, to: 2⟩
 
 none() → Array I64 ← []
 

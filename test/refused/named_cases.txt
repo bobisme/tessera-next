@@ -1,19 +1,19 @@
 == a case with its type in front
 type Side ← Skip | Other
-type Edge ← Far | Near
+type Brim ← Far | Near
 a() → Side ← Side.Skip
 b() → Side ← Side.Far
 c() → Side ← Nothing.Skip
 d(s: Side) → I64 ← match s
   Side.Skip → 1
-  Edge.Far → 2
-e() → Array I64 ← stencil([1], [1], Edge.Skip, (x, _) ↦ x)
-f ← f"{Edge.Skip}"
+  Brim.Far → 2
+e() → Array I64 ← stencil([1], [1], Brim.Skip, (x, _) ↦ x)
+f ← f"{Brim.Skip}"
 -- 4:14: Side has no case Far; its cases are Skip and Other
 -- 5:14: there is no type Nothing; write Side.Skip
--- 8:3: expected Side, got Edge
--- 9:37: Edge has no case Skip; its cases are Far and Near
--- 10:8: Edge has no case Skip; its cases are Far and Near
+-- 8:3: expected Side, got Brim
+-- 9:37: Brim has no case Skip; its cases are Far and Near
+-- 10:8: Brim has no case Skip; its cases are Far and Near
 
 == the same with a file in front
 use self.shapes
@@ -126,13 +126,6 @@ d ← map([1], Shape.Circle)
 type Shape ← Circle(I64) | Dot
 a ← Circle 3
 -- 2:12: expected the end of the line, found 3; what a case holds stands in brackets: Circle(…)
-
-== a case of a type of the library that one's own hides, without its type
-type Edge ← Far | Near
-type Side ← Wrap | Other
-a ← stencil([1], [1], Skip, (x, _) ↦ x)
-b ← stencil([1], [1], Wrap, (x, _) ↦ x)
--- good
 
 == a case for a value whose type is not known yet, also if only one type has it, and one of the library with an own type beside it
 use self.shapes

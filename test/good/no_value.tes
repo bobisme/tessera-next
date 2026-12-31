@@ -14,10 +14,10 @@ type Counted [n] ← ⟨names: Array String [n], inner: Array I64 [n]⟩
 type Held a ← ⟨one: a⟩
 type Ring ← ⟨held: Held (Array Ring)⟩
 
-# Step is asked for while nobody knows yet that a Walk can be over.
-type Walk ← Turn(Step) | Over
-type Step ← ⟨walk: Walk, n: I64⟩
-type Tour ← ⟨step: Step⟩
+# Move is asked for while nobody knows yet that a Walk can be over.
+type Walk ← Turn(Move) | Over
+type Move ← ⟨walk: Walk, n: I64⟩
+type Tour ← ⟨step: Move⟩
 
 second(x: Lazy) → I64 ← (x.next)().value
 twos(n: I64) → Lazy ← ⟨value: n, next: () ↦ twos(n × 2)⟩

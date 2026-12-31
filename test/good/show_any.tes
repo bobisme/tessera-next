@@ -1,6 +1,6 @@
 # f"{x}" works for every type, also for one that a function knows nothing about.
 type Rule ← ⟨name: String, holds: I64 → Bool⟩
-type Step ← Wait | Run(I64 → I64, String)
+type Move ← Wait | Run(I64 → I64, String)
 
 show(x: a) → String ← f"{x}"
 row(label: String, xs: Array a) → String ← f"{label}: {xs}"
@@ -20,5 +20,5 @@ test "a function"
   assert f"{[more, x ↦ x]}" = "[function, function]"
   rule ← Rule⟨name: "small", holds: x ↦ x < 9⟩
   assert rule.holds(1) ∧ show(rule) = "⟨name: \"small\", holds: function⟩"
-  assert f"{(Step.Wait, Step.Run(more, "b"))}" = "(Wait, Run(function, \"b\"))"
+  assert f"{(Move.Wait, Move.Run(more, "b"))}" = "(Wait, Run(function, \"b\"))"
   assert fail(more) = Err("row 1: function")
