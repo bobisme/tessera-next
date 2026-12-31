@@ -86,7 +86,7 @@ let rec words table e =
       words table whole ^ "." ^ field
   | _ -> ""
 
-(* ---- what to write instead: suite.ml takes each advice of test/advised.txt and checks the program ---- *)
+(* ---- what to write instead: test/parts/advice.ml takes each advice of test/advised.txt and checks the program ---- *)
 
 (* All names in this function. A new name must be none of them: most of the time the checker refuses a second one. *)
 let names_in (f : func) =

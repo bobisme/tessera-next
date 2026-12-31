@@ -1,5 +1,18 @@
 (executables
- (names dump_items suite random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls count_dropped proven_says steady_says one_value_says always_ends count_made made_same explained measured formatted disks_say)
+ (names dump_items random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls count_dropped proven_says steady_says one_value_says always_ends count_made made_same explained measured formatted disks_say)
+ (modules dump_items random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls count_dropped proven_says steady_says one_value_says always_ends count_made made_same explained measured formatted disks_say)
+ (libraries tessera tools unix str))
+
+(executable
+ (name suite)
+ (modules suite)
+ (libraries tessera tools parts unix))
+
+; All other files here. parts/ has the parts of the suite.
+(library
+ (name tools)
+ (wrapped false)
+ (modules :standard \ suite dump_items random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls count_dropped proven_says steady_says one_value_says always_ends count_made made_same explained measured formatted disks_say)
  (libraries tessera unix str)
  (foreign_stubs
   (language c)
@@ -38,7 +51,7 @@
   one_value.txt
   advised.txt
   guide.txt
-  costs.txt
+  (source_tree costs)
   tried.txt
   outside.txt
   process.txt
@@ -47,7 +60,8 @@
   both_disks.ml
   (glob_files ../backend/runtime/src/*.rs)
   packages.txt
-  suite.ml
+  harness.ml
+  (glob_files parts/*.ml)
   machine_text.ml
   (glob_files ../src/*.c)
   ../src/dune

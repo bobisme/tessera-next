@@ -1,0 +1,3 @@
+9 birds
+17 birds, evaluator
+26 birds, native

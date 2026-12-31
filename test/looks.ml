@@ -1,5 +1,5 @@
 (* What tessera fmt has to hold to, for any text: the same program, every comment at its place, twice the same as once, and the same whatever the lines
-   were before. For suite.ml and formatted.ml. That the tree is the same fmt.ml itself looks at, and says Cannot otherwise. *)
+   were before. For parts/command.ml and formatted.ml. That the tree is the same fmt.ml itself looks at, and says Cannot otherwise. *)
 
 open Tessera
 

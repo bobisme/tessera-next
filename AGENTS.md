@@ -46,13 +46,14 @@ where it matters (`bn-38j`).
   line says which limit counted and why). They count instructions, 10 G for a second, so a busy PC makes no difference. Only Bob raises one. If you hit it, make something
   cheaper: `TESSERA_TEST_ALL=1 TESSERA_TEST_PARTS=1` or only the latter, in front of `./check`, shows what each part of the suite costs, and
   `TESSERA_TEST_PARTS=files` what each file does.
-- `test/costs.txt` says what each part of the suite costs after an edit. A part that needs 300 M instructions more than its line fails the tests, with its
-  name; so do 28 G after an edit and 60 G for `./check all` (`test/cost.ml`; only Bob raises these two). First look whether the compiler itself has become
-  slow: `perf record -e instructions:u -c 1000003`. If the tests are worth it, `./check costs` writes the new numbers, and the reviewer sees them in the diff.
-  If two branches changed the file, run it again after the merge.
-  The parts of the suite run at the same time (`side` in `test/suite.ml`), so the longest one decides how long an edit takes; the same output
-  shows the seconds of each.
-  One more program in `refused/` costs 0.5 M, one in `stops/` 4 M, a file in `good/` 100 M (2026-12-30: after an edit 26 G in all, or 21 G if the evaluator is not made of the changed file; 48 G for `./check all`).
+- `test/costs/` says what each part of the suite costs after an edit: a file for each part, with millions of instructions for its own work, the evaluator and making native programs. A part that
+  needs 300 M more than one of these lines says fails the tests, with its name; so do 28 G after an edit and 60 G for `./check all` (`test/cost.ml`; only Bob raises these two). First look
+  whether the compiler itself has become slow: `perf record -e instructions:u -c 1000003`. If the tests are worth it, `./check costs` writes the numbers that
+  have changed, and the reviewer sees them in the diff. If two branches changed the same number, run it again after the merge.
+- Each file in `test/parts/` is a part of the suite, for one program or one area, and says so itself in its last line (`part` in `test/harness.ml`, which has
+  what they share). There is no list of them: for a new program or area add a file. Those with the same `~side` share a process; the longest process
+  decides how long an edit takes, and `TESSERA_TEST_PARTS=1` shows the seconds of each.
+  One more program in `refused/` costs 0.5 M, one in `stops/` 4 M, a file in `good/` 100 M (2026-12-30: after an edit 27 G in all, or 21 G if the evaluator is not made of the changed file; 59 G for `./check all`).
 - **Never run a program of a compiler that you are changing without limits.** `./check` sets them for memory and time, also in
   `./check tessera run FILE` and `./check random SEED COUNT`. Outside of it: `(ulimit -v 2097152 -t 10 && ./program)`. A mistake in the compiler once took 81 GB and Bob's desktop down with it.
 - Everything that runs, runs natively, natively with checked memory, and in the evaluator (`src/eval.ml`), with the same result.
@@ -114,7 +115,7 @@ where it matters (`bn-38j`).
 | `clif.ml`, `build.ml` | to Cranelift's text form, object file, linking |
 | `eval.ml` | the second answer, for tests only |
 | `backend/object`, `backend/runtime` | the two Rust parts: Cranelift, and what a program needs while it runs. `backend/build` builds both; `./check` does that itself |
-| `test/` | `suite.ml` runs all files of `good/`, `refused/`, `stops/`, and the programs of several files in `files/`; `random_programs.ml`; `planted/`; `against_python.py` for numbers and letters, by hand. A new part of the language gets files of its own there |
+| `test/` | `suite.ml` runs `parts/`: all files of `good/`, `refused/`, `stops/`, and the programs of several files in `files/`; `random_programs.ml`; `planted/`; `against_python.py` for numbers and letters, by hand. A new part of the language gets files of its own there |
 | `notes/` | how the start and the memory were decided and measured. [notes/tasks.md](notes/tasks.md): where to start when a program needs tasks, cancellation or a server |
 
 The compiler is `main.exe`, which dune builds in `_build/default/bin`: `check`, `run`, `build`, `test`, `core`, `clif`.

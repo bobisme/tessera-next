@@ -19,7 +19,7 @@ test/results.ml
 ++ table program.types, program.tests
 
 == the key of a program depends on those before it
-test/suite.ml
+test/harness.ml
 --   Types.count := Lazy.force unknown_types;
 ++   ignore (Lazy.force unknown_types);
 
@@ -52,3 +52,23 @@ test/results.ml
 test/results.ml
 -- "child.ml"; "child_stubs.c"; "dune"
 ++ "child.ml"; "dune"
+
+== a file in parts/ whose part never starts is not noticed
+test/harness.ml
+--   parts := { name; cost;
+++   if cost <> "advice" then parts := { name; cost;
+
+== what a part costs beside its native programs is taken for the suite's own
+test/cost.ml
+--     | first :: rest when List.mem first !names -> String.concat "," (first :: rest)
+++     | first :: [] when List.mem first !names -> first
+
+== what is kept from an earlier run is room for a part that got dearer
+test/cost.ml
+--     | first :: rest when List.mem first !names -> String.concat "," (first :: rest)
+++     | first :: _ when List.mem first !names -> first
+
+== some files in good/ are in no part
+test/parts/good.ml
+-- (nth - 1))
+++ (max 0 (nth - 2)))

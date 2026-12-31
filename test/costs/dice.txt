@@ -1,0 +1,3 @@
+27 dice
+32 dice, evaluator
+27 dice, native

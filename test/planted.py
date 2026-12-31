@@ -77,7 +77,7 @@ def entries():
 
 def is_asleep(entry):
     """The compiler in Tessera learns nothing new until the language has settled (Bob, 2026-12-30), and only the comparison of the two checkers found
-    most of these. They wait for that time with it: TESSERA_COMPARE_CHECKERS in suite.ml."""
+    most of these. They wait for that time with it: TESSERA_COMPARE_CHECKERS in parts/checker.ml."""
     return entry[1].startswith("programs/compiler/") or entry[1] == "test/checked_same.ml" and "checker in Tessera" in entry[0]
 
 

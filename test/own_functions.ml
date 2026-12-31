@@ -1,5 +1,5 @@
 (* Functions of one's own with the names of the library. One that takes what the library's takes is refused where it stands. So whichever of the others are
-   put behind a good program, it does the same as before: the first types never overlap, and no call can change what it means. suite.ml asks that of the
+   put behind a good program, it does the same as before: the first types never overlap, and no call can change what it means. parts/own_names.ml asks that of the
    tests of files, random_programs.ml of the machine code of random programs. *)
 
 open Tessera

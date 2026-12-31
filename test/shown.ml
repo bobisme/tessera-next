@@ -1,4 +1,4 @@
-(* What guide/WRITING.md shows: its blocks of Tessera, the forms and results in its text and lists, and its table of what is not built yet. For the test `guide` in suite.ml. *)
+(* What guide/WRITING.md shows: its blocks of Tessera, the forms and results in its text and lists, and its table of what is not built yet. For parts/guide.ml. *)
 
 type t = {
   blocks : string list list;  (** of Tessera, as lines *)

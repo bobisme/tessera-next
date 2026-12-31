@@ -1,0 +1,72 @@
+(* The command itself: bin/main.ml. *)
+
+open Tessera
+open Harness
+
+let command () =
+  let birds = "../programs/birds/program.tes" in
+  let input, table = List.hd Birds.cases in
+  let file name = Filename.concat folder name in
+  let tessera check ?input ?check:memory words ~wanted =
+    check ("tessera " ^ String.concat " " words) ~got:(show (Build.execute ?input ?check:memory "../bin/main.exe" words)) ~wanted
+  in
+  (* All parts at the same time. One cache for them, in which the digests of the Rust parts stand already. *)
+  let part work = apart (fun check -> work (check : Keys.check) (tessera check)) in
+  (* Each command asks for the digests of these. After an edit, and in a new workspace, they are so new that the commands would not keep them: 3 G
+     instructions for each kind. But dune is done with them. Outside of the new cache, so that the next run of the tests need not read them again. *)
+  let of_rust name = Filename.concat (Lazy.force Build.backend) name in
+  List.iter (fun path -> ignore (Build.file_digest ~settled:true path)) ("../bin/main.exe" :: List.map of_rust ("tessera-object" :: Build.for_the_linker));
+  Keys.with_cache ~digests:true @@ fun _ ->
+  ignore (Build.setup ());
+  apart (fun check ->
+      Types.count := 0;
+      Scope.local_count := 0;
+      Check.use_snapshot snapshot;
+      ignore (Lazy.force !Check.library_now);
+      let counts = (!Types.count, !Scope.local_count) in
+      ignore (Check.snapshot ());
+      check "and goes on counting where the library ends" ~got:(string_of_bool (counts = !Check.library_counts && fst counts > 0 && snd counts > 0)) ~wanted:"true";
+      (* As Array.take(xs, -1) in the prelude: nobody else asks this of the library itself. *)
+      check "no call inside of the library surely breaks a promise" ~got:(String.concat "; " (List.map snd (Checked.broken_in_library ()))) ~wanted:"";
+      check "the compiler starts with the library as the checker leaves it" ~got:(Digest.to_hex (Digest.string snapshot)) ~wanted:(Digest.to_hex (Digest.string (Check.snapshot ()))));
+  part (fun _ tessera ->
+      let wrong = file "wrong.tes" in
+      Build.write_file wrong "f(n: I64) → String ← n\n";
+      tessera [ "check"; birds ] ~wanted:"(code 0)";
+      tessera [ "check"; wrong ]
+        ~wanted:(Printf.sprintf "%s:1:22: expected String, got I64\n  f(n: I64) → String ← n\n  %s^\n(code 1)" wrong (String.make 21 ' ')));
+  part (fun _ tessera -> tessera ~input [ "run"; birds ] ~wanted:table);
+  part (fun check _ -> Keys.run_ends check);
+  part (fun check tessera ->
+      Looks.command (fun words ~wanted -> tessera words ~wanted) check (Filename.temp_dir ~temp_dir:folder "look" "");
+      Looks.example check);
+  part (fun _ tessera -> tessera [ "test"; "failing.tes" ] ~wanted:(Failing.failing ~small:true));
+  part (fun _ tessera ->
+      let missing = file "missing" in
+      tessera [ "check"; Stock.path ] ~wanted:"(code 0)";
+      tessera [ "run"; Stock.path; "--"; missing ] ~wanted:(Printf.sprintf "reading %s: NotFound\n(code 1)" missing));
+  part (fun _ tessera -> tessera [ "test"; Stock.path ] ~wanted:(all_good Stock.path ~others:Stock.others));
+  part (fun check tessera ->
+      let target = file "stock" in
+      tessera [ "build"; Stock.path; "-o"; target ] ~wanted:"(code 0)";
+      check "the program that tessera build made of several files" ~got:(show (Build.execute target [])) ~wanted:"usage: stock FILE\n(code 2)");
+  part (fun _ tessera -> Packages.command (fun words ~wanted -> tessera words ~wanted) (file "alone"));
+  part (fun check tessera ->
+      (* A mistake in another file, with its line. *)
+      let folder = Packages.into (file "package") in
+      let one = Filename.concat folder "one.tes" and other = Filename.concat folder "other.tes" in
+      Build.write_file one "use self.other\n";
+      Build.write_file other "a ← 1\nb: String ← a\n";
+      tessera [ "check"; one ] ~wanted:(Printf.sprintf "%s:2:13: expected String, got I64\n  b: String ← a\n              ^\n(code 1)" other);
+      Sys.remove other;
+      tessera [ "check"; one ]
+        ~wanted:(Printf.sprintf "%s:1:1: cannot read the file of self.other: %s: No such file or directory\n  use self.other\n  ^\n(code 1)" one other);
+      check "tessera without words" ~got:(string_of_int (Build.execute "../bin/main.exe" []).code) ~wanted:"2");
+  List.iter
+    (fun work -> part (fun check tessera -> Keys.with_cache ~digests:true (fun cache -> work (fun ?check words ~wanted -> tessera ?check words ~wanted) check cache)))
+    [ Keys.command; Keys.command_stops; Take_notice.command_test; Take_notice.command_places; Compared.command; Promised.command; Hinting.command ];
+  let before = !failures in
+  collect ();
+  if !failures > before then Results.failed ~setup None
+
+let () = part __FILE__ command

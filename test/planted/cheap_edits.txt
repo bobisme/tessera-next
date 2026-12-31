@@ -117,7 +117,7 @@ test/results.ml
 ++ let maker_files = files_of [ "lower"; "machine_text" ]
 
 == how a program is made does not count for its key
-test/suite.ml
+test/harness.ml
 -- ~program:digest ~inputs:(made :: inputs)
 ++ ~program:digest ~inputs:(ignore made; inputs)
 

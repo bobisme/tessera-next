@@ -55,11 +55,18 @@ let show () =
     line "programs that the command starts" (total -. known);
     line "all" total)
 
-(* ---- what each part may cost: costs.txt ---- *)
+(* ---- what each part may cost: costs/ ---- *)
 
-(* One line for each part, in millions of instructions, as ./check costs wrote them: after an edit, so without the native programs that have to run
-   again. A part that needs clearly more fails the tests, with its name. So whoever adds something slow sees it at once, and not the one who comes
-   to the limit later. To accept it, run ./check costs: then it is a line in the diff, for whoever reviews that. *)
+(* A file for each part, costs/NAME.txt for parts/NAME.ml, with millions of instructions after an edit, so without the native programs that have to
+   run again. A part that needs clearly more fails the tests, with its name. So whoever adds something slow sees it at once, and not the one who comes
+   to the limit later. To accept it, run ./check costs: then it is a line in the diff, for whoever reviews that. It writes only the numbers that have changed, so two
+   who work at the same time do not meet there. *)
+
+(* All parts, from harness.ml. What belongs to none of them is the work of the suite itself. *)
+let names = ref []
+let itself = "suite"
+let path_of name = name ^ ".txt"
+let left_behind files = List.filter (fun file -> not (List.exists (fun name -> path_of name = file) (itself :: !names))) files
 
 (* Behind the name of a part: what its native programs cost beyond making their text for Cranelift. That costs only those whose text has changed. *)
 let run = ", run"
@@ -89,13 +96,31 @@ let is_set name = Sys.getenv_opt name <> None
 (* In a run that plants a mistake only failed tests count: a busy machine must not matter there, and what is slow is not found (bn-ywp). *)
 let is_planted = is_set "TESSERA_PLANTED"
 
-(* Error: a line that says nothing, as a merge of two branches leaves behind. *)
+(* A part has up to three lines, here and in its file: its own work, what the evaluator does, and what it takes to make native programs. What is kept from an earlier
+   run makes the last two cheap, and that must be no room for the first. *)
+let by_part lines =
+  let named name =
+    match String.split_on_char ',' name with
+    | first :: rest when List.mem first !names -> String.concat "," (first :: rest)
+    | _ -> itself
+  in
+  let add sums (name, n) = let name = named name in (name, n +. Option.value ~default:0.0 (List.assoc_opt name sums)) :: List.remove_assoc name sums in
+  List.sort compare (List.fold_left add [] lines)
+
+let part_of name = List.hd (String.split_on_char ',' name)
+
+(* None: a line without a number, as a merge of two branches leaves behind. *)
 let read_costs text =
-  let line text = try Ok (Scanf.sscanf text " %f %[^\n]" (fun n name -> (name, n))) with Scanf.Scan_failure _ | Failure _ | End_of_file -> Error text in
-  let lines = List.map line (List.filter (( <> ) "") (String.split_on_char '\n' text)) in
-  match List.find_map (function Error text -> Some text | Ok _ -> None) lines with
-  | Some text -> Error text
-  | None -> Ok (List.filter_map Result.to_option lines)
+  let one line =
+    match String.index_opt line ' ' with
+    | Some at -> Option.map (fun n -> (String.sub line (at + 1) (String.length line - at - 1), float_of_int n)) (int_of_string_opt (String.sub line 0 at))
+    | None -> None
+  in
+  let found = List.map one (List.filter (( <> ) "") (String.split_on_char '\n' text)) in
+  if found <> [] && List.for_all Option.is_some found then Some (List.filter_map Fun.id found) else None
+
+(* What moves less than that is the weather. A part whose lines all cost less than 10 has no file. *)
+let has_changed ~was n = Float.abs (n -. was) > Float.max 10.0 (0.03 *. was)
 
 let as_written () =
   match all () with
@@ -110,17 +135,31 @@ let as_written () =
       in
       if everything then within (sum after_edit +. sum native) most_of_all
       else (
-        if is_set "TESSERA_COSTS" then
-          Out_channel.with_open_bin "costs.new" (fun out ->
-              List.iter (fun (name, n) -> if n >= 5.0 then Printf.fprintf out "%6.0f  %s\n" n name) (List.sort (fun (_, a) (_, b) -> Float.compare b a) after_edit));
+        let after_edit = by_part after_edit in
+        let read name =
+          match In_channel.with_open_bin (Filename.concat "costs" (path_of name)) In_channel.input_all with
+          | text -> (name, read_costs text)
+          | exception Sys_error _ -> (name, Some [])
+        in
+        let written = List.map read (List.sort_uniq compare (List.map (fun (name, _) -> part_of name) after_edit)) in
+        let known = List.concat_map (fun (_, lines) -> Option.value ~default:[] lines) written in
+        if is_set "TESSERA_COSTS" then (
+          if not (Sys.file_exists "costs.new") then Sys.mkdir "costs.new" 0o755;
+          let write (part, was) =
+            let lines = List.filter (fun (name, _) -> part_of name = part) after_edit in
+            let moved (name, n) = has_changed ~was:(Option.value ~default:0.0 (List.assoc_opt name known)) n in
+            if was = None || List.exists moved lines then
+              Out_channel.with_open_bin (Filename.concat "costs.new" (path_of part)) (fun out -> List.iter (fun (name, n) -> Printf.fprintf out "%.0f %s\n" n name) lines)
+          in
+          List.iter write written);
         let is_fine =
           is_set "TESSERA_COSTS"
           ||
-          match read_costs (In_channel.with_open_bin "costs.txt" In_channel.input_all) with
-          | Error text -> Printf.printf "test/costs.txt has a line without a number: %s. If a merge left it behind, write the file anew: ./check costs\n" text; false
-          | Ok written ->
-              let above = above ~written after_edit in
-              Option.iter (Printf.printf "TOO SLOW: more than test/costs.txt says. %s. Make it cheaper, or write down what it costs now: ./check costs\n") above;
+          match List.find_opt (fun (_, n) -> n = None) written with
+          | Some (name, _) -> Printf.printf "test/costs/%s has a line without a number. If a merge left that behind, write it anew: ./check costs\n" (path_of name); false
+          | None ->
+              let above = above ~written:known after_edit in
+              Option.iter (Printf.printf "TOO SLOW: more than test/costs/ says. %s. Make it cheaper, or write down what it costs now: ./check costs\n") above;
               above = None
         in
         within (sum after_edit) most_after_edit && is_fine)

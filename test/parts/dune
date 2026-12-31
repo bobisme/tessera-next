@@ -1,0 +1,5 @@
+; Every file here is a part of the suite and says so itself: see `part` in ../harness.ml. -linkall: no other file names them.
+(library
+ (name parts)
+ (libraries tessera tools unix str)
+ (library_flags (-linkall)))
