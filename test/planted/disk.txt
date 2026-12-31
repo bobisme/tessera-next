@@ -106,10 +106,10 @@ backend/runtime/src/disk.rs
 
 == a test may do everything (disk in memory)
 src/effects.ml
--- ~but:[ "fs.read"; "fs.write"; "fs.remove" ]
-++ ~but:[ "fs.read"; "fs.write"; "fs.remove"; "stdout" ]
+-- let in_a_test = [ "fs.read"; "fs.write"; "fs.remove" ]
+++ let in_a_test = [ "fs.read"; "fs.write"; "fs.remove"; "stdout" ]
 
 == a test may do nothing (disk in memory)
 src/effects.ml
--- ~but:[ "fs.read"; "fs.write"; "fs.remove" ]
-++ ~but:[ "fs.write"; "fs.remove" ]
+-- let in_a_test = [ "fs.read"; "fs.write"; "fs.remove" ]
+++ let in_a_test = [ "fs.write"; "fs.remove" ]

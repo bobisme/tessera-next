@@ -1,4 +1,4 @@
-use self.base (Pair, isCode, step, twice)
+use self.base (Pair, isCode, label, step, twice)
 
 pub type Kind ← Small | Large(Pair I64)
 
@@ -17,6 +17,11 @@ pub type Mark ← ⟨n: I64⟩
   markFrom(text: String) → Result Mark String ← Err(text)
   pub next(one: Mark) → Mark ← ⟨n: one.n + 1⟩
 pub mark: Mark ← ⟨n: 1⟩
+pub type Tower ← ⟨n: I64⟩
+  f"{t}" ← f"{floors(t, t.n)}"
+floors(tower: Tower, n: I64) → I64
+  shrinks n
+  ← if n ≤ 0 then length(label(tower)) else floors(tower, n - 1) + 1
 pub opaque type Coin ← Cents(I64) | NoCoin
   pub half(coin: Coin) → Coin ← match coin
     Cents(n) → Coin.Cents(n // 2)

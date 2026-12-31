@@ -23,8 +23,8 @@ src/effects.ml
 
 == only a call in the look itself counts
 src/effects.ml
---       | Some id :: rest -> if Hashtbl.mem seen id then go rest else
-++       | Some id :: rest -> if Hashtbl.length seen >= 0 || Hashtbl.mem seen id then go rest else
+--     | Some id :: rest -> if Hashtbl.mem seen id then go rest else
+++     | Some id :: rest -> if Hashtbl.length seen >= 0 || Hashtbl.mem seen id then go rest else
 
 == a function that is handed on by its name calls nothing
 src/effects.ml

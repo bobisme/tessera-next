@@ -14,10 +14,18 @@ let n = 8
    A form that the compiler looks at in a way of its own belongs here. All names have two digits, so that each file has as many bytes as any other. *)
 let file f ~changed =
   let used = List.sort_uniq compare (List.filter (fun g -> g < f) [ 0; max 0 (f - 1) ]) in
+  (* Two chains through all files before this one: what is kept about the last of them hangs on the bodies of all. *)
+  let chains =
+    if f = 0 then "pub type Hold ← ⟨work: I64 → I64⟩\npub hand00(h: Hold) → I64 ← 1\npub go00(a: I64) → I64 ← a\n"
+    else
+      Printf.sprintf
+        "pub hand##(h: file00.Hold) → I64 ← file%02d.hand%02d(h) + 1\npub type S## ← ⟨hold: file00.Hold⟩\n  f\"{s}\" ← f\"{hand##(s.hold)}\"\npub go##(a: I64) → I64 ← far##(a, 1)\nfar##(a: I64, n: I64) → I64\n  shrinks n\n  ← if n ≤ 0 then file%02d.go%02d(a) else far##(a, n - 1)\n"
+        (f - 1) (f - 1) (f - 1) (f - 1)
+  in
   let f = Printf.sprintf "%02d" f in
   String.concat "" (List.map (Printf.sprintf "use self.file%02d\n") used)
   ^ Str.global_replace (Str.regexp_string "##") f
-      ("use std.io\n\
+      ("use std.io\n" ^ chains ^ "\
         pub type T## ← ⟨n: I64, name: String⟩\n\
         pub type K## ← A##(I64) | B##\n\
         pub type L## ← ⟨n: I64, xs: Array I64 [n], at: I64[0..<24]⟩\n\
@@ -55,6 +63,9 @@ let costs files =
   let clear () = if Sys.file_exists folder then Array.iter (fun name -> Sys.remove (Filename.concat folder name)) (Sys.readdir folder) in
   clear ();
   let first = run files ~changed:false in
+  (* What the evaluator has made ready: a function for the rule of each file, if all files share it. *)
+  let ready = match !Fitting.asked with Some { known; _ } -> Eval.Known.length known.ready | None -> 0 in
+  if ready < files then failwith (Printf.sprintf "%d functions are ready behind a check of %d files: the evaluator starts anew for each file or value (test/walks.ml)" ready files);
   let kept = Array.fold_left (fun sum name -> sum + (Unix.stat (Filename.concat folder name)).st_size) 0 (Sys.readdir folder) in
   let same = run files ~changed:false in
   let changed = run files ~changed:true in

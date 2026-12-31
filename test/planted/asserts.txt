@@ -62,3 +62,8 @@ src/fit.ml
 src/fmt.ml
 --         | INT _, INT _ when not is_part -> dot.apart <- true
 ++         | INT _, INT _ when not is_part && false -> dot.apart <- true
+
+== 1 .0 becomes a decimal behind a comment
+src/fmt.ml
+-- && not (has_comment r.words.(p.i - 3) r.words.(p.i - 2)) in
+++ in

@@ -3,6 +3,7 @@ use self.middle (Item, item)
 use self.side (Kind, above, kind, mark, sum2)
 use self.side
 use self.far (far)
+use self.late
 use self.base
 
 items ← [item("a", 3), item("b", middle.half)]
@@ -35,7 +36,7 @@ test "all together"
   assert toJson([Some(middle.Failure.TooBig), None]) = "[\"failed\",null]"
 
 test "nothing"
-  assert length(base.none) = 0 ∧ f"{base.none}" = "[]" ∧ isEmpty(middle.some) ∧ high = 5 ∧ far = 4 ∧ code.n = 200 ∧ toJson(mark) = "{\"n\":1}"
+  assert length(base.none) = 0 ∧ f"{base.none}" = "[]" ∧ isEmpty(middle.some) ∧ high = 5 ∧ far = 4 ∧ code.n = 200 ∧ late.wide.n = 60 ∧ toJson(mark) = "{\"n\":1}"
 
 test show
   "small": kind(1) ⇒ "small"

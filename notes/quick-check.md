@@ -32,14 +32,19 @@ functions back (0.3 s of its time), since Core is made of the whole program.
 
 ## How it works
 
-- `src/kept.ml` keeps three things for each file in `~/.cache/tessera/checked`: a **header** (what others can see of it), **facts** (types,
-  constants, who mentions a function with effects) and the **rest** (functions, tests), which only `test`, `build` and promises read.
+- `src/kept.ml` keeps four things for each file in `~/.cache/tessera/checked`: a **header** (what others can see of it), **facts** (types,
+  constants, the functions that say an effect), its **effects** (who mentions whom, read only if something is worked out anew) and the **rest** (functions,
+  tests), which only `test`, `build` and promises read.
 - The key is a digest of the compiler, the path, the text, and what the files that it uses *offer*, also through others. So nothing is ever out
   of date, and workspaces share results. What a file offers has columns but no lines: a line more at its top changes nothing for others.
 - Offered is all in front of the ← of a function, and everything of types and constants. Functions without `pub` do not count, with two
   exceptions: `toJson`, `fromJson`, the look in a text, operators, 0 and 1 below a type (`counts_everywhere` in `scope.ml`), and all of them if a constant of the file has no type, since it gets that of its value.
-- Effects are worked out anew each time, from the facts. **Promises look into the bodies of functions in other files**, so the facts say into
-  which files, and with which text. If one of them has changed, the promises of this file are looked at again.
+- **Some answers hang on the bodies of functions in other files**, so the facts say into which files, and with which text. If one of them has changed, that
+  answer is worked out again. They are: promises, limits that only the evaluator can judge (all files below this one), the way back of a function with
+  `shrinks`, and whether a look in a text calls a function that the value holds. Of more than eight files only one digest is kept, of all files
+  below this one, so what is kept grows with the files and not with their square.
+- All else about effects hangs on signatures: if each function mentions only functions that say no more than itself, none does more than it says. So that is
+  kept for each file. If one file is not right, the effects of the whole program are worked out, for the messages.
 - **Nothing may go through the whole program for each file**: neither all types nor all paths, also in what is kept. `test/walks.ml` counts the items
   gone through and the bytes kept for 8 and 32 files, as part of `./check kept`; `./check growth` counts instructions (bn-1uwq).
 - Only files without a mistake are kept, also if others have some. A program below 100 KB keeps nothing,
@@ -54,7 +59,7 @@ functions back (0.3 s of its time), since Core is made of the whole program.
 files with other names, damaged and misplaced files in the cache, three processes at once. Each version is checked with what is kept from all
 versions before, and without. Mistakes with their places, or the finished Core with the lines in its messages, have to be the same.
 180,000 versions: 0 wrong. It found one mistake of mine: a good file under the name of another one counted. 250 versions run in every `./check`, with
-12 fixed edits that also say which files have to be checked anew.
+44 fixed edits that also say which files have to be checked anew.
 **Whoever lets the checker of one file see more of another** has to add that to `Kept.header`, and an edit to `one_change` in `test/kept_same.ml`.
 
 ## Left out

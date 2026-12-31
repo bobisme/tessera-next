@@ -1,11 +1,16 @@
 use self.base
-pub use self.base (Money, twice, Level)
+pub use self.base (Later, Level, Money, twice)
 
 pub type Item ← ⟨name: String, price: Money, level: Level⟩
 pub type Failure ← TooBig | Odd(I64)
   toJson(why: Failure) → String ← match why
     TooBig → "\"failed\""
     Odd(n) → toJson(("odd", n))
+
+pub isFar(n: I64) → Bool ← any([n - 1, n], one ↦ base.isWide(one))
+pub type Wide ← ⟨n: I64⟩
+  requires isFar(n)
+pub asked(later: base.Later) → I64 ← base.asks(later) + 1
 
 pub item(name: String, cents: I64) → Item ← ⟨name, price: ⟨cents⟩, level: if base.isBig(cents) then Level.High else Level.Low⟩
 pub start ← base.firstOf([1, 2, 3], base.twice(1))

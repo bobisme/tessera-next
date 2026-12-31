@@ -25,6 +25,7 @@ pub none ← empty(1)
 pub twice(n: I64) → I64 ← n × 2
 pub isBig(n: I64) → Bool ← n > limit
 pub isCode(n: I64) → Bool ← n ≥ 100
+pub isWide(n: I64) → Bool ← n ≥ 40
 pub isNever(n: I64) → Bool ← n < 0 ∧ false
 
 pub type Rank ← I64[1..=9]
@@ -42,3 +43,14 @@ pub read(text: String) → Checked ←
 pub load(path: String) → Result String IOError
   uses fs.read
   ← readText(path)
+pub isThere(path: String) → Bool
+  uses fs.read
+  ← isOk(readText(path))
+
+# What these two do matters to types of other files: whether a function in a value is called, and whether a look in a text leads back to itself.
+pub type Later ← ⟨work: I64 → I64⟩
+pub asks(later: Later) → I64 ← 1
+pub label(one: a) → String ← "one"
+
+test "on a disk"
+  assert ¬isThere("none") ∧ ¬isOk(load("none"))

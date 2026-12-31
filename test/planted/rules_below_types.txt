@@ -175,8 +175,8 @@ src/places.ml
 
 == what the evaluator has looked into is not noted
 src/check.ml
---           into_bodies any_file;
-++           if false then into_bodies any_file;
+--           into_bodies all_below;
+++           if false then into_bodies all_below;
 
 == the evaluator does not ask the rule of a plain record
 src/eval.ml

@@ -55,8 +55,8 @@ src/check.ml
 
 == functions that call each other count as built
 src/check.ml
---       match Places.way_back ~unnamed (Lazy.force program) id with
-++       match (ignore (Places.way_back ~unnamed (Lazy.force program) id); None) with
+--       match Places.way_back ~looked program id with
+++       match (ignore (Places.way_back ~looked program id); None) with
 
 == a call of itself in its own signature counts as built
 src/check.ml
@@ -65,8 +65,8 @@ src/check.ml
 
 == shrinks where nothing calls itself
 src/check.ml
---       | None when not (names smaller.id (List.concat_map Places.all_of (Option.to_list (T.the_body f)))) -> refused (Printf.sprintf "%s never calls itself, so shrinks says nothing here" title)
-++       | None when false && not (names smaller.id (List.concat_map Places.all_of (Option.to_list (T.the_body f)))) -> refused (Printf.sprintf "%s never calls itself, so shrinks says nothing here" title)
+--       | None when not (names smaller (List.concat_map Places.all_of (Option.to_list (T.the_body f)))) -> refused (Printf.sprintf "%s never calls itself, so shrinks says nothing here" title)
+++       | None when false && not (names smaller (List.concat_map Places.all_of (Option.to_list (T.the_body f)))) -> refused (Printf.sprintf "%s never calls itself, so shrinks says nothing here" title)
 
 == a constant leads nowhere
 src/places.ml
@@ -89,9 +89,9 @@ src/places.ml
 ++         | Some { body = None; _ }, [ ty ] when json && id = "Json.read" -> ignore ty
 
 == without an operator nobody looks for JSON
-src/check.ml
---Places.has_unnamed ~json:true (
-++Places.has_unnamed (
+src/places.ml
+-- reached ~unnamed:true ~through:
+++ reached ~unnamed:(has_unnamed program) ~through:
 
 == places: the made function stands there, too
 src/places.ml

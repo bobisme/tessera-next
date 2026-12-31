@@ -88,8 +88,8 @@ src/definitions.ml
 
 == effects of other files are not looked at
 src/check.ml
---Effects.check_effects library_functions (List.map (fun one -> one.facts.effects) all)
-++Effects.check_effects library_functions (List.filter_map (fun one -> if one.source.name = "" then Some one.facts.effects else Some { one.facts.effects with functions = List.map (fun (f : Effects.one) -> { f with written = None }) one.facts.effects.functions }) all)
+--Effects.check_effects library_functions (List.map (fun one -> Lazy.force one.effects) all)
+++Effects.check_effects library_functions (List.map (fun one -> let effects = Lazy.force one.effects in if one.source.name = "" then effects else { effects with functions = List.map (fun (f : Effects.one) -> { f with written = None }) effects.functions }) all)
 
 == a record without a hint can have a type that this file cannot name
 src/scope.ml

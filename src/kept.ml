@@ -31,17 +31,20 @@ type others = { bodies : (string * string) list; signatures : (string * string) 
 
 (* Of one file without mistakes, by its text and by what the files that it uses offer. *)
 type facts = {
-  effects : Effects.summary;
+  effectful : Effects.one list; (* its functions that say an effect: all that Effects.unused needs *)
+  signed : others option; (* Some: no effect is missing in a signature, as long as these other files have this digest *)
+  ruled : string list; (* as in Effects.summary *)
   types : (string * Types.declared) list; (* also those for several kinds of errors that it mentions *)
   constants : (string * T.expr) list; (* and defaults *)
   limited : string list; (* its functions that have a length or limit in a type *)
   promises : others option; (* Some: no call breaks a promise, as long as these other files have this digest. Promises looks into the bodies of functions. *)
   proven : others option; (* the same for the lengths and limits in types. Proven looks at signatures alone, and costs much more *)
   calls : (others * Proven.call list) option; (* the same for what Proven found *)
+  shrinks : others option; (* the same: no function with `shrinks` comes back to itself through another one *)
   dropped : Dropped.t list option; (* None: nobody has asked yet *)
 }
 
-(* The bulk, which only `test`, `build` and Promises need. *)
+(* Beside these a file keeps its Effects.summary, for whoever looks into it anew. This is the bulk, which only `test`, `build` and Promises need. *)
 type rest = { functions : T.func list; tests : T.test list }
 
 (* ---- the header ---- *)
@@ -116,7 +119,7 @@ let written = ref 0
 let is_ours name =
   let is_hex c = ('0' <= c && c <= '9') || ('a' <= c && c <= 'f') in
   match String.split_on_char '.' name with
-  | key :: ("header" | "facts" | "rest") :: behind ->
+  | key :: ("header" | "facts" | "effects" | "rest") :: behind ->
       String.length key = 32 && String.for_all is_hex key
       && (match behind with [] -> true | [ pid ] -> pid <> "" && String.for_all (fun c -> '0' <= c && c <= '9') pid | _ -> false)
   | _ -> false
@@ -176,8 +179,11 @@ let save_facts key (facts : facts) = save ".facts" key facts
 let read_facts key : facts option = read ".facts" key
 let save_rest key (rest : rest) = save ".rest" key rest
 
+let save_effects key (effects : Effects.summary) = save ".effects" key effects
+
 (* The facts are there, but not the rest. Then the whole program is checked anew. *)
 exception Lost
 
+let read_effects key : Effects.summary = match read ".effects" key with Some effects -> effects | None -> raise Lost
 let read_rest key : rest = match read ".rest" key with Some rest -> rest | None -> raise Lost
 let finish () = if !written > 0 then try clean (folder ()) with Sys_error _ | Unix.Unix_error _ -> ()

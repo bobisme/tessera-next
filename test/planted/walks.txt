@@ -15,8 +15,8 @@ src/check.ml
 
 == whether a program has operators of its own is asked for each function that shrinks
 src/places.ml
---reached ~unnamed ~json:true program code
-++reached ~unnamed:(ignore unnamed; lazy (has_unnamed ~json:true program)) ~json:true program code
+-- reached ~unnamed:true ~through:
+++ reached ~unnamed:(has_unnamed ~json:true program) ~through:
 
 == each file looks once at the path of every other file
 src/check.ml
@@ -45,7 +45,14 @@ src/below.ml
 ++  let count () = Hashtbl.fold (fun _ _ n -> n + 1) numbers 0 in
 ++  let own = max (count ()) (count ()) in
 
-== each file keeps the paths of all others if the evaluator was asked
+== an answer keeps the paths of all files that it has looked into
 src/check.ml
---           into_bodies any_file;
-++           List.iter (fun source -> into_bodies source.path) sources;
+-- if Hashtbl.length into_bodies > most_paths then
+++ if Hashtbl.length into_bodies > 1000 * most_paths then
+
+== the evaluator starts anew for each value
+src/check.ml
+--       go one.source.name;
+--       program
+++       go one.source.name;
+++       { program with tests = [] }

@@ -35,8 +35,10 @@ src/check.ml
 
 == a promise holds although the code in another file has changed
 src/check.ml
---      | Some looked when are_same looked -> []
-++      | Some looked when are_same looked || looked.bodies <> [] -> []
+--       match one.facts.promises with
+--       | Some looked when are_same one looked -> []
+++       match one.facts.promises with
+++       | Some looked when are_same one looked || looked.bodies <> [] -> []
 
 == nobody notes whose functions Promises has looked into
 src/promises.ml
@@ -97,5 +99,96 @@ src/kept.ml
 
 == lengths are asked again after each change of a body in another file
 src/check.ml
--- || Option.fold ~none:false ~some:are_same one.facts.proven then []
-++ || (one.facts.promises <> None && Option.fold ~none:false ~some:are_same one.facts.proven && one.fresh) then []
+-- || Option.fold ~none:false ~some:(are_same one) one.facts.proven then []
+++ || (one.facts.promises <> None && Option.fold ~none:false ~some:(are_same one) one.facts.proven && one.fresh) then []
+
+== what a function of another file does with one that it gets is not noted
+src/check.ml
+--             into_bodies (path_of id);
+--             match List.find_opt
+++             if false then into_bodies (path_of id);
+++             match List.find_opt
+
+== the way back of a function with shrinks is not noted
+src/check.ml
+-- ~looked:(fun id -> into_bodies (path_of id)) smaller
+++ ~looked:(fun id -> ignore (into_bodies, path_of id)) smaller
+
+== of the ways back only the last function is noted
+src/places.ml
+-- ~through:(fun other _ -> looked other; true)
+++ ~through:(fun other _ -> if other = id then looked other; true)
+
+== the evaluator counts only on files that this one uses itself
+src/check.ml
+-- List.map (fun other -> Lazy.force (Hashtbl.find texts_below other)) source.uses)))) sources;
+++ List.filter_map (fun other -> ignore texts_below; Option.map (fun (s : source) -> s.text) (List.find_opt (fun (s : source) -> s.name = other) sources)) source.uses)))) sources;
+
+== the evaluator does not have the files behind those that this one uses
+src/check.ml
+--           List.iter go one.source.uses)
+++           if Hashtbl.length gone = 1 then List.iter go one.source.uses)
+
+== that no effect is missing is believed without a look
+src/check.ml
+--       match one.facts.signed with
+--       | Some looked when are_same one looked -> true
+++       match one.facts.signed with
+++       | Some _ -> true
+
+== that no way leads back is believed without a look
+src/check.ml
+--       | _, Some looked when are_same one looked -> []
+--       | smaller, _ ->
+++       | _, Some _ -> []
+++       | smaller, _ ->
+
+== effects in signatures of a file that is kept are not known
+src/check.ml
+-- Hashtbl.replace said f.id f.says) one.facts.effectful) all; said)
+++ Hashtbl.replace said f.id f.says) (if one.fresh then one.facts.effectful else [])) all; said)
+
+== effects in signatures of the library are not known
+src/check.ml
+--     let says id = match Hashtbl.find_opt library_functions id with Some f -> f.uses | None ->
+++     let says id = match Hashtbl.find_opt library_functions id with Some _ -> [] | None ->
+
+== an effect that a file which is kept does not need is not said
+src/check.ml
+-- Effects.unused library_functions (List.map (fun one -> one.facts.effectful) all)
+++ Effects.unused library_functions (List.map (fun one -> if one.fresh then one.facts.effectful else []) all)
+
+== whoever mentions a function of the library with an effect does not need it
+src/effects.ml
+--   let says_one (id, _) = Hashtbl.mem known id || match Hashtbl.find_opt library id with Some (f : T.func) -> f.uses <> [] | None -> false in
+++   let says_one (id, _) = Hashtbl.mem known id || match Hashtbl.find_opt library id with Some (f : T.func) -> f.uses <> [] && false | None -> false in
+
+== an effect of a constant does not count
+src/effects.ml
+-- List.for_all (fun (_, value) -> at_most [] value) summary.constants && 
+++
+
+== an effect in a condition does not count
+src/effects.ml
+--        && List.for_all (at_most []) f.conditions
+++
+
+== an effect in a test does not count
+src/effects.ml
+-- && List.for_all (at_most in_a_test) summary.tests
+++
+
+== a file with a test that reads files is looked at anew each time
+src/effects.ml
+-- List.for_all (at_most in_a_test) summary.tests
+++ List.for_all (at_most []) summary.tests
+
+== a look in a text can call what the value holds
+src/effects.ml
+--        && (has_none f.id = None || not (List.exists (fun (who, _) -> calls_it given who) f.given))
+++        && (has_none f.id = None || not (List.exists (fun (who, _) -> who = None && calls_it given who) f.given))
+
+== the effects of a file are never cleaned up
+src/kept.ml
+-- ("header" | "facts" | "effects" | "rest")
+++ ("header" | "facts" | "rest")

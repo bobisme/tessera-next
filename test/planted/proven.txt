@@ -84,7 +84,7 @@ src/proven.ml
 
 == what is kept of another file is not looked at again
 src/check.ml
---       | Some (looked, calls) when are_same looked -> calls
+--       | Some (looked, calls) when are_same one looked -> calls
 ++       | Some (_, calls) -> calls
 
 == after something kept is lost, each hint comes twice

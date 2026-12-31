@@ -62,7 +62,7 @@ src/check.ml
 
 == a file in which nothing else has a limit is not looked at
 src/check.ml
---       if (Hashtbl.length limited = 0 && one.facts.effects.ruled = []) || Option
+--       if (Hashtbl.length limited = 0 && one.facts.ruled = []) || Option
 ++       if Hashtbl.length limited = 0 || Option
 
 == the evaluator does not look at the rules of types

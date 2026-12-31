@@ -186,7 +186,7 @@ let hints (check : check) =
   check "dropped states: not asked, new, kept" ~got:(String.concat "; " [ not_asked; drops main; drops main ]) ~wanted:(String.concat "; " [ ""; all; all ]);
   let main = main ^ "h(n: I64) → I64 ← n\n" in
   ignore (drops ~asked:false main);
-  Array.iter (fun name -> if Filename.check_suffix name ".rest" then Sys.remove (Filename.concat folder name)) (Sys.readdir folder);
+  Array.iter (fun name -> if Filename.check_suffix name ".effects" then Sys.remove (Filename.concat folder name)) (Sys.readdir folder);
   check "each dropped state once, though something is lost" ~got:(drops main) ~wanted:all
 
 (* ---- the command ---- *)

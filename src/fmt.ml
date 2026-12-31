@@ -364,8 +364,8 @@ and operands ?(alone = false) ?(ranges = true) r =
     | SIGN "." ->
         let before = p.tokens.(p.i - 1).token in
         let dot = take r in
-        let is_part = p.i > 2 && p.tokens.(p.i - 3).token = SIGN "." in
-        (* 1 .0, since 1.0 would be a decimal; in p.1.0 it is not. And A .b is a field of a value, A.b belongs to a type. *)
+        let is_part = p.i > 2 && p.tokens.(p.i - 3).token = SIGN "." && not (has_comment r.words.(p.i - 3) r.words.(p.i - 2)) in
+        (* 1 .0, since 1.0 would be a decimal; in p.1.0 it is not, unless a comment ends the line behind p. And A .b is a field of a value, A.b belongs to a type. *)
         (match (before, peek p) with
         | INT _, INT _ when not is_part -> dot.apart <- true
         | UPPER _, _ -> dot.apart <- not dot.lexeme.glued

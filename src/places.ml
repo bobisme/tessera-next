@@ -405,10 +405,10 @@ let by_type program ty_of (e : expr) =
 
 (* All functions and constants that some code gets to. A function with type parameters is looked at for each set of types, since they choose
    the operators in it: sum, for an Array Money, gets to Money.+. `through`: whether to go on in this function, with these types. `json`: also to the toJson and fromJson of the types
-   inside of others, which takes more time. `unnamed`: has_unnamed, for whoever asks more than once, since it goes through the whole program. *)
+   inside of others, which takes more time. `unnamed`: has_unnamed, unless it is known already, since it goes through the whole program. *)
 let reached ?unnamed ?(through = fun _ _ -> true) ?(json = false) program code =
   let found = Hashtbl.create 256 and seen = Hashtbl.create 256 and deep = Hashtbl.create 8 in
-  let unnamed = match unnamed with Some (lazy known) -> known | None -> has_unnamed ~json program in
+  let unnamed = match unnamed with Some known -> known | None -> has_unnamed ~json program in
   let rec go vars code =
     let ty_of (e : expr) = substitute vars e.ty in
     let one (e : expr) =
@@ -449,8 +449,8 @@ let reached ?unnamed ?(through = fun _ _ -> true) ?(json = false) program code =
 
 let reached_from program id = reached program [ { e = Global (id, []); ty = unit; pos = { S.file = ""; line = 0; col = 0 } } ]
 
-(* Through what does this function come back to itself, other than by its name in its body? `unnamed`: has_unnamed with ~json:true. *)
-let way_back ~unnamed program id =
+(* Through what does this function come back to itself, other than by its name in its body? `looked` gets the name of each function and constant into which this looks. *)
+let way_back ~looked program id =
   let start (e : expr) =
     match e.e with
     | Global (other, _) when own_of_smaller other = id -> []
@@ -460,7 +460,7 @@ let way_back ~unnamed program id =
   in
   let f = Hashtbl.find program.functions id in
   let all = List.concat_map start (List.concat_map all_of (conditions f @ Option.to_list (the_body f))) in
-  let comes_back code = Hashtbl.mem (reached ~unnamed ~json:true program code) id in
+  let comes_back code = Hashtbl.mem (reached ~unnamed:true ~through:(fun other _ -> looked other; true) ~json:true program code) id in
   if comes_back all then List.find_map (fun e -> if comes_back [ e ] then List.nth_opt (named e) 0 else None) all else None
 
 (* What an expression uses: what it names, and the operators that it chooses by handing types to a function: sort(prices) uses Money.< *)

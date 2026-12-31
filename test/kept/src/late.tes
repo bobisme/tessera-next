@@ -1,0 +1,4 @@
+# Calls nothing: only the evaluator needs base for this, which stands behind middle.
+use self.middle
+
+pub wide: middle.Wide ← ⟨n: 60⟩

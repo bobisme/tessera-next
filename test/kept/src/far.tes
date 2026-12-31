@@ -2,4 +2,6 @@
 use self.middle
 
 pub far: I64 ← middle.twice(2)
+pub type Plan ← ⟨later: middle.Later⟩
+  f"{p}" ← f"plan {middle.asked(p.later)}"
 pub both(a: middle.Money) → middle.Money ← sum([a, a]) + a

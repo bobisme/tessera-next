@@ -87,9 +87,9 @@ let complain source name more =
     Printf.printf "FAILED %s, %s: %s\n  the files are %s-*\n%!" source.main name more kept)
 
 (* First as `check` does it and then as `test`, or only as `test`. Gives what is right. *)
-let compare_one name source =
+let compare_one ?(both = chance 2) name source =
   let alone = guarded (fun () -> said source) in
-  if chance 2 then (
+  if both then (
     let quick = guarded (fun () -> said ~keep:0 ~whole:false source) in
     let wanted = if is_good alone then guarded (fun () -> said ~whole:false source) else alone in
     if wanted <> quick then complain source name (Printf.sprintf "check says\n%s\nand without what is kept\n%s" quick wanted));
@@ -267,6 +267,17 @@ let one_change =
     (* high in main then breaks `requires lowest ≤ n`: the constant says the same words, but they mean another function. *)
     ("a promise by a constant in another file", "side", ", twice)", ")\n\ntwice(n: I64) → I64 ← n + 10", "side main", false);
     ("a limit in a type", "base", "I64\\[1..=9\\]", "I64[1..=3]", "base side middle far main", false);
+    (* far then calls `work` of a value in a look in a text, through middle.asked, although nothing has changed in both. *)
+    ("what a function does with one that it gets, behind another file", "base", "(later: Later) → I64 ← 1", "(later: Later) → I64 ← later.work(1)", "base", false);
+    (* side.floors then comes back to itself through this and the look of its type. *)
+    ("a way back into a function with shrinks, through a body in another file", "base", "→ String ← \"one\"", "→ String ← f\"{one}\"", "base", false);
+    ("a function that mentions one with an effect, in a file that is kept", "main", "f\"{sum2(pair)}\"", "f\"{base.isThere(\"a\")}\"", "main", false);
+    ("a test that mentions one with an effect that no test can have", "far", "pub far", "use std.io\npub say() → Result Unit IOError\n  uses stdout\n  ← io.print(\"a\")\ntest \"say\"\n  assert isOk(say())\npub far", "far main", false);
+    ("an effect in a signature", "base", "← n > limit", "\n  uses fs.read\n  ← n > limit", "base side middle far main", false);
+    ("an effect that nobody needs any more", "base", "  ← readText(path)", "  ← Ok(path)", "base", true);
+    (* late.wide then breaks the rule of middle.Wide, and late does not use base itself. *)
+    ("a value that breaks a rule by a body behind another file", "base", "n ≥ 40", "n ≥ 80", "base", false);
+    ("another value for a rule that looks behind another file", "late", "n: 60", "n: 70", "main", true);
     (* code in main then breaks the rule of side.Code, although nothing has changed in main and side. *)
     ("a value that breaks a rule by a body in another file", "base", "n ≥ 100", "n ≥ 300", "base", false);
     ("a call that breaks a limit of a file that is kept", "middle", "ranked(xs, 4)", "ranked(xs, length(xs))", "middle", false);
@@ -286,7 +297,10 @@ let changed_once source (name, file, old, new_, wanted, good) =
   let anew = List.filter_map (fun (s : Check.source) -> if is_kept s then None else Some (if s.name = "" then "main" else s.name)) (sources after) in
   let anew = List.filter (fun name -> List.mem name anew) [ "base"; "side"; "middle"; "far"; "main" ] in
   if String.concat " " anew <> wanted then complain after name ("these are checked anew: " ^ String.concat " " anew ^ ", but it should be: " ^ wanted);
-  if is_good (compare_one name after) <> good then complain after name (if good then "this has no mistake" else "this has a mistake")
+  if is_good (compare_one ~both:true name after) <> good then complain after name (if good then "this has no mistake" else "this has a mistake");
+  (* Else the next check works it out again, each time. *)
+  let is_open (s : Check.source) = match Option.bind (Lazy.force s.key) Kept.read_facts with Some facts -> facts.signed = None || facts.promises = None | None -> true in
+  if good then List.iter (fun (s : Check.source) -> if is_open s then complain after name ("what is known of " ^ s.path ^ " is not kept")) (sources after)
 
 (* A name that nobody uses is a mistake that does not end the check, and the file is not kept: the second time says it again. *)
 let said_again source =
@@ -338,7 +352,7 @@ let misplaced source =
     | first :: _ as paths -> let text = Build.read_file first in List.iter (fun path -> Build.write_file path text) paths
     | [] -> ()
   in
-  List.iter one [ ".header"; ".facts"; ".rest" ];
+  List.iter one [ ".header"; ".facts"; ".effects"; ".rest" ];
   ignore (compare_one "kept files under other names" source)
 
 (* Old files go once an hour; if all together is too much, the oldest ones. *)
@@ -349,7 +363,7 @@ let cleaned () =
   let file name days = let path = Filename.concat folder name in Build.write_file path (String.make 100 'x'); Unix.utimes path (now -. (days *. 86400.0)) (now -. (days *. 86400.0)) in
   (* Names as Kept.save makes them, d of a file that is not finished; and some that somebody else has put there. *)
   let named digit kind = String.make 32 digit ^ kind in
-  let a = named 'a' ".header" and b = named 'b' ".facts" and c = named 'c' ".rest" and d = named 'd' ".rest.4711" in
+  let a = named 'a' ".header" and b = named 'b' ".facts" and c = named 'c' ".rest" and d = named 'd' ".rest.4711" and e = named 'e' ".effects" in
   let foreign = [ "notes.txt"; "a.header"; named 'a' ""; named 'a' ".txt"; named 'g' ".rest"; named 'a' ".rest.old"; named 'a' ".rest.1.2" ] in
   let wanted what names =
     let names = List.sort compare (names @ foreign) in
@@ -358,7 +372,7 @@ let cleaned () =
       incr wrong;
       Printf.printf "FAILED cleaning, %s: there is %s\n" what (String.concat " " there))
   in
-  List.iter (fun (name, days) -> file name days) ([ (a, 8.0); (b, 6.0); (c, 3.0); (d, 0.0) ] @ List.map (fun name -> (name, 30.0)) foreign);
+  List.iter (fun (name, days) -> file name days) ([ (a, 8.0); (e, 7.5); (b, 6.0); (c, 3.0); (d, 0.0) ] @ List.map (fun name -> (name, 30.0)) foreign);
   Kept.written := 0;
   List.iter
     (fun (text, wanted) ->

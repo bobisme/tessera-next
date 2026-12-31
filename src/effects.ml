@@ -219,6 +219,31 @@ let groups functions =
   List.iter (fun (id, _) -> ignore (visit id)) functions;
   group
 
+(* Does somebody call this function that a value holds? None: here; Some id: this function gets it, and may hand it on. `given`: what that one does with those that it gets. *)
+let calls_it given who =
+  let seen = Hashtbl.create 8 in
+  let rec go = function
+    | [] -> false
+    | None :: _ -> true
+    | Some id :: rest -> if Hashtbl.mem seen id then go rest else (Hashtbl.replace seen id (); go (List.rev_append (List.map fst (given id)) rest))
+  in
+  go [ who ]
+
+(* On a disk of its own, that is empty at first. *)
+let in_a_test = [ "fs.read"; "fs.write"; "fs.remove" ]
+
+(* Is nothing wrong in this file, so that check_effects has no message? If that is so for each file of a program, a function does no more than its signature says, by what the functions
+   say that it mentions. So this hangs on the code of the file and on signatures. Only `given` looks into other functions. `says`: the effects in the signature of a function. *)
+let is_signed ~says ~given summary =
+  let at_most some = List.for_all (fun (id, _) -> List.for_all (fun one -> List.mem one some) (says id)) in
+  let one f =
+    f.written = None
+    || at_most f.says (Option.value f.body ~default:[])
+       && List.for_all (at_most []) f.conditions
+       && (has_none f.id = None || not (List.exists (fun (who, _) -> calls_it given who) f.given))
+  in
+  List.for_all one summary.functions && List.for_all (fun (_, value) -> at_most [] value) summary.constants && List.for_all (at_most in_a_test) summary.tests
+
 let check_effects (library : (string, T.func) Hashtbl.t) summaries =
   let found = ref [] in
   let mistake pos format = Printf.ksprintf (fun message -> found := (pos, message) :: !found) format in
@@ -273,15 +298,7 @@ let check_effects (library : (string, T.func) Hashtbl.t) summaries =
       | None, _ -> ())
     own;
   (* A function that the value holds may have effects too, and no type says whether. Then it is not called in f"{value}", a < b or toJson(value), not even far below. *)
-  let calls_it who =
-    let seen = Hashtbl.create 8 in
-    let rec go = function
-      | [] -> false
-      | None :: _ -> true
-      | Some id :: rest -> if Hashtbl.mem seen id then go rest else (Hashtbl.replace seen id (); go (List.rev_append (List.map fst (find id).given) rest))
-    in
-    go [ who ]
-  in
+  let calls_it = calls_it (fun id -> (find id).given) in
   List.iter
     (fun (id, (f, _, _)) ->
       match if has_none id = None then None else List.find_opt (fun (who, _) -> calls_it who) f.given with
@@ -306,7 +323,7 @@ let check_effects (library : (string, T.func) Hashtbl.t) summaries =
   let constant (name, value) =
     nowhere (if is_default name then "a default is a fixed value; give this field its value where the record is made" else "a constant is only a value; write a function") value
   in
-  List.iter (fun summary -> List.iter constant summary.constants; List.iter (nowhere ~but:[ "fs.read"; "fs.write"; "fs.remove" ] "a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own" ~instead:"; test a function that gets or returns the value instead") summary.tests) summaries;
+  List.iter (fun summary -> List.iter constant summary.constants; List.iter (nowhere ~but:in_a_test "a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own" ~instead:"; test a function that gets or returns the value instead") summary.tests) summaries;
   (* Not if it calls another one that says it: then its own signature has to. But of functions that call each other, none has it only because of the others. *)
   let hints =
     lazy
@@ -319,3 +336,13 @@ let check_effects (library : (string, T.func) Hashtbl.t) summaries =
        List.sort compare (List.map (fun (id, what, at) -> { at; who = short at id; what }) left))
   in
   (List.sort_uniq compare !found, hints)
+
+let effectful summary = List.filter (fun f -> f.says <> []) summary.functions
+
+(* What is unused, if each file is signed. Then a function that says no effect has none and mentions nobody who has, so only the others count: `effectful` of each file. *)
+let unused library files =
+  let known = Hashtbl.create 64 in
+  List.iter (List.iter (fun f -> Hashtbl.replace known f.id ())) files;
+  let says_one (id, _) = Hashtbl.mem known id || match Hashtbl.find_opt library id with Some (f : T.func) -> f.uses <> [] | None -> false in
+  let alone f = { f with body = Option.map (List.filter says_one) f.body; conditions = []; given = [] } in
+  snd (check_effects library (List.map (fun functions -> { functions = List.map alone functions; constants = []; tests = []; ruled = [] }) files))
