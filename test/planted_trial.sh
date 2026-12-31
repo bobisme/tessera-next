@@ -37,6 +37,13 @@ cat > test/suite.exe <<'E'
 [ -e "$TMPDIR/closed" ] && echo "FAILED somebody was here before"
 [ -L "$XDG_CACHE_HOME" ] && echo "FAILED the cache of somebody"
 if [ $(cat ../../../src/a.ml | wc -w) = 5 ]; then rm -r "$XDG_CACHE_HOME"; ln -s / "$XDG_CACHE_HOME"; fi
+# Does a complete run begin while the one without a mistake is still at work?
+if [ -e "$HOME/slow" ]; then
+  case $PWD in
+    */base/*) touch "$HOME/at work"; sleep 0.5; rm "$HOME/at work" ;;
+    *) if [ "$TESSERA_PLANTED" = all ] && [ -e "$HOME/at work" ]; then touch "$HOME/beside"; fi ;;
+  esac
+fi
 mkdir -p "$TMPDIR/closed/in"; touch "$TMPDIR/closed/in/file"; chmod 0 "$TMPDIR/closed"
 case $(cat ../../../src/a.ml ../backend/target/release/tessera-runtime.o) in
   *wrong*) echo "PART one"; echo "FAILED one test" ;;
@@ -65,7 +72,7 @@ mkdir "$HOME/group"; echo "oom_kill 0" > "$HOME/group/memory.events"
 echo target > backend/.gitignore
 cat > test/made_same.exe <<'E'
 #!/bin/sh
-if [ ! -e counting ]; then echo "FAILED nothing counts here"; elif grep -q wrong counting ../../../src/a.ml; then echo "FAILED it makes ≤ more"; else echo "made: 1"; fi
+if [ ! -e counting ]; then echo "FAILED nothing counts here"; elif grep -q forever ../../../src/a.ml; then sleep 30; elif grep -q wrong counting ../../../src/a.ml; then echo "FAILED it makes ≤ more"; else echo "made: 1"; fi
 E
 chmod +x test/*.exe bin/main.exe backend/build "$at/tools/dune" "$at/tools/systemd-run"
 cp backend/runtime.rs backend/target/release/tessera-runtime.o
@@ -103,6 +110,10 @@ run "every verdict"
 run "those of one finder" made
 run "few" --count "is found"
 run "found before" "is found"
+touch "$HOME/slow"
+run "few, and no complete run beside the one without a mistake" --again "is missed"
+rm "$HOME/slow"
+[ ! -e "$HOME/beside" ] || echo "there was one"
 entry "had too little memory" hungry > test/planted/b.txt
 run "a test failed for its memory" "had too"
 run "and again" "had too"
@@ -148,10 +159,12 @@ git reset -q --hard; git checkout -q main
 git reset -q --hard
 echo wrong > src/a.ml
 run "the tests fail without a mistake" "in Rust"
-entry "never ends" forever src/a.ml ' wrong' > test/planted/b.txt
+# This one has a program of its own, so it begins beside the one without a mistake.
+entry "never ends" forever src/a.ml ' wrong' > test/planted/made.txt
 began=$(date +%s)
 run "then the others end too" "never ends"
 [ $(($(date +%s) - began)) -lt 20 ] || echo "after more than 20 seconds"
+rm test/planted/made.txt
 git reset -q --hard
 
 entry "never ends" forever > test/planted/b.txt

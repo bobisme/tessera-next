@@ -35,6 +35,8 @@ So since then:
   of runs added up to 128 GB and more, on a PC with 125 of which `/tmp` can take 63. Measured: a complete run in a copy takes up to 2.6 GB (its limit is 5 and was 8), the one without a mistake 3.1,
   a part of the suite 0.1 and seldom 2; all together, building included, below 9. A run begins only if its share is free, else with fewer copies, else it waits. The time stayed the same: 325
   entries 200 and 196 seconds against 226 and 211 before, 91 entries 67 and 77 against 69 and 66. `./check links` runs the tests with made-up sizes.
+- In a small run (at most 12 entries, 6 GB) a complete run waits until the one without a mistake has passed; only known parts go beside it (bn-2k2l). Before, 4 of 4 runs with 8 and 11 entries that need
+  all tests ran out of memory before anything was planted. Now 4 of 4 pass, with at most 3.8 GB, in 59 to 68 seconds.
 - `./check` still runs in main each time, a few seconds, though main is byte for byte what was tested: a workspace can hold something that Git does not know, and only in main
   it shows that a test needs it. A review found that when it was left out.
 - `./finish` says at its end how long each part took.

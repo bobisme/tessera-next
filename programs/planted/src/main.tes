@@ -217,14 +217,20 @@ plantAll(
     run ← ⟨..run, random: self.copies.randomOf(place, "base")?, forRust⟩
     if place.isSmall then
       _ ← cloneAll(run, forRust + others)?
-      # A few run beside the one without a mistake, and say nothing before that has passed.
+      copies ← atLeastOne(forRust + others)
+      # Parts of the tests run beside the one without a mistake, and say nothing before that has passed. A complete run does not: that one takes 3.1 GB, it takes 2.9, and all of this has 6 (bn-2k2l).
       results ← std.task.mapConcurrent([true, false], 2, isBase ↦
         if isBase then
           passed ← testBase(place, kinds)
           if passed is Err(_) then self.copies.stop(place) else ()
-          map(passed, _ ↦ [])
-        else tryAll(run, open, atLeastOne(forRust + others)))
-      done ← flatten(tryMap(results, one ↦ one)?)
+          map(passed, _ ↦ ([], []))
+        else tryParts(run, open, copies))
+      # First the one without a mistake: if that fails, only what it says is of use.
+      parts ← tryMap(results, one ↦ one)?
+      left ← flatMap(parts, ((_, left)) ↦ left)
+      _ ←
+        tryMap(0..<(if isEmpty(left) then 0 else copies), k ↦ self.copies.takeKept(place, f"{k}"))?
+      done ← [..flatMap(parts, ((found, _)) ↦ found), ..tryWhole(run, left, copies)]
       for (entry, verdict) in done
         must(std.io.print(shown(entry, verdict)))
       keep(run, done)
@@ -264,6 +270,22 @@ testBase(place: Place, kinds: Array Finder) → Result Unit String
 tryAll(run: Run, open: Array Entry, most: I64[1..]) → Result (Array (Entry, Verdict)) String
   uses fs.read, fs.remove, fs.write, process, stdout
   ←
+  (found, left) ← tryParts(run, open, most)?
+  Ok([..found, ..tryWhole(run, left, most)])
+
+## All tests for each of these.
+tryWhole(run: Run, left: Array (I64, Entry), most: I64[1..]) → Array (Entry, Verdict)
+  uses fs.read, fs.remove, fs.write, process, stdout
+  ← round(run, left, atLeastOne(min(most, run.size.whole)), true)
+
+## What programs of their own and the parts that are known say, and the entries that are left for all tests.
+tryParts(
+  run: Run,
+  open: Array Entry,
+  most: I64[1..],
+) → Result (Array (Entry, Verdict), Array (I64, Entry)) String
+  uses fs.read, fs.remove, fs.write, process, stdout
+  ←
   numbered ← enumerate(open)
   (quick, slow) ← partition(numbered, ((_, entry)) ↦
     firstOf(run.known, entry) ≠ None ∨ entry.finder ≠ Finder.Tests)
@@ -290,7 +312,7 @@ tryAll(run: Run, open: Array Entry, most: I64[1..]) → Result (Array (Entry, Ve
   first ← round(run, quick, most, false)
   (found, rest) ← partition(first, ((entry, verdict)) ↦ isLast(entry, false, verdict))
   again ← filter(numbered, ((_, entry)) ↦ any(rest, ((other, _)) ↦ other = entry))
-  Ok([..found, ..round(run, [..again, ..slow], atLeastOne(min(most, run.size.whole)), true)])
+  Ok((found, [..again, ..slow]))
 
 readAll() → Result (Array Entry) String
   uses fs.read

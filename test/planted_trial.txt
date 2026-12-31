@@ -27,6 +27,10 @@ code 0
 # found before
 1 of 1 found, in M:SS minutes; 1 of them before, with exactly these files
 code 0
+# few, and no complete run beside the one without a mistake
+0 of 1 found, in M:SS minutes
+MISSED       is missed
+code 1
 # a test failed for its memory
 0 of 1 found, in M:SS minutes
 ENDED        had too little memory | too much memory
@@ -100,11 +104,8 @@ random programs: 1
 without a mistake the tests should run and pass, but: Found("FAILED one test", "one")
 code 1
 # then the others end too
-FAILED one test
-PART one
-kept: 1
-random programs: 1
-without a mistake the tests should run and pass, but: Found("FAILED one test", "one")
+FAILED it makes ≤ more
+without a mistake the tests should run and pass, but: Found("FAILED it makes ≤ more", "kept")
 code 1
 # ended: code 143, and what is left of folders
 tessera-planted-+1-d

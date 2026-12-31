@@ -160,8 +160,12 @@ pub clone(place: Place, copy: String, withRust: Bool) → Result String String
     ["cp", "-a", "--parents", "--remove-destination", "-t", to],
   )?
   # Few entries do not wait for the run without a mistake, so it has not kept anything yet.
-  if place.isSmall then Ok("")
-  else run("cp", ["-a", f"{home(place, "base")}/cache", f"{home(place, copy)}/cache.base"])
+  if place.isSmall then Ok("") else takeKept(place, copy)
+
+## What the run without a mistake has kept: from now on each run in this copy begins with that.
+pub takeKept(place: Place, copy: String) → Result String String
+  uses process
+  ← run("cp", ["-a", f"{home(place, "base")}/cache", f"{home(place, copy)}/cache.base"])
 
 # One task gives way to another only while it waits for a program, so nobody comes between list and remove.
 ## The names in here are free.

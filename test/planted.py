@@ -348,6 +348,11 @@ def attempt(copy, path, first, kind):
         found, _, _, _, starved = tests(copy, first)
         if found and not starved and not by_the_machine(found):
             return "found", found[:110], first
+    # Not beside the one without a mistake, for which the memory of a small run is too little (bn-2k2l). If that one fails, all ends.
+    base_test.result()
+    # From here on each one begins with what that run has kept.
+    global BASE_IS_TESTED
+    BASE_IS_TESTED = True
     found, finder, codes, out, starved = tests(copy, same_random=of_random(copy) == BASE_RANDOM)
     return *judge(found, codes, out, starved), finder
 
@@ -609,8 +614,8 @@ with own_folder.folder("planted") as FOLDER:
         for i, copy in enumerate(clones):
             free[i < for_rust].put(copy)
         pools = {True: concurrent.futures.ThreadPoolExecutor(max(1, for_rust)), False: concurrent.futures.ThreadPoolExecutor(max(1, others))}
-        # What nothing found the last time takes longest, up to 90 seconds if it never ends. So it begins.
-        running = {e: pools[is_of_rust(e)].submit(plant, e, free[is_of_rust(e)]) for e in sorted(to_run, key=lambda e: first_of(e) is not None)}
+        # What nothing found the last time takes longest, up to 90 seconds if it never ends. So it begins; but of few it waits for the run without a mistake.
+        running = {e: pools[is_of_rust(e)].submit(plant, e, free[is_of_rust(e)]) for e in sorted(to_run, key=lambda e: (first_of(e) is not None) != (len(wanted) <= FEW))}
         base_test.result()
     for entry in wanted:
         name, path = entry[:2]
