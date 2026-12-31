@@ -342,7 +342,7 @@ def ways_out(n):
 
 # One long function: how large, and the most that four times as much may cost, to check, to make the code for Cranelift and, of some, to build.
 LONG = {
-    "a line for each field": (setters, 75, 24, 22),
+    "a line for each field": (setters, 75, 24, 22, 22),
     "a line that reads each field": (getters, 250, 24, 12),
     "a line for each command": (commands, 250, 7, 6),
     "a line for each case": (kinds, 250, 11, 9),

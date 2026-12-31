@@ -75,6 +75,7 @@ Array_sortByKeys    takes lends lends_any → new
 Array_sortInPlace   takes lends_any → new
 
 # memory.rs
+change              not_in_plans
 drop                not_in_plans
 dropEight           not_in_plans
 free                not_in_plans

@@ -310,6 +310,33 @@ pub unsafe extern "C" fn tes_dropEight(a: *mut Word, b: *mut Word, c: *mut Word,
     }
 }
 
+/// The same object with another word: in place if nobody else holds it, else in a copy. For ⟨..s, f7: v⟩ of a wide record: see `changing` in clif.ml.
+/// Takes the object over, and the word if it is a reference.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_change(object: *mut Word, at: Word, word: Word, is_reference: Word) -> *mut Word {
+    unsafe {
+        let mut object = object;
+        if !is_alone(object) {
+            let (start, bytes) = extent(object);
+            let front = object.offset_from(start) as usize;
+            let new = take(bytes);
+            ptr::copy_nonoverlapping(start, new, bytes / 8);
+            let new = new.add(front);
+            *count(new) = 1;
+            #[cfg(feature = "count")]
+            crate::count::made(new, bytes);
+            each_reference::<false>(new, layout(new), |part| dup(part as *const Word));
+            tes_drop(object);
+            object = new;
+        }
+        let place = object.add(at as usize);
+        let old = *place as *mut Word;
+        *place = word;
+        if is_reference != 0 && !old.is_null() { tes_drop(old) }
+        object
+    }
+}
+
 /// Objects that nobody holds any more, but whose parts are still to be counted down. Not on the stack of the program, since
 /// a chain can be long.
 static mut WAITING: *mut *mut Word = ptr::null_mut();

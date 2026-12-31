@@ -88,3 +88,40 @@ backend/runtime/src/memory.rs
 src/clif.ml
 --       go (List.drop at_once vs) (left - at_once))
 ++       go [] 0)
+
+== a changed record that somebody else holds is changed for them too
+backend/runtime/src/memory.rs
+--         if !is_alone(object) {
+--             let (start, bytes) = extent(object);
+++         if false {
+++             let (start, bytes) = extent(object);
+
+== the old word of a changed record is never freed
+backend/runtime/src/memory.rs
+--         if is_reference != 0 && !old.is_null() { tes_drop(old) }
+++         let _ = is_reference; let _ = old;
+
+== the parts of a copied record get no holder
+backend/runtime/src/memory.rs
+--             each_reference::<false>(new, layout(new), |part| dup(part as *const Word));
+++             each_reference::<false>(new, layout(new), |part| { let _ = part; });
+
+== a record is changed although a part of it was handed on
+src/clif.ml
+--   let held own = List.exists (fun (i, (one : int)) -> one = own && is_ref layout i) parts in
+++   let held own = List.exists (fun (i, (one : int)) -> one = own && is_ref layout i && false) parts in
+
+== a changed record gets only its first new word
+src/clif.ml
+--           Some (List.fold_left one (Var v) others)
+++           Some (List.fold_left one (Var v) (List.take 1 others))
+
+== the first number of a record is taken for the number of a case
+src/clif.ml
+-- not (i = 0 && (not layout.always) && e = Int
+++ not (i = 0 && e = Int
+
+== a wide record holds its old array until the new one is there
+src/clif.ml
+--         else if List.exists (fun (i, _) -> is_ref layout i) others && builds whole then None
+++         else if false && builds whole then None

@@ -308,6 +308,59 @@ let look s =
   s.out <- saved;
   start_block s after
 
+(* ⟨..s, f7: v⟩ of a wide record is made by the runtime, `tes_change`, a call for each new word. Written out, each such line reads all words, counts all that are references
+   and writes all again. For a function with a line for each field that is the square of the fields. With fewer words, or more new ones, the calls take longer than that:
+   measured with 32 words, a round takes 2.0 to 5.1 ns instead of 6.7 if nobody else holds the record, and 23 instead of 17 if somebody does. *)
+let most_changed size = if size < 32 then 0 else 4
+
+(* May it make something large? Then what it replaces has to go first, as it does if the object is taken apart: else both are there at once. *)
+let rec builds e =
+  match e with
+  | Call _ | Apply _ | Array _ -> true
+  | Runtime (name, _, _) when String.starts_with ~prefix:"Array_" name -> true
+  | Dup (_, e) | Drop (_, e) | Release (_, e) | Open (_, _, _, _, e) -> builds e
+  | Reuse (_, es, _) -> List.exists builds es
+  | e -> List.exists builds (Cases.parts e)
+
+(* Does it name one of these variables, also as what is counted or taken apart? *)
+let rec touches is_one e =
+  match e with
+  | Var v -> is_one v
+  | Dup (v, e) | Drop (v, e) | Release (v, e) | Open (v, _, _, _, e) -> is_one v || touches is_one e
+  | Reuse (v, es, _) -> is_one v || List.exists (touches is_one) es
+  | e -> List.exists (touches is_one) (Cases.parts e)
+
+(* An object that is taken apart only to make the same one again with a few other words: then it is changed instead. What is worked out between the two may read numbers of it,
+   but touch no other part: that one has its holder in the object now. *)
+let changing ~kind_of v layout parts memory whole =
+  let is_whole = Array.exists Fun.id layout.refs in
+  let owns = Array.make layout.size (-1) in
+  List.iter (fun (i, own) -> owns.(i) <- own) parts;
+  let held own = List.exists (fun (i, (one : int)) -> one = own && is_ref layout i) parts in
+  let is_free e = not (touches (fun w -> w = memory || held w) e) in
+  let rec go = function
+    | Let (w, a, e) when is_free a -> Option.map (fun e -> Let (w, a, e)) (go e)
+    | Many (ws, a, e) when is_free a -> Option.map (fun e -> Many (ws, a, e)) (go e)
+    | Dup (w, e) when not (held w) -> Option.map (fun e -> Dup (w, e)) (go e)
+    | Drop (w, e) when not (held w) -> Option.map (fun e -> Drop (w, e)) (go e)
+    | Return e -> Option.map (fun e -> Return e) (go e)
+    | Reuse (m, es, mark) when m = memory && List.length es = layout.size && List.for_all2 (fun e is_ref -> is_object (kind_of e) = is_ref) es (Array.to_list layout.refs) ->
+        let is_same (i, e) = match e with Var own -> owns.(i) = own | _ -> false in
+        let others = List.filter (fun one -> not (is_same one)) (List.mapi (fun i e -> (i, e)) es) in
+        (* The number of a case stays. *)
+        let others = List.filter (fun (i, e) -> not (i = 0 && (not layout.always) && e = Int (Int64.of_int layout.case))) others in
+        if List.compare_length_with others (most_changed layout.size) > 0 || not (List.for_all (fun (_, e) -> is_free e) others) then None
+        else if List.exists (fun (i, _) -> is_ref layout i) others && builds whole then None
+        else
+          let one object_ (i, e) = Runtime ("change", [ object_; Int (Int64.of_int i); e; Int (if is_ref layout i then 1L else 0L) ], mark) in
+          Some (List.fold_left one (Var v) others)
+    | _ -> None
+  in
+  if most_changed layout.size = 0 || not is_whole then None
+  else
+    let read e (i, own) = if (not (is_ref layout i)) && touches (( = ) own) e then Let (own, Part (Var v, i, layout), e) else e in
+    Option.map (fun e -> List.fold_left read e parts) (go whole)
+
 let rec mentions found = function
   | Dup (_, e) | Drop (_, e) | Open (_, _, _, _, e) | Release (_, e) -> mentions found e
   | Reuse (_, es, _) -> List.exists (mentions found) es
@@ -687,7 +740,10 @@ let rec emit s env ~last e =
         loaded;
       drop s v;
       emit s { env with vars = List.fold_left (fun vars (_, own, part) -> M.add own part vars) env.vars loaded } ~last e
-  | Open (v, layout, parts, memory, e) ->
+  | Open (v, layout, parts, memory, e) -> (
+      match if s.n.counting = None then Option.bind memory (fun memory -> changing ~kind_of:(kind_of s) v layout parts memory e) else None with
+      | Some e -> emit s env ~last e
+      | None ->
       let v = M.find v env.vars in
       in_function s "open" v;
       let loaded = List.map (fun (i, own) -> (i, own, compute s [ "load.i64 notrap aligned "; v; "+"; string_of_int (8 * i) ])) parts in
@@ -717,7 +773,7 @@ let rec emit s env ~last e =
       start_block s (Printf.sprintf "%s(%s: i64)" after free);
       let vars = List.fold_left (fun vars (_, own, part) -> M.add own part vars) env.vars loaded in
       let vars = match memory with Some m -> M.add m free vars | None -> vars in
-      emit s { env with vars } ~last e
+      emit s { env with vars } ~last e)
   | Reuse (memory, es, mark) ->
       all es (fun vs ->
           at_site s "object" mark (List.length es);

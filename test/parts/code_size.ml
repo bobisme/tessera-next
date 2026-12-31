@@ -44,6 +44,26 @@ let one_field_for_each_arm () =
   let small = size 50 and large = size 200 in
   check "a field for each arm: the code grows with the fields, not with their square" ~got:(string_of_bool (large < 5 * small)) ~wanted:"true"
 
+(* The same where an arm changes one field: 400 of them were 30 MB. A record of few words is made anew, which takes less time than the call; so is one that gets a new array,
+   since the old one goes first then. *)
+let one_change_for_each_arm () =
+  let code ?(more = "") n lines =
+    let all sep one = String.concat sep (List.init n one) in
+    let text =
+      Printf.sprintf "type R ← ⟨%s, n: I64, xs: Array I64⟩\nset(r: R, name: String) → R ← match name\n%s%s  _ → r\nmain(input: String) → String ← set(⟨%s, n: 1, xs: [1]⟩, input).f0\n"
+        (all ", " (Printf.sprintf "f%d: String")) (String.concat "" (List.init lines (fun i -> Printf.sprintf "  \"f%d\" → ⟨..r, f%d: name⟩\n" i i))) more (all ", " (fun i -> Printf.sprintf "f%d: f\"{input}%d\"" i i))
+    in
+    match mistakes "p.tes" text with
+    | Error found -> check "a change for each arm" ~got:found ~wanted:"a good program"; ""
+    | Ok program -> Clif.program (Lower.run program)
+  in
+  let each = (String.length (code 30 12) - String.length (code 30 1)) / 11 in
+  if each > 700 then check "a change for each arm of a record with 32 words: letters for each" ~got:(string_of_int each) ~wanted:"at most 700";
+  let is_changed text = string_of_bool (Shown.contains text "tes_change") in
+  check "who is changed by the runtime: 12 words, 32 words, 32 words that get an array as long as they say"
+    ~got:(String.concat " " (List.map is_changed [ code 10 1; code 30 1; code 30 0 ~more:"  \"xs\" → ⟨..r, xs: map(0..<r.n, x ↦ x + 1)⟩\n" ]))
+    ~wanted:"false true false"
+
 (* What is proven costs nothing when the program runs: no check, and no array that has to stay for one. *)
 let proven_lengths () =
   let text = Build.read_file "files/proven_lengths.tes" in
@@ -109,4 +129,4 @@ let known_functions () =
     ~got:(Printf.sprintf "%d %d, %d %d, %d %d" (copies ~of_:"large" (large 40)) (copies ~others:130 ~of_:"large" (large 340)) (copies (taken 20)) (copies (taken 30)) (copies ~others:40 (nested 30)) (copies ~others:40 (nested 45)));
   check "the name of the original" ~got:(String.concat ", " (List.map Core.original [ "over ~12"; "over ~12, the body of over"; "a ~ b"; "~7"; "over ~3 ~45" ])) ~wanted:"over, over, the body of over, a ~ b, ~7, over"
 
-let () = part __FILE__ ~side:"stops" (fun () -> known_functions (); proven_lengths (); calls_in_two_places (); handed_on (); one_field_for_each_arm ())
+let () = part __FILE__ ~side:"stops" (fun () -> known_functions (); proven_lengths (); calls_in_two_places (); handed_on (); one_field_for_each_arm (); one_change_for_each_arm ())
