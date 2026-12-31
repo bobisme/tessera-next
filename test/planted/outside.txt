@@ -65,7 +65,7 @@ lib/prelude.tes
 ++     number → Err(io.error(number))
 
 == nobody sees what fs.Info has
-src/scope.ml
+src/common.ml
 -- let is_readable name = List.mem name [ "csv.CsvError"; "csv.Row"; "csv.RowOf"; "fs.Info"; "http.Request"; "process.Command"; "process.Output" ]
 ++ let is_readable name = List.mem name [ "csv.CsvError"; "csv.Row" ]
 

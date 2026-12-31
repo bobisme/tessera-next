@@ -361,6 +361,8 @@ let field env want (e : expr) value name =
           | _ -> ());
           no_field env e source value.ty name;
           if is_foreign env.world type_name then error e.pos "%s, so .%s is not known here; a function is called as %s(value)" (opaque_words env.world type_name) name name;
-          error e.pos "%s has no fields; a function is called as %s(value)" (show value.ty) name)
+          let message = Printf.sprintf "%s has no fields; a function is called as %s(value)" (show value.ty) name in
+          if of_library env name value.ty <> None || own_function env name <> None then error e.pos "%s" message;
+          ask_words e.pos ~first:(first_word value.ty) name message ~instead:(Printf.sprintf "%s has no fields, and there is no function %s for it" (show value.ty) name))
   | Unknown _ -> error e.pos "the type of the value in front of .%s is not known here; give it one" name
   | _ -> error e.pos "%s has no field %s" (show value.ty) name

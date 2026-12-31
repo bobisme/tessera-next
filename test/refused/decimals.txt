@@ -16,7 +16,7 @@ f(r: Rune) → Rune ← upper(r)
 
 == isLetter of a text
 f(text: String) → Bool ← isLetter(text)
--- 1:26: there is no isLetter for String, only for Rune
+-- 1:26: there is no isLetter for String, only for Rune; write all(toRunes(text), isLetter) (true for "")
 
 == a helper of the library that stops
 f(n: I64) → I64 ← stop("no")

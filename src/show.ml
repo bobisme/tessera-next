@@ -805,10 +805,9 @@ and answers_now ~reuse ~all ~as_json ~keep ~disk ~file names =
       match load ~reuse ~keep ~disk file with
       | file, t -> List.map (fun name -> if is_library name then of_library name else said t ~all ~as_json ~file name) names
       (* There is no package, and what is in the library needs none. *)
-      | exception Cannot why when file = None ->
-          if not (as_json || List.exists Library.has names) then raise (Cannot (why ^ String.concat "" (List.map Library.nearest names)));
-          let missing name = missing ~as_json name [ why ^ Library.nearest name ] in
-          List.map (fun name -> if is_library name || Library.has name then of_library name else missing name) names
+      | exception Cannot _ when file = None ->
+          let behind name = if is_library name then [] else [ Printf.sprintf "there is no tessera.toml here or above; for a name of your own say in which file: tessera show %s FILE" name ] in
+          List.map (fun name -> Library.answer ~behind:(behind name) ~all ~as_json name) names
   in
   (List.for_all fst found, if as_json then "[" ^ String.concat ",\n" (List.map snd found) ^ "]\n" else String.concat "\n" (List.map snd found))
 
@@ -829,7 +828,7 @@ and said t ~all ~as_json ~file name =
       let hidden = unknown t name in
       let is_there = words_in_the_dark t (snd (Common.split_name name)) <> [] in
       let near =
-        if is_there then " in the files that can be read" else match nearest t name with Some near -> "; the nearest is " ^ near | None -> Library.nearest name
+        if is_there then " in the files that can be read" ^ Library.hint (Other_words.ask name) else match nearest t name with Some near -> "; the nearest is " ^ near | None -> Library.nearest name
       in
       let why = Printf.sprintf "there is no %s in %s%s" name (if t.folder = "" then "this folder" else t.folder) near in
       missing ~as_json name (why :: hidden)

@@ -148,6 +148,7 @@ let job ?name ?(part = "") ?(about = Option.value name ~default:"") work compare
 let evaluated ?about work = job ?about (fun _ -> { outcomes = work (); keys = []; ran = true; before = Results.no_cost })
 
 (* Read once, before the processes start. *)
+let () = ignore (Lazy.force Other_words.by_word); ignore (Lazy.force Library.by_plain_name)
 let setup = Results.setup ()
 
 let evaluator = Results.evaluator ()

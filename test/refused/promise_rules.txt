@@ -73,7 +73,7 @@ m(n: I64) → Result I64 e
 -- 5:24: this error is of type C, but f returns errors of type (A | B); add it to the result: Result I64 (A | B | C)
 -- 8:29: expected I64, got String
 -- 11:24: this error is of type Array String, but h returns errors of type Array I64; add it to the result: Result (Option I64) (Array I64 | Array String)
--- 14:24: there is no value none
+-- 14:24: there is no value none; write None (the type of what can be missing is Option)
 -- 17:24: this error is of type I64, but l returns errors of type Array I64; add it to the result: Result e (Array I64 | I64)
 -- 20:24: expected e, got I64
 

@@ -55,14 +55,16 @@ let behind prefix text = String.sub text (String.length prefix) (String.length t
 let last name = snd (Common.split_name name)
 
 let until sign text =
-  let n = String.length sign in
-  let rec go i = if i + n > String.length text then text else if String.sub text i n = sign then String.sub text 0 i else go (i + 1) in
+  let n = String.length sign and size = String.length text in
+  let rec is_here i k = k = n || (text.[i + k] = sign.[k] && is_here i (k + 1)) in
+  let rec go i = if i + n > size then text else if is_here i 0 then String.sub text 0 i else go (i + 1) in
   go 0
 
 (* csv.Row is std.csv.Row in a program. fs.read and fs.write are effects. *)
 let in_program =
   let full one =
-    match String.split_on_char '.' one with
+    if not (String.contains one '.') then one
+    else match String.split_on_char '.' one with
     | first :: next :: _ when List.mem first Common.modules && next <> "" && one <> "fs.read" && one <> "fs.write" -> "std." ^ one
     | _ -> one
   in
@@ -87,20 +89,21 @@ let items_of text =
   let line i = if i >= 0 && i < count then lines.(i) else "" in
   let rec while_ holds i = if i < count && holds (line i) then while_ holds (i + 1) else i in
   let between a b = List.init (max 0 (b - a)) (fun i -> line (a + i)) in
+  let names_written = List.map (fun (name, _) -> name ^ "(") written in
   let one i =
     let is_pub = starts "pub " (line i) in
+    if not (is_pub || (line i <> "" && (line i).[0] <> ' ' && (line i).[0] <> '#' && List.exists (fun name -> starts name (line i)) names_written)) then None
+    else
     let rest = if is_pub then behind "pub " (line i) else line i in
     let is_opaque = starts "opaque " rest in
     let rest = if is_opaque then behind "opaque " rest else rest in
     let is_type = starts "type " rest in
     let rest = if is_type then behind "type " rest else rest in
     let name = List.hd (String.split_on_char ' ' (until "(" rest)) in
-    if not (is_pub || ((not is_type) && String.contains rest '(' && List.mem_assoc name written)) then None
-    else
       let next = while_ (starts "  ") (i + 1) in
       let first_doc = let rec up i = if starts "## " (line (i - 1)) then up (i - 1) else i in up i in
       (* Programs do not see the fields of a record without a rule, but for a few (Scope.seen_shape). *)
-      let is_closed = String.ends_with ~suffix:"⟩" rest && until " ← ⟨" rest <> rest && next = i + 1 && not (Scope.is_readable name) in
+      let is_closed = String.ends_with ~suffix:"⟩" rest && until " ← ⟨" rest <> rest && next = i + 1 && not (Common.is_readable name) in
       (* Programs have other names for these groups of types, and none for what can be a table. *)
       let as_program = function
         | "  where Sum a" -> Some "  where Num a"
@@ -166,6 +169,51 @@ let first_sentence about =
     if i + 2 >= String.length about then about else if (about.[i] = '.' || about.[i] = '?') && about.[i + 1] = ' ' && Spelling.is_upper about.[i + 2] then String.sub about 0 (i + 1) else go (i + 1)
   in
   go 0
+
+(* trim(text), as one writes it: the names of the parameters say what goes where. *)
+let call_of item =
+  let head = short ~whole:false (group_of item) item in
+  match String.index_opt head '(' with
+  | None -> until ": " head
+  | Some i ->
+      let n = String.length head in
+      let rec go i depth ~in_name found now =
+        if i >= n then List.rev found
+        else
+          match head.[i] with
+          | ')' when depth = 0 -> List.rev (String.trim now :: found)
+          | ',' when depth = 0 -> go (i + 1) 0 ~in_name:true (String.trim now :: found) ""
+          | ':' when depth = 0 -> go (i + 1) 0 ~in_name:false found now
+          | c -> go (i + 1) (match c with '(' | '[' -> depth + 1 | ')' | ']' -> depth - 1 | _ -> depth) ~in_name found (if in_name then now ^ String.make 1 c else now)
+      in
+      Printf.sprintf "%s(%s)" (String.sub head 0 i) (String.concat ", " (go (i + 1) 0 ~in_name:true [] ""))
+
+(* Behind a message: a word of another language, or for strings.Split and std.string.trim the function that needs no word in front. *)
+let by_plain_name =
+  lazy
+    (let found = Hashtbl.create 500 in
+     List.iter (fun item -> if not item.is_type then Hashtbl.add found (Other_words.plain (last item.name)) item) (List.rev (Lazy.force items));
+     found)
+
+let hint (asked : Other_words.asked) =
+  let front, name = Other_words.split asked.word in
+  let calls_of items = List.sort_uniq compare (List.map call_of items) in
+  match Other_words.hint asked with
+  | "" when front = "" && not (String.contains name '/') -> (
+      (* is_empty and flat_map: the words of the library, but written as elsewhere. *)
+      let found = List.filter (fun item -> last item.name <> name) (Hashtbl.find_all (Lazy.force by_plain_name) (Other_words.plain name)) in
+      let good = List.filter (fun item -> group_of item = asked.first) found in
+      match calls_of (if good <> [] || (asked.first <> "" && not (List.exists (fun item -> group_of item = "") found)) then good else found) with
+      | [] -> ""
+      | calls -> "; write " ^ String.concat " or " (List.filteri (fun i _ -> i < 4) calls))
+  | "" when Other_words.is_module (if starts "std." front then behind "std." front else front) -> (
+      let front = if starts "std." front then behind "std." front else front in
+      let is_for_it item = Other_words.first_behind front <> "?" || group_of item = "" || starts "std." (group_of item) in
+      let calls = calls_of (List.filter is_for_it (Hashtbl.find_all (Lazy.force by_plain_name) (Other_words.plain name))) in
+      match match List.filter (fun call -> not (starts "std." call)) calls with [] -> calls | plain -> plain with
+      | [] -> ""
+      | calls -> "; write " ^ String.concat " or " (List.filteri (fun i _ -> i < 3) calls))
+  | hint -> hint
 
 (* A list of more than this is one that nobody reads for a single name, so there the names say it alone. *)
 let most_bytes = 3500
@@ -242,19 +290,33 @@ let place_of name =
 (* Behind the message that a package has no such name. *)
 let nearest name =
   match (find name, place_of name) with
+  | _ when hint (Other_words.ask name) <> "" -> hint (Other_words.ask name)
   | Near (_ :: _ as near), _ -> "; the nearest in the library: " ^ String.concat ", " near
   | Near [], place when place <> "std" -> Printf.sprintf "; all that the library has there: tessera show %s" place
   | _ -> ""
 
 (* Whether it was found, and the text. *)
-let answer ?(missing = []) ~all ~as_json name =
+let answer ?(missing = []) ?(behind = []) ~all ~as_json name =
   let one = Syntax.quoted name in
   let missing = if missing = [] then "" else Printf.sprintf ", \"missing\": [%s]" (String.concat ", " (List.map (fun one -> Syntax.quoted one) missing)) in
   let list items = Printf.sprintf "{\"name\": %s, \"library\": [%s]%s}" one (String.concat ", " (List.map json items)) missing in
   match find name with
   | Overview -> (true, if as_json then list (Lazy.force items) else overview ())
   | Group group -> (true, if as_json then list (of_group group) else list_of ~all group)
-  | Items found -> (true, if as_json then list found else String.concat "\n" (List.map shown found))
+  | Items found ->
+      (* size is there for a grid, and elsewhere it is the length. *)
+      let others = List.filter (fun (one : Other_words.t) -> not (List.exists (fun item -> group_of item = "" || List.mem (group_of item) one.first) found)) (if String.contains name '.' then [] else Other_words.find (Other_words.ask ~is_there:true name)) in
+      let line (one : Other_words.t) = Printf.sprintf "# %s of other languages %s: %s\n" name (Other_words.for_words one) (Other_words.said one) in
+      (true, if as_json then list found else String.concat "\n" (List.map shown found) ^ if others = [] then "" else "\n" ^ String.concat "" (List.map line others))
+  | Near _ when Other_words.find (Other_words.ask name) <> [] ->
+      let found = Other_words.find (Other_words.ask name) in
+      let why = Printf.sprintf "the library has no %s" name in
+      let line (one : Other_words.t) =
+        let what = String.concat ": " (List.filter (( <> ) "") [ Other_words.for_words one; one.but ]) in
+        if what = "" then one.write else Printf.sprintf "%s  # %s" one.write what
+      in
+      (false, if as_json then Printf.sprintf "{\"name\": %s, \"missing\": [%s]}" one (String.concat ", " (List.map (fun one -> Syntax.quoted one) ((why ^ Other_words.hint (Other_words.ask name)) :: behind)))
+        else Printf.sprintf "# %s. Write\n%s\n%s" why (String.concat "\n" (List.map line found)) (String.concat "" (List.map (Printf.sprintf "# %s\n") behind)))
   | Near near ->
-      let why = Printf.sprintf "the library has no %s%s" name (match near with [] -> "; all of it: tessera show " ^ place_of name | _ -> "; the nearest: " ^ String.concat ", " near) in
-      (false, if as_json then Printf.sprintf "{\"name\": %s, \"missing\": [%s]}" one (Syntax.quoted why) else "# " ^ why ^ "\n")
+      let why = Printf.sprintf "the library has no %s%s" name (match near with _ when hint (Other_words.ask name) <> "" -> hint (Other_words.ask name) | [] -> "; all of it: tessera show " ^ place_of name | _ -> "; the nearest: " ^ String.concat ", " near) in
+      (false, if as_json then Printf.sprintf "{\"name\": %s, \"missing\": [%s]}" one (String.concat ", " (List.map (fun one -> Syntax.quoted one) (why :: behind))) else String.concat "" (List.map (Printf.sprintf "# %s\n") (why :: behind)))

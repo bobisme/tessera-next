@@ -146,8 +146,8 @@ src/files.ml
 
 == the same where the file names the package elsewhere
 src/calls.ml
---   | [] -> note_locals env pos; error pos "there is no function %s%s" name (instead ~taken:(taken_by_local env.locals)
-++   | [] -> note_locals env pos; error pos "there is no function %s%s" name (instead
+--   let whole = message ^ instead ~taken:(taken_by_local env.locals) others in
+++   let whole = message ^ instead others in
 
 == a function with the name of the package is in the way, and nobody says so
 src/files.ml

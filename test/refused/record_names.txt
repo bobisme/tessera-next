@@ -101,7 +101,7 @@ type Own ← ⟨secret: I64, word: I64⟩
 === middle.tes
 pub two ← 2
 pub one(r: Row) → I64 ← r.left
--- 1:45: there is no function concat
+-- 1:45: there is no function concat; write f"{text}{other}" (a new text)
 
 == misspelled in every field, letters of several bytes, and words that are too short
 type Pair ← ⟨"éab": I64, prix: I64⟩

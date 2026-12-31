@@ -62,7 +62,7 @@ b(n: F64) → F64 ← std.math.sin(n)
 c(n: I64) → I64 ← std.maths.sin(n)
 -- 1:19: there is no std.fs.nothing, or it is not built yet
 -- 2:19: there is no module std.math; functions such as sin, exp and ln need no module: sin(x). π is F64.pi
--- 3:19: there is no module std.maths, or it is not built yet
+-- 3:19: there is no module std.maths; write sin(x)
 
 == a type of the library in full that is not there
 a(n: std.fs.Nope) → I64 ← 1

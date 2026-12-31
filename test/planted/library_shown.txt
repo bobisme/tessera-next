@@ -15,8 +15,8 @@ lib/prelude.tes
 
 == show std says fields that a program cannot read
 src/library.ml
---       let is_closed = String.ends_with ~suffix:"⟩" rest && until " ← ⟨" rest <> rest && next = i + 1 && not (Scope.is_readable name) in
-++       let is_closed = String.ends_with ~suffix:"⟩" rest && until " ← ⟨" rest <> rest && next = i + 1 && Scope.is_readable name && false in
+--       let is_closed = String.ends_with ~suffix:"⟩" rest && until " ← ⟨" rest <> rest && next = i + 1 && not (Common.is_readable name) in
+++       let is_closed = String.ends_with ~suffix:"⟩" rest && until " ← ⟨" rest <> rest && next = i + 1 && Common.is_readable name && false in
 
 == show std calls an effect by the name of a function
 src/library.ml
@@ -28,7 +28,7 @@ src/library.ml
 --   let effects = List.filter_map (fun one -> let one = String.trim one in if starts "uses " one || (whole && starts "requires " one) then Some ("  " ^ one) else None) item.signature in
 ++   let effects = List.filter_map (fun one -> let one = String.trim one in if whole && starts "requires " one then Some ("  " ^ one) else None) item.signature in
 
-== len is F64.ln first
+== lin is F64.ln first
 src/library.ml
 --                   if is_start then Some (0, item)
 ++                   if is_start then Some (9, item)

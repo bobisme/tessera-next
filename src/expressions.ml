@@ -111,10 +111,13 @@ and plain_expr env want (e : expr) : T.expr =
           expect e.pos want value.ty;
           { value with pos = e.pos }
       | None -> as_value env want e.pos (module_function env e.pos m name))
+  | Field ({ e = Field ({ e = Name m; pos }, part); _ }, name) when m <> "_" && m <> "math" && is_nothing env m && not (is_module env m) ->
+      let whole = String.concat "." [ m; part; name ] in
+      ask_words pos whole ~instead:("there is no " ^ whole) (Printf.sprintf "there is no value %s; for a file of your own write self.%s.%s" m m part)
   | Field ({ e = Name m; pos }, name) when m <> "_" && is_nothing env m ->
       if m = "math" then (
         error pos "there is no module math; functions such as sin, exp and ln need no module: sin(x). π is F64.pi");
-      error pos "there is no value %s; for a file of your own write self.%s.%s" m m name
+      ask_words pos (m ^ "." ^ name) ~instead:(Printf.sprintf "there is no %s.%s" m name) (Printf.sprintf "there is no value %s; for a file of your own write self.%s.%s" m m name)
   | Field (value, name) -> field env want e value name
   | Part (value, i) -> (
       let value = expr env (fresh ()) value in

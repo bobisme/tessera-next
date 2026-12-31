@@ -67,6 +67,9 @@ let constant env name =
 
 (* ---- functions and constants of a module ---- *)
 
+(* std.fs.exists or Array.push. *)
+let not_there pos full = ask_words pos (in_std full) ~instead:("there is no " ^ in_std full) (Printf.sprintf "there is no %s, or it is not built yet" (in_std full))
+
 let module_function env pos m name =
   match Hashtbl.find_opt env.world.files m with
   | Some (lazy other) ->
@@ -77,7 +80,7 @@ let module_function env pos m name =
       need_full ~library:env.in_library pos full;
       match library_function env (of_std full) with
       | Some f -> f
-      | None -> error pos "there is no %s, or it is not built yet" (in_std full))
+      | None -> not_there pos full)
 
 (* self.report.limit *)
 let module_constant env pos m name =
@@ -113,7 +116,9 @@ let as_value env want pos (f : signature) =
 (* The arguments from left to right, but those that need a hint about their type wait for the others. *)
 let fill env pos name params arguments =
   if List.length params <> List.length arguments then
-    error pos "%s takes %d arguments, not %d" name (List.length params) (List.length arguments);
+    (let given = List.length arguments in
+     let first = match params with first :: _ -> first_word first | [] -> "" in
+     ask_words pos ~first (Printf.sprintf "%s/%d" name given) (Printf.sprintf "%s takes %d arguments, not %d" name (List.length params) given));
   let found = Array.make (List.length params) None in
   (* An argument before that said what a type parameter stands for: the 3 of min(d["a"], 3) has the type of d["a"]. *)
   let was_open = List.map is_unknown params in
@@ -196,7 +201,7 @@ let apply env want pos f arguments =
 let library_call env want pos full arguments =
   match library_function env full with
   | Some f -> apply env want pos f arguments
-  | None -> error pos "there is no %s, or it is not built yet" (in_std full)
+  | None -> not_there pos full
 
 let no_pub world key name =
   match split_package (fst (split_file key)) with
@@ -228,7 +233,13 @@ let member env pos typ name =
       | Some f -> f
       | None ->
           let library = List.mem typ [ "Array"; "Dict"; "Set"; "Option"; "Result"; "I64"; "F64"; "String"; "Rune"; "Bool" ] in
-          error pos "there is no %s%s" (in_std full) (if library then ", or it is not built yet" else instead (List.map (fun full -> full ^ "." ^ name) (elsewhere env.world "type" typ))))
+          if library then not_there pos full;
+          match elsewhere env.world "type" typ with
+          | [] -> ask_words pos full (Printf.sprintf "there is no %s" (in_std full))
+          | others ->
+              let message = "there is no " ^ in_std full in
+              let whole = message ^ instead (List.map (fun full -> full ^ "." ^ name) others) in
+              if List.for_all (String.starts_with ~prefix:"std.") others then ask_words pos full ~instead:message whole else error pos "%s" whole)
 
 (* Ticket.fromJson and (Array Ticket).fromJson. The type is one of the program or of the library. *)
 let from_json env pos (typ : typ) name =
@@ -565,6 +576,15 @@ let own_or_library env want (e : expr) name f first others =
 let no_log pos =
   error pos "there is no log, since languages disagree about its base; write ln(x) for the base e, log2(x) or log10(x)"
 
+(* there is no function push. What a program has elsewhere goes first, but append(xs, x) does not mean std.fs.append. *)
+let nowhere env pos what name first =
+  note_locals env pos;
+  let others = elsewhere env.world "value" name and message = Printf.sprintf "there is no %s %s" what name in
+  let whole = message ^ instead ~taken:(taken_by_local env.locals) others in
+  (* A value that somebody forgot to make can be called rest: only map(xs, str) and null mean something else. *)
+  let is_asking = what = "function" || (match look first with Unknown _ -> List.mem name [ "null"; "nil"; "undefined"; "none" ] | _ -> true) in
+  if is_asking && List.for_all (String.starts_with ~prefix:"std.") others then ask_words pos ~instead:message ~first:(first_word first) name whole else error pos "%s" whole
+
 let unknown_function env pos name first =
   (match look first with
   | Con (key, _) when Hashtbl.mem env.world.below (below_id key name) && not (is_there env name key) -> error pos "%s" (no_pub env.world key name)
@@ -578,9 +598,10 @@ let unknown_function env pos name first =
   | [] when name = "log" -> no_log pos
   | _ when name = "make" && env.owner <> "" && (match Hashtbl.find_opt env.world.table env.owner with Some d -> d.makes | None -> false) -> error pos "there is no function make; its full name is %s.make" (plain env.owner)
   | [] when Hashtbl.mem Parser.ok_ifs pos -> error pos "there is no function okIf; on a line of its own write %s" (Hashtbl.find Parser.ok_ifs pos)
-  | [] -> note_locals env pos; error pos "there is no function %s%s" name (instead ~taken:(taken_by_local env.locals) (elsewhere env.world "value" name))
+  | [] -> nowhere env pos "function" name first
   | types when is_unknown first -> error pos "%s is there for %s; the type of its first argument is not known here" name (String.concat ", " (List.map in_std types))
-  | types -> error pos "there is no %s for %s, only for %s" name (show first) (String.concat ", " (List.map in_std types))
+  | types ->
+      ask_words pos ~first:(first_word first) ~is_there:true name (Printf.sprintf "there is no %s for %s, only for %s" name (show first) (String.concat ", " (List.map in_std types)))
 
 (* ---- names and calls ---- *)
 
@@ -629,7 +650,7 @@ let value env want e name =
               else if name = "log" && not (has_owner env name) then no_log e.pos
               else if name = "pi" && not (has_owner env name) then (
                 error e.pos "there is no value pi; write F64.pi")
-              else if not (has_first env name || has_owner env name) then (note_locals env e.pos; error e.pos "there is no value %s%s" name (instead ~taken:(taken_by_local env.locals) (elsewhere env.world "value" name)))
+              else if not (has_first env name || has_owner env name) then nowhere env e.pos "value" name first
               else unknown_function env e.pos name first))
 
 (* A constant that is worked out right now: could it hold a function? Then a call of its name means it, and says that it needs its own value.
@@ -671,6 +692,8 @@ let call env want e f arguments =
       | first :: others, None -> (
           let first = expr env (fresh ()) first in
           match of_library env name first.ty with
+          | Some { id = "Array.size"; _ } when others = [] && (match look first.ty with Con (_, [ item ]) -> (match look item with Con ("Array", _) | Unknown _ | Var _ -> false | _ -> true) | _ -> false) ->
+              error f.pos "size gives the rows and columns of a grid, and this is %s; write length(…) for the number of items" (show first.ty)
           | Some f -> apply env want e.pos f (`Done first :: List.map (fun a -> `Open a) others)
           | None ->
               (match inside first.ty with Some good when of_library env name good <> None -> need_inside first | _ -> ());

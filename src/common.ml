@@ -54,6 +54,9 @@ let words_of_size size =
 type compare = Eq | Ne | Lt | Le | Gt | Ge
 type arithmetic = Add | Sub | Mul | Div | FloorDiv
 
+(* Library types without a rule, whose fields the guide names. A program reads them, and makes such a value with a function. *)
+let is_readable name = List.mem name [ "csv.CsvError"; "csv.Row"; "csv.RowOf"; "fs.Info"; "http.Request"; "process.Command"; "process.Output" ]
+
 (* The modules of the library that are built so far. *)
 let modules = [ "cli"; "csv"; "date"; "env"; "fs"; "hash"; "http"; "io"; "process"; "random"; "task"; "time" ]
 

@@ -183,7 +183,7 @@ let () = part __FILE__ ~side:"small ones" (fun () ->
       Unix.putenv "XDG_CACHE_HOME" (Option.value ~default:"" cache);
       (* What the package has not, but the library: its own names go first. *)
       let of_library name = snd (Library.answer ~all:false ~as_json:false name) in
-      says [ "std.fs.list"; "join"; "Array.first" ] (String.concat "\n" (List.map of_library [ "std.fs.list"; "Array.join"; "Array.first" ]));
+      says [ "std.fs.list"; "join"; "Array.first" ] (String.concat "\n" (List.map of_library [ "std.fs.list"; "join"; "Array.first" ]));
       (* A file that cannot be read may have a `map`, but no Array.map. *)
       Build.write_file "src/broken.tes" "map(x ← 1\n";
       let map = String.concat "\n" (List.map of_library [ "Array.map" ]) in
@@ -193,7 +193,8 @@ let () = part __FILE__ ~side:"small ones" (fun () ->
         ~wanted:"Array.map(xs: Array a, f: a → b) → Array b\nand the file";
       Unix.unlink "src/broken.tes";
       says [ "String.trims" ] "# there is no String.trims in src/; the nearest in the library: String.trim\n";
-      says [ "Array.head" ] "# there is no Array.head in src/; all that the library has there: tessera show Array\n";
+      says [ "len" ] "# there is no len in src/; write length(xs) (of a String in characters, not in bytes)\n";
+      says [ "Array.hea" ] "# there is no Array.hea in src/; all that the library has there: tessera show Array\n";
       says [ "self.prices.total"; "nothing" ] (total ^ "\n# there is no nothing in src/\n");
       says [ "Price" ] price;
       says [ "shop.main" ] shop;

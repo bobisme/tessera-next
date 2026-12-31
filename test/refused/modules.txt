@@ -24,14 +24,14 @@ h(n: I64) → String ← f"{cli.exit(1, "x")}"
 == what a module does not have
 a ← std.fs.readFile("x")
 b: std.fs.File ← 1
--- 1:5: there is no std.fs.readFile, or it is not built yet
+-- 1:5: there is no std.fs.readFile; write std.fs.readText(path)? (the whole file, at most 8 MiB; line by line: std.fs.lines(path))
 -- 2:4: there is no type std.fs.File
 
 == what a module does not have, in a value
 a ← std.fs.readFile("x")
 b: IOError ← std.fs.Lost
 c ← web.NotFound
--- 1:5: there is no std.fs.readFile, or it is not built yet
+-- 1:5: there is no std.fs.readFile; write std.fs.readText(path)? (the whole file, at most 8 MiB; line by line: std.fs.lines(path))
 -- 2:14: there is no case std.fs.Lost
 -- 3:5: nothing here says the type of this case; write IOError.NotFound or std.process.Error.NotFound
 
@@ -163,3 +163,20 @@ a ← self.lib.k(1)
 === lib.tes
 pub use std.cli (exit)
 -- lib.tes:1:5: there are no lines with use, and src/lib.tes offers only what stands in files of your own; wherever it is used, write std.cli.exit
+
+== a word of another language that a file of the program has
+f(xs: Array I64) → Array I64 ← push(xs, self.list.one)
+=== list.tes
+pub one ← 1
+pub push(xs: Array I64, x: I64) → Array I64 ← [..xs, x]
+-- 1:32: there is no function push; write self.list.push
+
+== json.parse of a program that has a json.tes means that file, and not the one of another language
+f(text: String) → String ← json.parse(text)
+=== json.tes
+pub parse(text: String) → String ← text
+-- 1:28: there is no value json; for a file of your own write self.json.parse
+
+== a word of another language that this module of the library has
+f(text: String) → Bool ← fs.readText(text)
+-- 1:26: there is no fs.readText; its full name is std.fs.readText

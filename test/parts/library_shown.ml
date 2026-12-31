@@ -71,9 +71,24 @@ Array.first(xs: Array a) → Option a
 # for example
 first([1, 2]) ⇒ Some(1)
 |};
-  says "std.fs.readFile" {|# the library has no std.fs.readFile; the nearest: std.fs.readText
+  says "std.fs.readFile" {|# the library has no std.fs.readFile. Write
+std.fs.readText(path)?  # the whole file, at most 8 MiB; line by line: std.fs.lines(path)
 |};
-  says "len" {|# the library has no len; the nearest: Array.length, String.length, Bytes.length
+  says "std.fs.readTxt" {|# the library has no std.fs.readTxt; the nearest: std.fs.readText
+|};
+  says "leng" {|# the library has no leng; the nearest: Array.length, String.length, Bytes.length
+|};
+  says "lin" {|# the library has no lin; the nearest: String.lines, std.fs.lines, std.process.lines
+|};
+  says "len" {|# the library has no len. Write
+length(xs)  # for Array, String, Dict, Set: of a String in characters, not in bytes
+|};
+  says "push" {|# the library has no push. Write
+[..xs, item]  # for Array: a new array; xs stays as it is
+f"{text}{other}"  # for String: a new text
+|};
+  says "Array.push" {|# the library has no Array.push. Write
+[..xs, item]  # for Array: a new array; xs stays as it is
 |};
   says "std.hash" {|# std.hash: checksums. One of them with an example: tessera show std.hash.sha256
 std.hash.sha256(parts: Stream Bytes e) → Result String e  # The SHA-256 of all pieces together, in 64 hexadecimal digits as sha256sum prints them.
@@ -104,13 +119,14 @@ std.io.printAll(lines: Stream String e) → Result Unit (IOError | e)
 # for example
 std.io.printAll(std.fs.lines("a.txt"))?
 |};
-  says "Array.sortBy" {|# The smallest key first; equal keys stay in their order. A key may be a tuple.
+  says "Array.sortBy" {|# The smallest key first; equal keys stay in their order. A key may be a tuple, or an array: there the first item that is different decides, and [1] comes before [1, 2].
 Array.sortBy(xs: Array a, key: a → k) → Array a
   where Ord k
 # for example
 sortBy([("b", 2), ("a", 1)], .1) ⇒ [("a", 1), ("b", 2)]
 |};
   says "string" (answer "String");
-  says "std.fs.exists" "# the library has no std.fs.exists; all of it: tessera show std.fs\n";
+  says "std.fs.exist" "# the library has no std.fs.exist; all of it: tessera show std.fs\n";
+  says "std.fs.exists" "# the library has no std.fs.exists. Write\nstd.fs.info(path)? is Some(_)  # in an if; info also says whether it is a folder\n";
   says "zzzzzz" {|# the library has no zzzzzz; all of it: tessera show std
 |})

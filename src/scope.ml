@@ -294,19 +294,32 @@ let written world what key name =
   | _ when what = "case" -> name
   | file, _ -> if package_of key = fst (split_package world.file) && file_is world key name then name else file_word world file ^ "." ^ name
 
-let no_module pos = function
+(* The type of a first argument, for the words of other languages. *)
+let first_word ty = match look ty with Con (key, _) -> key | Unknown _ | Var _ -> "" | Tuple _ | Fun _ -> "?"
+
+(* Whoever writes a name of another language gets an answer behind the message. Files gives it, if no package has such a name: so the words are nothing that this file or the
+   machine code depends on. `instead`: the message in front of an answer, if that is another one. *)
+type question = { message : string; instead : string; word : string; first : string; is_there : bool }
+
+let questions : (pos, question) Hashtbl.t = Hashtbl.create 16
+
+let ask_words pos ?instead ?(first = "") ?(is_there = false) word message =
+  Hashtbl.replace questions pos { message; instead = Option.value ~default:message instead; word; first; is_there };
+  error pos "%s" message
+
+let no_module ?(name = "") pos = function
   | "math" -> error pos "there is no module std.math; functions such as sin, exp and ln need no module: sin(x). π is F64.pi"
-  | m -> error pos "there is no module std.%s, or it is not built yet" m
+  | m -> ask_words pos (m ^ "." ^ name) ~instead:("there is no module std." ^ m) (Printf.sprintf "there is no module std.%s, or it is not built yet" m)
 
 (* Of a name with a module in front: may it stand here? *)
 let need_full ~library pos name =
   match split_name name with
   | "", _ -> ()
   | m, _ when library || (of_std m <> m && List.mem (of_std m) modules) -> ()
-  | m, _ when of_std m <> m -> no_module pos (of_std m)
-  | m, _ when List.mem m modules -> error pos "there is no %s; its full name is std.%s" name name
-  | m, own when is_upper_name own -> error pos "there is no module %s; a type of a file of your own stands alone, as %s, and a case behind its type" m own
-  | m, own -> error pos "there is no module %s; for a file of your own write self.%s.%s" m m own
+  | m, own when of_std m <> m -> no_module ~name:own pos (of_std m)
+  | m, _ when List.mem m modules -> ask_words pos name ~instead:("there is no " ^ name) (Printf.sprintf "there is no %s; its full name is std.%s" name name)
+  | m, own when is_upper_name own -> ask_words pos name ~instead:("there is no " ^ name) (Printf.sprintf "there is no module %s; a type of a file of your own stands alone, as %s, and a case behind its type" m own)
+  | m, own -> ask_words pos name ~instead:("there is no " ^ name) (Printf.sprintf "there is no module %s; for a file of your own write self.%s.%s" m m own)
 
 (* ---- cases and types ---- *)
 
@@ -552,8 +565,7 @@ let seen_shape env name parts =
   | Types.Record _ when (not env.in_library) && (not env.world.helpers) && Hashtbl.mem env.world.library.types name && not (is_ruled env.world.table name) -> Basic
   | shape -> shape
 
-(* The other library types whose fields the guide names. A program reads them, and makes such a value with a function. *)
-let is_readable name = List.mem name [ "csv.CsvError"; "csv.Row"; "csv.RowOf"; "fs.Info"; "http.Request"; "process.Command"; "process.Output" ]
+let is_readable = Common.is_readable
 
 (* What ⟨..old, field: …⟩ sees of a type. A command is the only one of the library without a rule that a program may change, all but its program: that name is what somebody has allowed. *)
 let command = "process.Command"

@@ -1,0 +1,112 @@
+[..xs, item] ⇒ [30, 10, 25, 10]
+f"{text}{other}" ⇒  new, owl !
+[..xs, ..ys] ⇒ [30, 10, 25, 7]
+[item, ..xs] ⇒ [10, 30, 10, 25]
+[..take(xs, i), item, ..drop(xs, i)] ⇒ [30, 10, 10, 25]
+(last(xs), dropLast(xs, 1)) ⇒ (Some(25), [30, 10])
+(first(xs), drop(xs, 1)) ⇒ (Some(30), [10, 25])
+[..take(xs, i), ..drop(xs, i + 1)] ⇒ [30, 25]
+length(xs) ⇒ 3
+length(filter(xs, x ↦ x = item)) ⇒ 1
+length(split(text, part)) - 1 ⇒ 1
+fold(xs, 0, (sum, x) ↦ sum + x) ⇒ 65
+any(xs, x ↦ x > 0) ⇒ true
+all(xs, x ↦ x > 0) ⇒ true
+contains(xs, item) ⇒ true
+contains(dict, key) ⇒ true
+sort(xs) ⇒ [10, 25, 30]
+sortBy(xs, x ↦ x) ⇒ [10, 25, 30]
+reverse(xs) ⇒ [25, 10, 30]
+0..<n ⇒ [0, 1]
+first(xs) ⇒ Some(30)
+drop(xs, 1) ⇒ [10, 25]
+dropLast(xs, 1) ⇒ [30, 10]
+get(xs, i) ⇒ Some(10)
+get(toRunes(text), i) ⇒ Some('n')
+first(toRunes(text)) ⇒ Some(' ')
+last(toRunes(text)) ⇒ Some(' ')
+sum(xs) ÷ length(xs) ⇒ 21.666666666666668
+distinct(xs) ⇒ [30, 10, 25]
+flatten(parts) ⇒ [1, 2, 3]
+chunks(xs, n) ⇒ [[30, 10], [25]]
+windows(xs, n) ⇒ [[30, 10], [10, 25]]
+frequencies(xs) ⇒ Dict.from([(30, 1), (10, 1), (25, 1)])
+groupBy(xs, x ↦ x // 10) ⇒ Dict.from([(3, [30]), (1, [10]), (2, [25])])
+enumerate(xs) ⇒ [(0, 30), (1, 10), (2, 25)]
+indexOf(xs, item) ⇒ Some(1)
+map(maxBy(enumerate(xs), .1), .0) ⇒ Some(0)
+map(minBy(enumerate(xs), .1), .0) ⇒ Some(1)
+Array.repeat(n, item) ⇒ [10, 10]
+join(Array.repeat(n, text), "") ⇒  new, owl  new, owl 
+xs ⇒ [30, 10, 25]
+slice(xs, start, end) ⇒ [10, 25]
+drop(xs, start) ⇒ [10, 25]
+slice(text, start, length(text)) ⇒ new, owl 
+¬isEmpty(xs) ⇒ true
+slice(text, start, end) ⇒ ne
+slice(text, start, end) ⇒ ne
+trim(text) ⇒ new, owl
+String.from(dropWhile(toRunes(text), isSpace)) ⇒ new, owl 
+String.from(reverse(dropWhile(reverse(toRunes(text)), isSpace))) ⇒  new, owl
+removePrefix(text, part) ⇒  new, owl 
+removeSuffix(text, part) ⇒  new, owl 
+upper(text) ⇒  NEW, OWL 
+lower(text) ⇒  new, owl 
+f"{upper(String.from(take(toRunes(text), 1)))}{String.from(drop(toRunes(text), 1))}" ⇒  new, owl 
+startsWith(text, part) ⇒ false
+endsWith(text, part) ⇒ false
+map(cut(text, part), ((before, _)) ↦ length(before)) ⇒ Some(6)
+replace(text, part, other) ⇒  new, ! 
+words(text) ⇒ ["new,", "owl"]
+words(text) ⇒ ["new,", "owl"]
+lines(text) ⇒ [" new, owl "]
+cut(text, ",") ⇒ Some((" new", " owl "))
+toRunes(text) ⇒ [' ', 'n', 'e', 'w', ',', ' ', 'o', 'w', 'l', ' ']
+codePoint(rune) ⇒ 65
+map(get(toRunes(text), i), codePoint) ⇒ Some(110)
+Rune.fromCodePoint(n) ⇒ Some('')
+all(toRunes(text), isDigit) ⇒ false
+all(toRunes(text), isLetter) ⇒ false
+padStart(text, n, ' ') ⇒  new, owl 
+padStart(text, n, '0') ⇒  new, owl 
+padEnd(text, n, ' ') ⇒  new, owl 
+join(pieces, text) ⇒ a new, owl b
+join(pieces, "") ⇒ ab
+f"{n}" ⇒ 2
+f"{text}: {formatFixed(ratio, 2)}" ⇒  new, owl : 2.35
+formatFixed(ratio, 2) ⇒ 2.35
+formatFixed(ratio, 2) ⇒ 2.35
+I64.parse(text) ⇒ Err(NotANumber)
+F64.parse(text) ⇒ Err(NotANumber)
+lines(input) ⇒ ["a", "b"]
+f"{path}/{text}" ⇒ a.txt/ new, owl 
+toJson(xs) ⇒ [30,10,25]
+(Array I64).fromJson(text) ⇒ Err(expected a list, found new)
+must(option) ⇒ 3
+getOr(option, 0) ⇒ 3
+getOr(dict[key], 0) ⇒ 2
+¬isOk(result) ⇒ true
+toOption(result) ⇒ None
+insert(dict, key, value) ⇒ Dict.from([("a", 1), ("b", 9)])
+insert(set, item) ⇒ Set.from([10, 20])
+[..xs, item] ⇒ [30, 10, 25, 10]
+remove(dict, key) ⇒ Dict.from([("a", 1)])
+remove(set, item) ⇒ Set.from([20])
+merge(dict, dict) ⇒ Dict.from([("a", 1), ("b", 2)])
+entries(dict) ⇒ [("a", 1), ("b", 2)]
+Dict.from([("a", 1)]) ⇒ Dict.from([("a", 1)])
+Set.from(xs) ⇒ Set.from([30, 10, 25])
+[] ⇒ []
+xs ⇒ [30, 10, 25]
+Err(text) ⇒ Err(" new, owl ")
+String.from(take(toRunes(text), n)) ⇒  n
+String.from(drop(toRunes(text), n)) ⇒ ew, owl 
+drop(xs, n) ⇒ [25]
+String.from(reverse(toRunes(text))) ⇒  lwo ,wen 
+ceiling(ratio) ⇒ 3
+truncate(ratio) ⇒ 2
+ln(ratio) ⇒ 0.8522854018982428
+modulo(n, 10) ⇒ 2
+(n // 10, modulo(n, 10)) ⇒ (0, 2)
+compare(n, 0) ⇒ 1
+max(0, min(n, 10)) ⇒ 2

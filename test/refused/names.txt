@@ -26,7 +26,7 @@ a ← Array.at([1, 2], 1000)
 b ← push([1], 2)
 c ← DictEntry.DictHole
 d: DictEntry I64 I64 ← 1
--- 1:5: there is no Array.at, or it is not built yet
--- 2:5: there is no function push
+-- 1:5: there is no Array.at; write get(xs, i) (an Option, from 0; xs[i] stops if there is no such item; from the end: last(xs))
+-- 2:5: there is no function push; write [..xs, item] (a new array; xs stays as it is)
 -- 3:5: there is no type DictEntry
 -- 4:4: there is no type DictEntry

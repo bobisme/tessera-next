@@ -1,0 +1,49 @@
+== a word of another language gets an answer that check accepts and that means something else
+src/other_words.ml
+-- range xrange arange | any | 0..<n |
+++ range xrange arange | any | [0..<n] |
+
+== a word of another language gets an answer that check refuses
+src/other_words.ml
+-- every | Array | all(xs, x ↦ x > 0) |
+++ every | Array | every(xs, x ↦ x > 0) |
+
+== size of other languages for a value that has no length
+src/other_words.ml
+--   List.filter (fun (one : t) -> if one.first = [] then not is_there else first = "" || List.mem first one.first) found
+++   List.filter (fun (one : t) -> if one.first = [] then not is_there else (ignore first; true)) found
+
+== any word behind a module that is not there gets an answer
+src/other_words.ml
+--     | [] when is_type || is_module front -> whole last
+++     | [] when is_type || is_module front || true -> whole last
+
+== a value that somebody forgot is taken for a word of another language
+src/calls.ml
+--   let is_asking = what = "function" || (
+++   let is_asking = true || what = "function" || (
+
+== append still leads to std.fs.append
+src/calls.ml
+--   if is_asking && List.for_all (String.starts_with ~prefix:"std.") others then
+++   if is_asking && others = [] then
+
+== outside of a package show says only where the file is missing
+src/show.ml
+--           List.map (fun name -> Library.answer ~behind:(behind name) ~all ~as_json name) names
+++           List.map (fun name -> (false, String.concat "" (behind name))) names
+
+== json.parse of somebody who has a json.tes is taken for the one of another language
+src/files.ml
+--         Result.is_ok (read (folder ^ String.sub word 0 i ^ ending))
+++         Result.is_ok (read (folder ^ String.sub word 0 i ^ ending)) && false
+
+== json.insert puts an item into an array
+src/other_words.ml
+--   | _ -> "?"
+++   | _ -> "Array"
+
+== is_empty of other languages is a word that nobody knows
+src/library.ml
+--       let found = List.filter (fun item -> last item.name <> name)
+++       let found = List.filter (fun item -> last item.name = name)

@@ -775,13 +775,13 @@ Array.hasMadeOrder(xs: Array a) → Bool ← ?
 Array.sortInPlace(xs: Array a) → Array a ← ?
 Array.sortByKeys(xs: Array a, keys: Array k) → Array a ← ?
 
-## All items added up. Whole numbers are exact: it stops only if the result does not fit.
+## All items added up. Whole numbers are exact: it stops only if the result does not fit. 0 for an empty array.
 pub Array.sum(xs: Array a) → a
   where Sum a
   ← ?
 # sum([2, 3, 4]) ⇒ 9
 
-## All items multiplied. Whole numbers are exact, as for sum.
+## All items multiplied. Whole numbers are exact, as for sum. 1 for an empty array.
 pub Array.product(xs: Array a) → a
   where Num a
   ← ?
@@ -976,7 +976,7 @@ pub Array.sort(xs: Array a) → Array a
   ← if Array.hasMadeOrder(xs) then Array.sortInPlace(xs) else Array.sortWith(xs, compare)
 # sort([3, 1, 2]) ⇒ [1, 2, 3]
 
-## The smallest key first; equal keys stay in their order. A key may be a tuple.
+## The smallest key first; equal keys stay in their order. A key may be a tuple, or an array: there the first item that is different decides, and [1] comes before [1, 2].
 pub Array.sortBy(xs: Array a, key: a → k) → Array a
   where OrdKey k
   ←
@@ -1692,7 +1692,7 @@ String.isBlankFrom(text: String, end: I64, i: I64) → Bool ←
     width ← String.spaceAt(text, i)
     width > 0 ∧ String.isBlankFrom(text, end, i + width)
 
-## Each line without its end. A line ends at \n, or at \r\n.
+## Each line without its end. A line ends at \n, or at \r\n. Every other \r stays.
 pub String.lines(text: String) → Array String ← String.linesFrom(text, String.byteLength(text), 0, 0, [])
 # lines("a\n\nb\n") ⇒ ["a", "", "b"]
 
@@ -3646,7 +3646,7 @@ csv.something(cell: String) → String ← if cell = "" then "\"\"" else cell
 
 # ---- std.date
 
-## A day that exists, from year 0 to 9999, by the calendar of today also for the time before it was in use.
+## A day that exists, from year 0 to 9999, by the calendar of today also for the time before it was in use. std.date.Date.make(⟨year, month, day⟩) gives a Result, < compares, and f"{date}" is 2024-02-28.
 pub type date.Date ← ⟨year: I64, month: I64, day: I64⟩
   requires 0 ≤ year ≤ 9999
   requires 1 ≤ month ≤ 12

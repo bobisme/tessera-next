@@ -329,6 +329,7 @@ let load ?(keep = max_int) ?(disk = Build.disk) ?package ?files ?(also = []) ~re
 (* The checked program or all mistakes, and the texts of the files. *)
 let program ?helpers ?keep ?disk ?package ?files ?wanted ?on_call ?on_dropped ?on_unused ?on_untried ~read path text =
   Hashtbl.reset Scope.locals_at;
+  Hashtbl.reset Scope.questions;
   let { sources; texts; mistakes; types_of; usable; offered; packages; rights; keep_headers } = load ?keep ?disk ?package ?files ~read path text in
   let package_at (pos : pos) = match List.find_opt (fun (_, folder) -> String.starts_with ~prefix:folder pos.file) packages with Some (package, _) -> package | None -> "" in
   (* Does its src/lib.tes offer this name? And the function `below` that type? *)
@@ -349,7 +350,7 @@ let program ?helpers ?keep ?disk ?package ?files ?wanted ?on_call ?on_dropped ?o
         found
   in
   (* A name that this file does not have, but the whole package or one that it may use: only here all of them are known, whether the file names them elsewhere or not. *)
-  let with_place ((pos : pos), message) =
+  let found_elsewhere ((pos : pos), message) =
     let package = package_at pos in
     let taken full =
       match Hashtbl.find_opt (own_names pos.file) (List.hd (String.split_on_char '.' full)) with
@@ -374,6 +375,20 @@ let program ?helpers ?keep ?disk ?package ?files ?wanted ?on_call ?on_dropped ?o
         | [ typ; own ] when Spelling.is_upper typ.[0] -> write message (List.map (fun full -> full ^ "." ^ own) (in_packages ~below:own typ))
         | _ -> (pos, message))
     | _ -> (pos, message)
+  in
+  (* json.parse of somebody who has a json.tes beside it: self.json.parse is meant, and the message says that. *)
+  let is_own_file (pos : pos) word =
+    match String.index_opt word '.' with
+    | Some i ->
+        let folder = String.sub pos.file 0 (String.length pos.file - String.length (Filename.basename pos.file)) in
+        Result.is_ok (read (folder ^ String.sub word 0 i ^ ending))
+    | None -> false
+  in
+  let with_place ((pos : pos), message) =
+    match (found_elsewhere (pos, message), Hashtbl.find_opt Scope.questions pos) with
+    | (_, said), Some one when said = message && one.message = message && not (is_own_file pos one.word || (List.mem (fst (Other_words.split one.word)) Common.modules && Library.has ("std." ^ one.word))) -> (
+        match Library.hint { Other_words.word = one.word; first = one.first; is_there = one.is_there } with "" -> (pos, message) | hint -> (pos, one.instead ^ hint))
+    | found, _ -> found
   in
   let checked = if mistakes = [] then Result.map_error (List.map with_place) (Check.program ?helpers ?wanted ?on_call ?on_dropped ?on_unused ?on_untried ~packages ?rights ~file:path sources) else Error mistakes in
   keep_headers ();
