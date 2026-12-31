@@ -4,11 +4,13 @@
 #     ./clock at tue 02:15
 #     ./clock meet tue 45
 
-## A day of the week, from 1 for Monday to 7 for Sunday, as in our calendar system.
-## A 0 or an 8 does not fit; a number from outside has to be compared first.
-pub type Day ← I64[1..=7]
-
-## An office and its distance from UTC in minutes. There is no summer time.
+## A day of the week, from 1 for Monday to 7 for Sunday.
+type Day ← I64[1..=7]
+## A minute of a day, from 0 for 00:00 to 1439 for 23:59.
+type Minute ← I64[0..<1440]
+## How long a meeting may take, in minutes.
+type Length ← I64[1..=600]
+## An office, and how many minutes its clocks are ahead of UTC.
 type Office ← ⟨name: String, offset: I64⟩
 
 offices: Array Office ← [
@@ -19,132 +21,133 @@ offices: Array Office ← [
   ⟨name: "Kiritimati", offset: 840⟩,
 ]
 
-days: Array Day ← [1, 2, 3, 4, 5, 6, 7]
-dayNames ← ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
-
-dayMinutes ← 24 × 60
-weekMinutes ← 7 × dayMinutes
-
-opening ← 8 × 60
-closing ← 18 × 60
-
-## Every start that `meet` looks at: 00:00, 00:15, ..., 23:45.
-starts ← map(0..<96, step ↦ step × 15)
-
+dayNames: Array String [7] ← ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+minutesPerDay ← 1440
+minutesPerWeek ← 7 × minutesPerDay
+opens ← 8 × 60
+closes ← 18 × 60
 usage ← "usage: clock at DAY HH:MM\n       clock meet DAY MINUTES"
 
-# Calculating with days and minutes
+# Days and times
 
-## The day and the minute of that day in an office that is `offset` minutes ahead of UTC.
-## `minutes` counts from 00:00 UTC of `day`. Both numbers may reach over any number of days, in either direction.
-pub shift(day: Day, minutes: I64, offset: I64) → (localDay: Day, localMinute: I64)
-  ensures 0 ≤ localMinute < dayMinutes
-  ←
-  # Whole weeks change nothing. Without them the sum fits for every offset.
-  total ← (day - 1) × dayMinutes + modulo(minutes, weekMinutes) + modulo(offset, weekMinutes)
-  (days[modulo(total // dayMinutes, 7)], modulo(total, dayMinutes))
+## The day and the minute of the day in an office that is `offset` minutes ahead of UTC.
+shift(day: Day, minutes: Minute, offset: I64) → (Day, Minute) ←
+  # The offset is cut to a week first, so that no offset is too large to add.
+  inWeek ←
+    modulo((day - 1) × minutesPerDay + minutes + modulo(offset, minutesPerWeek), minutesPerWeek)
+  (inWeek // minutesPerDay + 1, modulo(inWeek, minutesPerDay))
 
-## Whether the whole meeting lies in the working hours of the office, Monday to Friday there.
-canCome(office: Office, day: Day, start: I64, minutes: I64) → Bool ←
-  (localDay, localStart) ← shift(day, start, office.offset)
-  localDay ≤ 5 ∧ opening ≤ localStart ∧ localStart + minutes ≤ closing
+showDay(day: Day) → String ← dayNames[day - 1]
 
-whoCan(day: Day, start: I64, minutes: I64) → Array Office ←
-  filter(offices, office ↦ canCome(office, day, start, minutes))
+showTime(minutes: Minute) → String ← f"{twoDigits(minutes // 60)}:{twoDigits(modulo(minutes, 60))}"
 
-## The start with the most offices, the earliest if there are several, and the offices that can come.
-bestStart(day: Day, minutes: I64) → (I64, Array Office) ←
-  starts
-    → map(start ↦ (start, whoCan(day, start, minutes)))
-    → sortBy(((start, able)) ↦ (descending(length(able)), start))
-    → first
-    → must
+twoDigits(n: I64) → String ← padStart(f"{n}", 2, '0')
 
-# Reading the input
+# Reading the words of the command
 
 parseDay(word: String) → Result Day String ←
-  index ← okOr(indexOf(dayNames, word), f"no day called \"{word}\"")?
-  Ok(days[index])
+  okOr(andThen(indexOf(dayNames, word), i ↦ Day.from(i + 1)), f"no day called \"{word}\"")
 
-twoDigits(text: String) → Option I64 ←
-  if length(text) = 2 ∧ all(toRunes(text), isDigit) then toOption(I64.parse(text)) else None
+## Reads a time such as 02:15, always with two digits on each side.
+parseTime(word: String) → Result Minute String ←
+  wrong ← f"{word} is no time"
+  (hours, minutes) ← okOr(cut(word, ":"), wrong)?
+  guard length(hours) = 2 ∧ length(minutes) = 2 else Err(wrong)
+  h ← okOr(parseDigits(hours), wrong)?
+  m ← okOr(parseDigits(minutes), wrong)?
+  if 0 ≤ h ≤ 23 ∧ 0 ≤ m ≤ 59 then Ok(h × 60 + m) else Err(wrong)
 
-## The minute of the day of a time such as 02:15.
-parseTime(text: String) → Result I64 String ←
-  match map(split(text, ":"), twoDigits)
-    [Some(hour), Some(minute)] if hour < 24 ∧ minute < 60 → Ok(hour × 60 + minute)
-    _ → Err(f"{text} is no time")
-
-parseLength(text: String) → Result I64 String ←
-  match I64.parse(text)
-    Ok(n) if 1 ≤ n ≤ 600 → Ok(n)
+parseLength(word: String) → Result Length String ←
+  match parseDigits(word)
+    Some(n) if 1 ≤ n ≤ 600 → Ok(n)
     _ → Err("a meeting takes 1 to 600 minutes")
 
-# Showing the answers
+## A number written with the digits 0 to 9 only, without a sign.
+parseDigits(word: String) → Option I64 ←
+  if all(toRunes(word), isDigit) then toOption(I64.parse(word)) else None
 
-two(n: I64) → String ← padStart(f"{n}", 2, '0')
+# The two commands
 
-showTime((day, minute): (Day, I64)) → String ←
-  f"{dayNames[day - 1]} {two(minute // 60)}:{two(modulo(minute, 60))}"
+## The local time in each office, a line for each.
+localTimes(day: Day, minutes: Minute) → Array String ←
+  width ← getOr(max(map(offices, o ↦ length(o.name))), 0) + 2
+  map(offices, office ↦
+    (localDay, localMinutes) ← shift(day, minutes, office.offset)
+    f"{padEnd(office.name, width, ' ')}{showDay(localDay)} {showTime(localMinutes)}")
 
-localTimes(day: Day, minutes: I64) → String ←
-  rows ← map(offices, office ↦
-    f"{padEnd(office.name, 12, ' ')}{showTime(shift(day, minutes, office.offset))}")
-  join(rows, "\n")
+## Whether a whole meeting lies in the working hours of an office.
+canCome(office: Office, day: Day, start: Minute, minutes: Length) → Bool ←
+  (localDay, localStart) ← shift(day, start, office.offset)
+  localDay ≤ 5 ∧ opens ≤ localStart ∧ localStart + minutes ≤ closes
 
-meeting(day: Day, minutes: I64) → String ←
-  (start, able) ← bestStart(day, minutes)
-  names ← if isEmpty(able) then "nobody" else join(able[].name, ", ")
-  f"{showTime((day, start))} UTC, {length(able)} of {length(offices)}: {names}"
+## The start with the most offices, the earliest of equal ones, and the names of these offices.
+bestStart(day: Day, minutes: Length) → (Minute, Array String) ←
+  starts ← map(0..<96, i ↦ i × 15)
+  options: Array (Minute, Array String) ←
+    map(starts, start ↦ (start, filter(offices, o ↦ canCome(o, day, start, minutes))[].name))
+  must(maxBy(options, ((_, names)) ↦ length(names)))
 
+meeting(day: Day, minutes: Length) → String ←
+  (start, names) ← bestStart(day, minutes)
+  who ← if isEmpty(names) then "nobody" else join(names, ", ")
+  f"{showDay(day)} {showTime(start)} UTC, {length(names)} of {length(offices)}: {who}"
+
+## What the program prints for the words behind its name.
 answer(args: Array String) → Result String String ←
   match args
-    ["at", day, time] → Ok(localTimes(parseDay(day)?, parseTime(time)?))
+    ["at", day, time] → Ok(join(localTimes(parseDay(day)?, parseTime(time)?), "\n"))
     ["meet", day, minutes] → Ok(meeting(parseDay(day)?, parseLength(minutes)?))
     _ → Err(usage)
 
-main() → Result Unit (std.cli.Exit | IOError)
+main() → Result Unit (String | IOError)
   uses args, stdout
-  ←
-  text ← mapErr(answer(std.cli.args()), why ↦ std.cli.exit(1, why))?
-  std.io.print(text)
-
-# Tests
+  ← std.io.print(answer(std.cli.args())?)
 
 test shift
-  "same day": 2, 135, 60 ⇒ (2, 195)
-  "the day before": 2, 135, -210 ⇒ (1, 1365)
-  "the day after": 2, 1080, 840 ⇒ (3, 480)
-  "Monday back to Sunday": 1, 0, -1 ⇒ (7, 1439)
-  "Sunday on to Monday": 7, 1439, 1 ⇒ (1, 0)
-  "several days ahead": 2, 135, 3 × dayMinutes + 60 ⇒ (5, 195)
-  "several days back": 2, 135, -10 × dayMinutes ⇒ (6, 135)
+  2, 135, 60 ⇒ (2, 195)
+  2, 135, -210 ⇒ (1, 1365)
+  "from Sunday to Monday": 7, 1439, 1 ⇒ (1, 0)
+  "from Monday to Sunday": 1, 0, -1 ⇒ (7, 1439)
+  "three days ahead": 6, 30, 4320 ⇒ (2, 30)
+  "ten days back": 1, 30, -14400 ⇒ (5, 30)
+  "the largest offset": 1, 0, 9223372036854775807 ⇒ (2, 1087)
 
 test parseDay
-  "first": "mon" ⇒ Ok(1)
-  "last": "sun" ⇒ Ok(7)
-  "unknown": "tus" ⇒ Err("no day called \"tus\"")
-  "empty": "" ⇒ Err("no day called \"\"")
+  "mon" ⇒ Ok(1)
+  "sun" ⇒ Ok(7)
+  "tus" ⇒ Err("no day called \"tus\"")
 
 test parseTime
-  "first": "00:00" ⇒ Ok(0)
-  "last": "23:59" ⇒ Ok(1439)
-  "hour too large": "25:10" ⇒ Err("25:10 is no time")
-  "midnight is 00:00": "24:00" ⇒ Err("24:00 is no time")
-  "minute too large": "10:60" ⇒ Err("10:60 is no time")
-  "sign": "+2:15" ⇒ Err("+2:15 is no time")
-  "seconds": "10:20:30" ⇒ Err("10:20:30 is no time")
-  "no colon": "1020" ⇒ Err("1020 is no time")
+  "00:00" ⇒ Ok(0)
+  "23:59" ⇒ Ok(1439)
+  "25:10" ⇒ Err("25:10 is no time")
+  "24:00" ⇒ Err("24:00 is no time")
+  "10:60" ⇒ Err("10:60 is no time")
+  "+1:10" ⇒ Err("+1:10 is no time")
+  "1:10" ⇒ Err("1:10 is no time")
+  "noon" ⇒ Err("noon is no time")
+  "" ⇒ Err(" is no time")
 
 test parseLength
-  "shortest": "1" ⇒ Ok(1)
-  "longest": "600" ⇒ Ok(600)
-  "too short": "0" ⇒ Err("a meeting takes 1 to 600 minutes")
-  "too long": "601" ⇒ Err("a meeting takes 1 to 600 minutes")
-  "no number": "long" ⇒ Err("a meeting takes 1 to 600 minutes")
+  "1" ⇒ Ok(1)
+  "600" ⇒ Ok(600)
+  "0" ⇒ Err("a meeting takes 1 to 600 minutes")
+  "601" ⇒ Err("a meeting takes 1 to 600 minutes")
+  "" ⇒ Err("a meeting takes 1 to 600 minutes")
+  "99999999999999999999" ⇒ Err("a meeting takes 1 to 600 minutes")
+
+test canCome
+  "until 18:00 sharp": Office⟨name: "A", offset: 0⟩, 5, 1020, 60 ⇒ true
+  "a minute too long": Office⟨name: "A", offset: 0⟩, 5, 1020, 61 ⇒ false
+  "a minute too early": Office⟨name: "A", offset: 0⟩, 5, 479, 60 ⇒ false
+  "Saturday there": Office⟨name: "A", offset: 1440⟩, 5, 600, 60 ⇒ false
+
+test meeting
+  2, 45 ⇒ "tue 02:30 UTC, 3 of 5: Kolkata, Honolulu, Kiritimati"
+  "only Friday in Honolulu is left, and too short": 6, 300 ⇒ "sat 00:00 UTC, 0 of 5: nobody"
 
 test answer
-  "at": ["at", "tue", "02:15"] ⇒ Ok(join(
+  ["at", "tue", "02:15"] ⇒ Ok(join(
     [
       "Oslo        tue 03:15",
       "Kolkata     tue 07:45",
@@ -154,49 +157,25 @@ test answer
     ],
     "\n",
   ))
-  "meet": ["meet", "tue", "45"] ⇒ Ok("tue 02:30 UTC, 3 of 5: Kolkata, Honolulu, Kiritimati")
-  "still Sunday in Honolulu": ["meet", "mon", "45"] ⇒ Ok(
-    "mon 11:30 UTC, 3 of 5: Oslo, Kolkata, St. John's"
-  )
-  "Monday already in Kiritimati": ["meet", "sun", "45"] ⇒ Ok("sun 18:00 UTC, 1 of 5: Kiritimati")
-  "a whole working day": ["meet", "tue", "600"] ⇒ Ok("tue 18:00 UTC, 2 of 5: Honolulu, Kiritimati")
-  "nobody can come": ["meet", "sat", "600"] ⇒ Ok("sat 00:00 UTC, 0 of 5: nobody")
-  "wrong day": ["meet", "tus", "45"] ⇒ Err("no day called \"tus\"")
-  "wrong time": ["at", "tue", "25:10"] ⇒ Err("25:10 is no time")
-  "wrong length": ["meet", "tue", "0"] ⇒ Err("a meeting takes 1 to 600 minutes")
-  "no command": [] ⇒ Err(usage)
-  "a word too few": ["at", "tue"] ⇒ Err(usage)
+  ["at", "tue"] ⇒ Err(usage)
+  [] ⇒ Err(usage)
 
-property "shift there and back again changes nothing"
-  for day: Day, minute: I64[0..=1439], offset: I64[-50000..=50000]
-    (localDay, localMinute) ← shift(day, minute, offset)
-    assert shift(localDay, localMinute, -offset) = (day, minute)
+property "shifting back gives the same day and minute"
+  for day: Day, minutes: Minute, offset: I64[-100000..=100000]
+    (there, minutesThere) ← shift(day, minutes, offset)
+    assert shift(there, minutesThere, -offset) = (day, minutes)
 
-property "two shifts are one shift by the sum"
-  for day: Day, minute: I64[0..=1439], a: I64[-50000..=50000], b: I64[-50000..=50000]
-    (nextDay, nextMinute) ← shift(day, minute, a)
-    assert shift(nextDay, nextMinute, b) = shift(day, minute, a + b)
+property "two shifts are one shift by both offsets"
+  for day: Day, minutes: Minute, a: I64[-100000..=100000], b: I64[-100000..=100000]
+    (there, minutesThere) ← shift(day, minutes, a)
+    assert shift(there, minutesThere, b) = shift(day, minutes, a + b)
 
-property "shift by whole days keeps the minute and moves the day"
-  for day: Day, minute: I64[0..=1439], n: I64[-100..=100]
-    (localDay, localMinute) ← shift(day, minute, n × dayMinutes)
-    assert localMinute = minute
-    assert modulo(localDay - day - n, 7) = 0
-
-property "shift gives a minute of the day for every number there is"
-  for day: Day, minutes: I64, offset: I64
-    (_, localMinute) ← shift(day, minutes, offset)
-    assert 0 ≤ localMinute < dayMinutes
+property "a week more changes nothing"
+  for day: Day, minutes: Minute, offset: I64[-100000..=100000]
+    assert shift(day, minutes, offset + 7 × 1440) = shift(day, minutes, offset)
 
 property "no other start has more offices, and no earlier one as many"
-  for day: Day, minutes: I64[1..=600]
-    (start, able) ← bestStart(day, minutes)
-    assert all(starts, other ↦
-      many ← length(whoCan(day, other, minutes))
-      many < length(able) ∨ (many = length(able) ∧ start ≤ other))
-
-property "a time that is shown can be read again"
-  for day: Day, minute: I64[0..=1439]
-    shown ← words(showTime((day, minute)))
-    assert parseDay(shown[0]) = Ok(day)
-    assert parseTime(shown[1]) = Ok(minute)
+  for day: Day, minutes: Length, i: I64[0..<96]
+    (start, names) ← bestStart(day, minutes)
+    here ← count(offices, o ↦ canCome(o, day, i × 15, minutes))
+    assert here < length(names) ∨ here = length(names) ∧ start ≤ i × 15
