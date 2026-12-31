@@ -1,0 +1,150 @@
+# What a Markdown file says, without any sign of Markdown or HTML.
+
+## `target` as it was written. `line`: where the link stands.
+pub type Reference ←
+  ⟨line: I64, target: String, title: String, isPicture: Bool, inside: Array Inline⟩
+
+## Tag: kbd, sub or sup, with the plain text in it.
+pub type Inline ←
+  | Words(String)
+  | Code(String)
+  | Emphasis(Array Inline)
+  | Strong(Array Inline)
+  | Link(Reference)
+  | Break
+  | Tag(String, String)
+
+## `id` is empty until `named` has gone over the page.
+pub type Heading ← ⟨line: I64, level: I64, id: String, inside: Array Inline⟩
+
+## `start`: the first number, if it has numbers. In a loose list there is room between the items.
+pub type List ← ⟨start: Option I64, isLoose: Bool, items: Array (Array Block)⟩
+
+pub type Side ← Any | Left | Middle | Right
+
+## Each row has as many cells as `sides`.
+pub type Table ← ⟨sides: Array Side, head: Array (Array Inline), rows: Array (Array (Array Inline))⟩
+
+## Listing: the language, and the code with a newline behind each line.
+pub type Block ←
+  | Title(Heading)
+  | Paragraph(Array Inline)
+  | Quote(Array Block)
+  | Items(List)
+  | Grid(Table)
+  | Listing(String, String)
+  | Across
+
+## What one reads there.
+pub plain(inlines: Array Inline) → String ← join(
+  map(inlines, one ↦ match one
+    Words(text) | Code(text) | Tag(_, text) → text
+    Emphasis(inside) | Strong(inside) → plain(inside)
+    Link(link) → plain(link.inside)
+    Break → "\n"),
+  "",
+)
+
+pub headings(blocks: Array Block) → Array Heading ← flatMap(blocks, block ↦ match block
+  Title(heading) → [heading]
+  Quote(inside) → headings(inside)
+  Items(list) → flatMap(list.items, headings)
+  _ → [])
+
+pub links(blocks: Array Block) → Array Reference ← flatMap(blocks, block ↦ match block
+  Title(heading) → linksIn(heading.inside)
+  Paragraph(inside) → linksIn(inside)
+  Quote(inside) → links(inside)
+  Items(list) → flatMap(list.items, links)
+  Grid(table) → [..flatMap(table.head, linksIn), ..flatMap(flatten(table.rows), linksIn)]
+  Listing(_, _) | Across → [])
+
+linksIn(inlines: Array Inline) → Array Reference ← flatMap(inlines, one ↦ match one
+  Link(link) → [link, ..linksIn(link.inside)]
+  Emphasis(inside) | Strong(inside) → linksIn(inside)
+  _ → [])
+
+# ---- names of headings
+
+## Gives each heading the name that GitHub gives it: the second `state` is `state-1`.
+pub named(blocks: Array Block) → Array Block ← namedFrom(Dict.from([]), blocks).1
+
+## `seen`: each name that is taken, and how many numbers stand behind it so far.
+namedFrom(seen: Dict String I64, blocks: Array Block) → (Dict String I64, Array Block) ←
+  mapFold(blocks, seen, (names, block) ↦ match block
+    Title(heading) →
+      (id, names) ← free(names, slug(plain(heading.inside)))
+      (names, Block.Title(⟨..heading, id⟩))
+    Quote(inside) →
+      (names, inside) ← namedFrom(names, inside)
+      (names, Block.Quote(inside))
+    Items(list) →
+      (names, items) ← mapFold(list.items, names, namedFrom)
+      (names, Block.Items(⟨..list, items⟩))
+    other → (names, other))
+
+free(seen: Dict String I64, name: String) → (String, Dict String I64) ←
+  match seen[name]
+    None → (name, insert(seen, name, 0))
+    Some(n) →
+      last ← firstFree(seen, name, n + 1)
+      (f"{name}-{last}", insert(insert(seen, name, last), f"{name}-{last}", 0))
+
+firstFree(seen: Dict String I64, name: String, n: I64) → I64 ←
+  if f"{name}-{n}" ∈ seen then firstFree(seen, name, n + 1) else n
+
+## `whats-new-in-20` of `What's new, in 2.0?`
+slug(words: String) → String ← String.from(filterMap(toRunes(lower(trim(words))), r ↦
+  if isLetter(r) ∨ isDigit(r) ∨ r = '-' ∨ r = '_' then Some(r)
+  else if r = ' ' then Some('-') else None))
+
+# ---- parts for the search
+
+## From one heading to the next. The first one has no heading if something stands above it.
+pub type Part ← ⟨id: String, heading: String, text: String⟩
+
+pub parts(blocks: Array Block) → Array Part ←
+  filterMap(splitWhen(spoken(blocks), (_, next) ↦ next is Head(_, _)), group ↦
+    text ← join(
+      filterMap(group, one ↦ match one
+        Text(text) → Some(text)
+        Head(_, _) → None),
+      "\n",
+    )
+    match group
+      [Head(_, "")] → None
+      [Head(id, heading), ..] → Some(⟨id, heading, text⟩)
+      [] → None
+      _ → Some(⟨id: "", heading: "", text⟩))
+
+type Spoken ← Head(String, String) | Text(String)
+
+spoken(blocks: Array Block) → Array Spoken ← flatMap(blocks, block ↦ match block
+  Title(heading) → [Spoken.Head(heading.id, plain(heading.inside))]
+  Paragraph(inside) → [Spoken.Text(plain(inside))]
+  Quote(inside) → spoken(inside)
+  Items(list) → flatMap(list.items, spoken)
+  Grid(table) → map([table.head, ..table.rows], row ↦ Spoken.Text(join(map(row, plain), " ")))
+  Listing(_, code) → [Spoken.Text(removeSuffix(code, "\n"))]
+  Across → [])
+
+test slug
+  "What's new, in 2.0?" ⇒ "whats-new-in-20"
+  " A  b_c - Ü" ⇒ "a--b_c---ü"
+  "🎉" ⇒ ""
+
+headed(names: Array String) → Array String ← headings(named(map(
+  names,
+  name ↦ Block.Title(⟨line: 1, level: 2, id: "", inside: [Words(name)]⟩),
+)))[].id
+
+test headed
+  ["State", "state", "Other", "state"] ⇒ ["state", "state-1", "other", "state-2"]
+  "a number that is taken": ["a", "a 1", "a", "a"] ⇒ ["a", "a-1", "a-2", "a-3"]
+  "a name like that of a second one": ["a", "a", "a 1"] ⇒ ["a", "a-1", "a-1-1"]
+  ["?", "!"] ⇒ ["", "-1"]
+
+property "no name twice"
+  for picks: Array I64[0..=5]
+    names ← headed(map(picks, k ↦ ["a", "a 1", "a-1", "a 1 1", "b", "A"][k]))
+    assert length(distinct(names)) = length(names)

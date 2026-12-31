@@ -1,0 +1,352 @@
+# Lines become blocks. It goes through the lines once and keeps what is still open: quotes and list items around, and the paragraph, table or code in there.
+
+## Lists of the same mark go together.
+type Mark ← Bullet(Rune) | Number(Rune)
+
+## Item: what belongs to it begins at this column behind the column of its parent.
+type Kind ← Document | Quoted | Item(Mark, I64)
+
+## A quote or an item that is open. `items`: those of the list at its end, which may go on. `hasGap`: a blank line stands between two of its blocks.
+type Level ←
+  ⟨kind: Kind, done: Array Block, hasGap: Bool, list: Option OpenList, items: Array (Array Block)⟩
+
+type OpenList ← ⟨mark: Mark, start: Option I64, isLoose: Bool⟩
+
+type Fence ← ⟨sign: Rune, size: I64, indent: I64, language: String, lines: Array String⟩
+
+type Text ← ⟨line: I64, lines: Array String⟩
+
+## The block at the end of the innermost level.
+type Leaf ← Nothing | Open(Text) | Rows(Table) | Fenced(Fence) | Comment
+
+## `gap`: the last line was blank, for everything from this level on inwards.
+type State ← ⟨levels: Array Level, leaf: Leaf, gap: Option I64⟩
+
+# Some editors put this sign in front of a file. It is no part of the text.
+byteOrderMark ← String.from([must(Rune.fromCodePoint(65279))])
+
+pub parsed(text: String) → Array Block ←
+  start ← State⟨levels: [level(Document)], leaf: Nothing, gap: None⟩
+  end ← fold(enumerate(lines(removePrefix(text, byteOrderMark))), start, (state, (index, line)) ↦
+    nextLine(state, index + 1, self.cursor.begin(line)))
+  self.document.named(withoutList(closedTo(end, 1).levels[0]).done)
+
+level(kind: Kind) → Level ← ⟨kind, done: [], hasGap: false, list: None, items: []⟩
+
+nextLine(state: State, number: I64, line: Cursor) → State ←
+  (depth, c) ← goesOn(state, 1, line)
+  match state.leaf
+    Fenced(fence) if depth = length(state.levels) →
+      if endsFence(fence, c) then ⟨..withoutLeaf(state), gap: None⟩
+      else ⟨..state, leaf: Fenced(withLine(fence, c)), gap: None⟩
+    Comment if depth = length(state.levels) → match cut(self.cursor.rest(c), "-->")
+      None → state
+      Some((_, behind)) →
+        state ← ⟨..state, leaf: Nothing, gap: None⟩
+        if isBlank(behind) then state else opened(state, number, self.cursor.begin(behind), depth)
+    _ if self.cursor.isAtEnd(c) →
+      # First, so that nobody else holds the levels when they change: else each paragraph copies all before it.
+      from ← getOr(lastIndex(take(state.levels, depth), one ↦ one.kind = Kind.Quoted), 0)
+      ⟨..closedTo(state, depth), gap: Some(from)⟩
+    _ → opened(state, number, c, depth)
+
+## How many levels this line belongs to, and what is left of it.
+goesOn(state: State, depth: I64, c: Cursor) → (I64, Cursor) ←
+  if depth ≥ length(state.levels) then (depth, c)
+  else
+    one ← state.levels[depth]
+    match one.kind
+      Quoted if isQuote(c) → goesOn(state, depth + 1, inQuote(c))
+      Item(_, column) if self.cursor.isAtEnd(c) →
+        # An item that begins with a blank line has nothing behind a second one.
+        isEmpty ←
+          one.done = [] ∧ one.list = None ∧ depth = length(state.levels) - 1 ∧ state.leaf = Nothing
+        if isEmpty then (depth, c) else goesOn(state, depth + 1, self.cursor.moved(c, column))
+      Item(_, column) if self.cursor.indent(c) ≥ column →
+        goesOn(state, depth + 1, self.cursor.moved(c, column))
+      _ → (depth, c)
+
+sign(c: Cursor) → Option Rune ← get(c.line, self.cursor.first(c))
+
+isQuote(c: Cursor) → Bool ← self.cursor.indent(c) < 4 ∧ sign(c) = Some('>')
+
+inQuote(c: Cursor) → Cursor ← self.cursor.moved(self.cursor.behind(c, 1), 1)
+
+## Looks at what begins in this line, from the outside to the inside. `depth`: so many levels go on.
+opened(state: State, number: I64, c: Cursor, depth: I64) → State ←
+  isWhole ← depth = length(state.levels)
+  text ← self.cursor.text(c)
+  # Nothing stands behind the > or the - that began here.
+  if text = "" then state
+  else if self.cursor.indent(c) ≥ 4 then withText(state, number, text, isWhole, depth)
+  else if isQuote(c) then
+    opened(begun(closedTo(state, depth), Quoted), number, inQuote(c), depth + 1)
+  else if isAcross(text) then withBlock(closedTo(state, depth), Across)
+  else match itemAt(c, isWhole ∧ state.leaf is Open(_))
+    Some(item) → opened(begunItem(closedTo(state, depth), item), number, item.inside, depth + 1)
+    None → match headingAt(text)
+      Some((size, words)) → withBlock(
+        closedTo(state, depth),
+        Title(⟨line: number, level: size, id: "", inside: self.inline.parsed(words, number)⟩),
+      )
+      None → match fenceAt(text, self.cursor.indent(c))
+        Some(fence) → withLeaf(closedTo(state, depth), Fenced(fence))
+        None →
+          if startsWith(text, "<!--") ∧ ¬contains(text, "-->") then
+            withLeaf(closedTo(state, depth), Comment)
+          else withText(state, number, text, isWhole, depth)
+
+lastIndex(xs: Array a, holds: a → Bool) → Option I64 ←
+  map(findIndex(reverse(xs), holds), i ↦ length(xs) - 1 - i)
+
+## A line of words: it goes on with a paragraph or a table, or begins a paragraph.
+withText(state: State, number: I64, text: String, isWhole: Bool, depth: I64) → State ←
+  match state.leaf
+    # Also without the > or the spaces that would belong in front of it.
+    Open(open) →
+      sides ← if isWhole then sidesAt(text) else None
+      head ← cells(open.lines[length(open.lines) - 1])
+      match sides
+        Some(all) if length(all) = length(head) →
+          above ← dropLast(open.lines, 1)
+          state ←
+            if above = [] then ⟨..state, leaf: Nothing⟩
+            else withoutLeaf(⟨..state, leaf: Open(⟨..open, lines: above⟩)⟩)
+          line ← number - 1
+          ⟨
+            ..state,
+            leaf: Rows(⟨
+              sides: all,
+              head: map(head, cell ↦ self.inline.parsed(cell, line)),
+              rows: [],
+            ⟩),
+            gap: None,
+          ⟩
+        _ → ⟨..state, leaf: Open(⟨..open, lines: [..open.lines, text]⟩), gap: None⟩
+    Rows(table) if isWhole → ⟨
+      ..state,
+      leaf: Rows(⟨..table, rows: [..table.rows, row(text, number, length(table.sides))]⟩),
+      gap: None,
+    ⟩
+    _ → withLeaf(closedTo(state, depth), Open(⟨line: number, lines: [text]⟩))
+
+# ---- levels
+
+## Closes the leaf, and all levels behind the first `depth` ones.
+closedTo(state: State, depth: I64) → State ←
+  state ← withoutLeaf(state)
+  if length(state.levels) ≤ depth then state
+  else
+    inner ← withoutList(state.levels[length(state.levels) - 1])
+    outer ← ⟨..state, levels: dropLast(state.levels, 1)⟩
+    closed ← match inner.kind
+      Item(_, _) → inLast(outer, parent ↦
+        ⟨
+          ..parent,
+          items: [..parent.items, inner.done],
+          list: map(parent.list, list ↦ ⟨..list, isLoose: list.isLoose ∨ inner.hasGap⟩),
+        ⟩)
+      # Its place was counted when it began.
+      _ → inLast(outer, parent ↦ ⟨..parent, done: [..parent.done, Quote(inner.done)]⟩)
+    closedTo(closed, depth)
+
+inLast(state: State, f: Level → Level) → State ←
+  ⟨..state, levels: update(state.levels, length(state.levels) - 1, f)⟩
+
+## The list at the end of a level becomes a block.
+withoutList(one: Level) → Level ←
+  match one.list
+    None → one
+    Some(list) → ⟨
+      ..one,
+      done: [..one.done, Items(⟨start: list.start, isLoose: list.isLoose, items: one.items⟩)],
+      list: None,
+      items: [],
+    ⟩
+
+## Something new begins in the innermost level: ends its list, and sees whether a blank line stands in front.
+withRoom(state: State) → State ←
+  isApart ← state.gap is Some(from) ∧ length(state.levels) - 1 ≥ from
+  inLast(state, one ↦
+    one ← withoutList(one)
+    ⟨..one, hasGap: one.hasGap ∨ isApart ∧ one.done ≠ []⟩)
+
+withBlock(state: State, block: Block) → State ←
+  ⟨..inLast(withRoom(state), one ↦ ⟨..one, done: [..one.done, block]⟩), gap: None⟩
+
+withLeaf(state: State, leaf: Leaf) → State ← ⟨..withRoom(state), leaf, gap: None⟩
+
+begun(state: State, kind: Kind) → State ←
+  state ← withRoom(state)
+  ⟨..state, levels: [..state.levels, level(kind)], gap: None⟩
+
+withoutLeaf(state: State) → State ←
+  match blockOf(state.leaf)
+    None → ⟨..state, leaf: Nothing⟩
+    Some(block) → ⟨..inLast(state, one ↦ ⟨..one, done: [..one.done, block]⟩), leaf: Nothing⟩
+
+blockOf(leaf: Leaf) → Option Block ←
+  match leaf
+    Nothing | Comment → None
+    Open(text) →
+      inside ← self.inline.parsed(trim(join(text.lines, "\n")), text.line)
+      # A comment leaves nothing.
+      if all(inside, one ↦ one is Words(words) ∧ isBlank(words)) then None
+      else Some(Paragraph(inside))
+    Rows(table) → Some(Grid(table))
+    Fenced(fence) → Some(Listing(fence.language, join(map(fence.lines, line ↦ f"{line}\n"), "")))
+
+# ---- list items
+
+type NewItem ← ⟨mark: Mark, start: Option I64, column: I64, inside: Cursor⟩
+
+begunItem(state: State, item: NewItem) → State ←
+  isSame ← state.levels[length(state.levels) - 1].list is Some(list) ∧ list.mark = item.mark
+  isApart ← state.gap is Some(from) ∧ length(state.levels) - 1 ≥ from
+  state ←
+    if isSame then
+      inLast(state, one ↦
+        ⟨..one, list: map(one.list, list ↦ ⟨..list, isLoose: list.isLoose ∨ isApart⟩)⟩)
+    else
+      inLast(withRoom(state), one ↦
+        ⟨..one, list: Some(⟨mark: item.mark, start: item.start, isLoose: false⟩)⟩)
+  ⟨..state, levels: [..state.levels, level(Item(item.mark, item.column))], gap: None⟩
+
+## `inText`: a paragraph is open here. An empty item or a number other than 1 does not end it.
+itemAt(c: Cursor, inText: Bool) → Option NewItem ←
+  start ← self.cursor.first(c)
+  digits ← self.cursor.past(c.line, start, isDigit) - start
+  mark ← get(c.line, start + digits)?
+  guard digits = 0 ∧ mark ∈ ['-', '*', '+'] ∨ 1 ≤ digits ≤ 9 ∧ mark ∈ ['.', ')'] else None
+  behind ← self.cursor.behind(c, digits + 1)
+  isEmpty ← self.cursor.isAtEnd(behind)
+  room ← self.cursor.indent(behind)
+  guard isEmpty ∨ room > 0 else None
+  number ← toOption(I64.parse(String.from(slice(c.line, start, start + digits))))
+  guard ¬(inText ∧ (isEmpty ∨ digits > 0 ∧ number ≠ Some(1))) else None
+  # With more than four spaces only the first one belongs to the mark.
+  step ← if isEmpty ∨ room > 4 then 1 else room
+  Some(⟨
+    mark: if digits = 0 then Bullet(mark) else Number(mark),
+    start: number,
+    column: self.cursor.indent(c) + digits + 1 + step,
+    inside: self.cursor.moved(behind, step),
+  ⟩)
+
+# ---- single lines
+
+isAcross(text: String) → Bool ←
+  runes ← filter(toRunes(text), r ↦ ¬self.cursor.isGap(r))
+  length(runes) ≥ 3 ∧ runes[0] ∈ ['-', '*', '_'] ∧ all(runes, r ↦ r = runes[0])
+
+## The level and the words, without the # signs at the end.
+headingAt(text: String) → Option (I64, String) ←
+  runes ← toRunes(text)
+  size ← self.cursor.past(runes, 0, r ↦ r = '#')
+  guard 1 ≤ size ≤ 6 ∧ all(slice(runes, size, min(size + 1, length(runes))), self.cursor.isGap)
+    else None
+  words ← toRunes(trim(String.from(drop(runes, size))))
+  kept ← dropLast(words, length(takeWhile(reverse(words), r ↦ r = '#')))
+  isEnd ← kept = [] ∨ self.cursor.isGap(kept[length(kept) - 1])
+  Some((size, trim(String.from(if isEnd then kept else words))))
+
+fenceAt(text: String, indent: I64) → Option Fence ←
+  runes ← toRunes(text)
+  sign ← get(runes, 0)?
+  size ← self.cursor.past(runes, 0, r ↦ r = sign)
+  behind ← String.from(drop(runes, size))
+  guard size ≥ 3 ∧ (sign = '~' ∨ sign = '`' ∧ ¬contains(behind, "`")) else None
+  Some(⟨sign, size, indent, language: getOr(first(words(behind)), ""), lines: []⟩)
+
+endsFence(fence: Fence, c: Cursor) → Bool ←
+  text ← toRunes(trim(self.cursor.text(c)))
+  self.cursor.indent(c) < 4 ∧ length(text) ≥ fence.size ∧ all(text, r ↦ r = fence.sign)
+
+withLine(fence: Fence, c: Cursor) → Fence ←
+  ⟨..fence, lines: [..fence.lines, self.cursor.rest(self.cursor.moved(c, fence.indent))]⟩
+
+# ---- tables
+
+## `a | b` or `| a | b |`. A \| is no end of a cell.
+cells(text: String) → Array String ←
+  line ← trim(text)
+  # A newline stands for \| meanwhile, since a line has none.
+  inner ← removePrefix(replace(line, "\\|", "\n"), "|") → removeSuffix("|")
+  map(split(inner, "|"), cell ↦ replace(withoutGaps(cell), "\n", "|"))
+
+## trim would take the newline too.
+withoutGaps(text: String) → String ←
+  front ← dropWhile(toRunes(text), self.cursor.isGap)
+  String.from(dropLast(front, length(takeWhile(reverse(front), self.cursor.isGap))))
+
+test cells
+  "a | b" ⇒ ["a", "b"]
+  "a sign at the edge": "| \\|  | x\\| |\\|y|" ⇒ ["|", "x|", "|y"]
+  "1 | x\\|" ⇒ ["1", "x|"]
+
+row(text: String, line: I64, wide: I64) → Array (Array Inline) ←
+  found ← cells(text)
+  map(0..<wide, i ↦ self.inline.parsed(getOr(get(found, i), ""), line))
+
+## |:--|:-:| below the head of a table.
+sidesAt(text: String) → Option (Array Side) ←
+  guard contains(text, "|") else None
+  toOption(tryMap(cells(text), cell ↦
+    line ← removePrefix(cell, ":") → removeSuffix(":")
+    if line = "" ∨ any(toRunes(line), r ↦ r ≠ '-') then Err(())
+    else
+      Ok(
+        match (startsWith(cell, ":"), endsWith(cell, ":"))
+          (true, true) → Side.Middle
+          (true, false) → Side.Left
+          (false, true) → Side.Right
+          _ → Side.Any
+      )))
+
+# ---- tests
+
+shown(blocks: Array Block) → String ← join(
+  map(blocks, block ↦ match block
+    Title(heading) → f"h{heading.level}({self.document.plain(heading.inside)})"
+    Paragraph(inside) → f"p({self.document.plain(inside)})"
+    Quote(inside) → f"quote({shown(inside)})"
+    Items(list) →
+      name ← if list.start is Some(n) then f"{n}" else "list"
+      f"{name}{if list.isLoose then " loose" else ""}({join(map(list.items, shown), "; ")})"
+    Grid(table) →
+      f"table({join(map([table.head, ..table.rows], cells ↦ join(map(cells, self.document.plain), "|")), "/")})"
+    Listing(language, code) → f"code {language}({code})"
+    Across → "hr"),
+  " ",
+)
+
+look(text: String) → String ← shown(parsed(text))
+
+test look
+  "headings": "# a #\n## b\nc\n#d\n####### e\n#" ⇒ "h1(a) h2(b) p(c\n#d\n####### e) h1()"
+  "a line across": "a\n---\n* * *\n__\n- - -" ⇒ "p(a) hr hr p(__) hr"
+  "a quote, also without its sign": "> a\nb\n>\n> c\n\nd" ⇒ "quote(p(a\nb) p(c)) p(d)"
+  "a quote ends at a heading": "> a\n# b" ⇒ "quote(p(a)) h1(b)"
+  "a list": "- a\n- b\n  c\nd\n* e" ⇒ "list(p(a); p(b\nc\nd)) list(p(e))"
+  "numbers": "3. a\n4. b\n5) c" ⇒ "3(p(a); p(b)) 5(p(c))"
+  "a number in a text": "a\n14. b\n1. c" ⇒ "p(a\n14. b) 1(p(c))"
+  "with room between the items": "- a\n\n- b" ⇒ "list loose(p(a); p(b))"
+  "with room in an item": "- a\n\n  b\n- c" ⇒ "list loose(p(a) p(b); p(c))"
+  "room only in the inner list": "- a\n  - b\n\n  - c\n- d" ⇒ "list(p(a) list loose(p(b); p(c)); p(d))"
+  "room behind the inner list": "- a\n  - b\n\n- c" ⇒ "list loose(p(a) list(p(b)); p(c))"
+  "a blank line in code is no room": "- ```\n  a\n\n  b\n  ```\n- c" ⇒ "list(code (a\n\nb\n); p(c))"
+  "a blank line in a quote is no room": "- > a\n  >\n- b" ⇒ "list(quote(p(a)); p(b))"
+  "all sorts in an item": "1. a\n\n   > b\n\n   ```x\n   c\n   ```" ⇒ "1 loose(p(a) quote(p(b)) code x(c\n))"
+  "not far enough to the right": "10. a\n\n  b" ⇒ "10(p(a)) p(b)"
+  "tabs": "-\ta\n\n\tb" ⇒ "list loose(p(a) p(b))"
+  "empty items": "-\n- a\n-\n\n  b" ⇒ "list(; p(a); ) p(b)"
+  "an item on the line of another": "- - a\n  - b" ⇒ "list(list(p(a); p(b)))"
+  "a table": "| a | b |\n|---|:-:|\n| c |\n| d | e | f |\ng \\| h | `i \\| j`\n\nk" ⇒ "table(a|b/c|/d|e/g | h|i | j) p(k)"
+  "a table below a text": "x\na | b\n--|--\n# c" ⇒ "p(x) table(a|b) h1(c)"
+  "no table": "a | b\n--|--|--" ⇒ "p(a | b\n--|--|--)"
+  "code": "```sh -x\n a\n~~~\n````\nb\n~~~\n```\n" ⇒ "code sh( a\n~~~\n) p(b) code (```\n)"
+  "code ends with its quote": "> ```\n> a\nb" ⇒ "quote(code (a\n)) p(b)"
+  "code further to the right": "  ```\n   a\n b\n  ```" ⇒ "code ( a\nb\n)"
+  "a comment": "a\n<!-- b\n\n# c\n--> d\n<!-- e -->" ⇒ "p(a) p(d\n)"
+  "nothing": "\n \n" ⇒ ""
+  "behind the mark of an editor": f"{byteOrderMark}# a" ⇒ "h1(a)"

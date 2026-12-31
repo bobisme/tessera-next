@@ -5,12 +5,14 @@ rest is not. What stands under "Proposed" has not been decided by Bob.
 
 ## Built: `tessera explain memory FILE FUNCTION [--all] [--json]`
 
-    $ tessera explain memory program.tes main
-    main(input)  program.tes:44
-      copies
-        line 47  round(steps(failing(row(gu…  always in round, line 42: s.items still holds it
-        line 47  failing(row(guard(s, n), 5…  always in write, line 21: s.items is used again in line 24
-        line 48  fromStart(1)                 always in fromStart, line 28: it stands in the program
+```text
+$ tessera explain memory program.tes main
+main(input)  program.tes:44
+  copies
+    line 47  round(steps(failing(row(gu…  always in round, line 42: s.items still holds it
+    line 47  failing(row(guard(s, n), 5…  always in write, line 21: s.items is used again in line 24
+    line 48  fromStart(1)                 always in fromStart, line 28: it stands in the program
+```
 
 Copies of arrays first, then new memory. Each row has the line in the function that was asked about, and if it happens in one that is called, its name and line. For a
 copy the reason names who else holds the array, since that is what has to change. `test/explained/forms.tes` has the usual forms, `forms.txt` what it says about them.
@@ -66,14 +68,16 @@ copies. The counts of a real run lead there in one step, so those come next: "me
 
 Runs the program and says in which lines it copied and allocated how much: from "it is slow" to the line in one step. The other form then says why that line copies.
 
-    $ tessera explain memory slow.tes -- words for the program < input
-    slow.tes: copied 2.2 KB, allocated 11 KB; copied is 20.7 % of allocated
-      counts of this run with this input; they say nothing about time
-      copied, with its share of all that is allocated
-        slow.tes:5  21 times  2.2 KB  20.7 %  ys ← must(set(xs, 0, n))
-      allocated, with its share of all that is allocated
-        ...
-      why slow.tes:5 copies: tessera explain memory slow.tes grown
+```text
+$ tessera explain memory slow.tes -- words for the program < input
+slow.tes: copied 2.2 KB, allocated 11 KB; copied is 20.7 % of allocated
+  counts of this run with this input; they say nothing about time
+  copied, with its share of all that is allocated
+    slow.tes:5  21 times  2.2 KB  20.7 %  ys ← must(set(xs, 0, n))
+  allocated, with its share of all that is allocated
+    ...
+  why slow.tes:5 copies: tessera explain memory slow.tes grown
+```
 
 - stdin, stdout, stderr, the words and the exit code are those of the program. The report comes behind it on stderr, or with `-o` into a file; with `--json` that is the better way,
   since the program may print to stderr too.
@@ -119,15 +123,17 @@ Not planned: `arena` blocks, limits in bytes, own allocators, `unique` in types.
 Each with its line and its reason. And each says how it is known: **always**, **depends on the caller**, **depends on the function handed in**, **unknown**, or
 **measured** in a run. These are never mixed: a measurement is not a guarantee.
 
-    $ tessera explain memory update
-    update(xs, i)
-      line 4  set(xs, i, 5)
-        nobody else holds xs    changed in place
-        somebody else does      copies xs
-      called from
-        simulate:42   nobody else holds it
-        snapshot:18   copies: the old value is used again in line 21
-        process:73    unknown
+```text
+$ tessera explain memory update
+update(xs, i)
+  line 4  set(xs, i, 5)
+    nobody else holds xs    changed in place
+    somebody else does      copies xs
+  called from
+    simulate:42   nobody else holds it
+    snapshot:18   copies: the old value is used again in line 21
+    process:73    unknown
+```
 
 (An example of the form, made up.) What a function does counts with everything it calls. For `map(xs, f)` the part of `f` stays open until a caller says which `f`.
 

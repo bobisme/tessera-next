@@ -1,0 +1,229 @@
+# The folder with the pages. Only what differs is written. Only a file that still is as an earlier run wrote it is replaced or removed.
+
+## The file in it that says what it made.
+list ← "site.json"
+
+## The path in the folder, and the checksums that a text of mine can have there: two if a run stopped in the middle.
+type Made ← ⟨files: Dict String (Array String)⟩
+
+pub type FolderProblem ← Failed(String, IOError) | NotOurs(String) | BrokenList(String, String)
+
+pub type Counts ← ⟨written: I64, removed: I64⟩
+
+## What stands at a path. Behind a link stands something foreign, even if it is a file.
+type Found ← Nothing | Text(String) | Foreign
+
+## `files`: the path in the folder, and the text.
+pub update(folder: String, files: Array (String, String)) → Result Counts FolderProblem
+  uses fs
+  ←
+  old ← madeBefore(folder)?
+  new ← Dict.from(map(files, ((path, text)) ↦ (path, [checksum(text)])))
+  gone ←
+    filter(keys(old), path ↦ path ∉ keys(new) ∧ isMine(look(folder, path), getOr(old[path], [])))
+  leaving ← Set.from(gone)
+  found ← map(files, ((path, _)) ↦ look(folder, path))
+  # Also asked for a path of the list: a run that stopped can have it there before it was written.
+  isInTheWay(path: String, there: Found) → Bool ←
+    there ≠ Nothing ∧ ¬isMine(there, getOr(old[path], [])) ∧ ¬isLeaving(folder, path, leaving)
+  strange ← find(zip(files, found), (((path, _), there)) ↦ isInTheWay(path, there))
+  if strange is Some(((path, _), _)) then Err(NotOurs(self.paths.inside(folder, path)))
+  else
+    changed ← map(filter(zip(files, found), (((_, text), there)) ↦ there ≠ Text(text)), .0)
+    # If this stops in the middle, the next run still knows all texts of mine.
+    during ← Dict.from([
+      ..map(gone, path ↦ (path, getOr(old[path], []))),
+      ..map(entries(new), ((path, sums)) ↦ (path, distinct([..getOr(old[path], []), ..sums]))),
+    ])
+    if changed = [] ∧ gone = [] then () else writeList(folder, during)?
+    # First, since a page can become a folder.
+    removed ← tryMap(gone, path ↦ remove(folder, path))?
+    for (path, text) in changed
+      write(self.paths.inside(folder, path), text)?
+    if changed = [] ∧ gone = [] ∧ old = new then () else writeList(folder, new)?
+    Ok(⟨written: length(changed), removed: length(removed)⟩)
+
+isMine(there: Found, sums: Array String) → Bool ←
+  match there
+    Text(text) → checksum(text) ∈ sums
+    _ → false
+
+look(folder: String, path: String) → Found
+  uses fs.read
+  ←
+  names ← split(path, "/")
+  kinds ← map(1..=length(names), n ↦ kindOf(self.paths.inside(folder, join(take(names, n), "/"))))
+  match find(dropLast(kinds, 1), kind ↦ kind ≠ Some(std.fs.Kind.Folder))
+    Some(None) → Nothing
+    Some(_) → Foreign
+    None → match last(kinds)
+      Some(Some(File)) → match std.fs.readText(self.paths.inside(folder, path))
+        Ok(text) → Text(text)
+        Err(_) → Foreign
+      Some(Some(_)) → Foreign
+      _ → Nothing
+
+## What cannot be looked at is something, too.
+kindOf(path: String) → Option std.fs.Kind
+  uses fs.read
+  ←
+  match std.fs.info(path)
+    Ok(found) → map(found, .kind)
+    Err(NotFound) → None
+    Err(_) → Some(Other)
+
+## Is the place free as soon as those are removed? A page can become a folder, and the other way round.
+isLeaving(folder: String, path: String, leaving: Set String) → Bool
+  uses fs.read
+  ←
+  names ← split(path, "/")
+  any(1..=length(names), n ↦ join(take(names, n), "/") ∈ leaving) ∨ isEmptied(folder, path, leaving)
+
+isEmptied(folder: String, path: String, leaving: Set String) → Bool
+  uses fs.read
+  ←
+  if path ∈ leaving then true
+  else if kindOf(self.paths.inside(folder, path)) ≠ Some(Folder) then false
+  else match std.fs.list(self.paths.inside(folder, path))
+    Ok(names) → names ≠ [] ∧ all(names, name ↦ isEmptied(folder, f"{path}/{name}", leaving))
+    Err(_) → false
+
+## Tells a text of mine from one that somebody has changed. It is no protection against somebody who wants to deceive.
+checksum(text: String) → String ←
+  (a, b) ← fold(toRunes(text), (7, 7), ((a, b), rune) ↦
+    point ← codePoint(rune)
+    (modulo(a × 1000003 + point, 2147483647), modulo(b × 69069 + point, 2147483629)))
+  f"{a}-{b}"
+
+madeBefore(folder: String) → Result (Dict String (Array String)) FolderProblem
+  uses fs.read
+  ←
+  path ← self.paths.inside(folder, list)
+  match std.fs.list(folder)
+    Err(NotFound) → Ok(Dict.from([]))
+    Err(why) → Err(Failed(folder, why))
+    Ok([]) → Ok(Dict.from([]))
+    Ok(names) if list ∉ names → Err(NotOurs(folder))
+    Ok(_) if kindOf(path) ≠ Some(File) → Err(NotOurs(path))
+    Ok(_) →
+      text ← mapErr(std.fs.readText(path), why ↦ FolderProblem.Failed(path, why))?
+      made ← mapErr(Made.fromJsonStrict(text), why ↦ FolderProblem.BrokenList(path, f"{why}"))?
+      match find(
+        keys(made.files),
+        one ↦ self.paths.isOutside(one) ∨ self.paths.tidy(one) ≠ one ∨ one ∈ [list, "."],
+      )
+        Some(one) → Err(BrokenList(path, f"{one} is no file that belongs there"))
+        None → Ok(made.files)
+
+writeList(folder: String, files: Dict String (Array String)) → Result Unit FolderProblem
+  uses fs.write
+  ← write(self.paths.inside(folder, list), f"{toJson(Made⟨files⟩)}\n")
+
+write(path: String, text: String) → Result Unit FolderProblem
+  uses fs.write
+  ←
+  folder ← self.paths.folderOf(path)
+  if folder = "" then ()
+  else mapErr(std.fs.createDir(folder), why ↦ FolderProblem.Failed(folder, why))?
+  mapErr(std.fs.writeText(path, text), why ↦ FolderProblem.Failed(path, why))
+
+## Folders that are empty then go too.
+remove(folder: String, path: String) → Result Unit FolderProblem
+  uses fs.remove
+  ←
+  mapErr(std.fs.remove(self.paths.inside(folder, path)), why ↦
+    FolderProblem.Failed(self.paths.inside(folder, path), why))?
+  removeEmpty(folder, self.paths.folderOf(path))
+  Ok(())
+
+removeEmpty(folder: String, path: String) → Unit
+  uses fs.remove
+  ←
+  if path = "" then ()
+  else match std.fs.remove(self.paths.inside(folder, path))
+    Ok(_) → removeEmpty(folder, self.paths.folderOf(path))
+    # Something is still in it.
+    Err(_) → ()
+
+test "only what differs"
+  first ← update("out", [("a.html", "1"), ("b/c.html", "2")])
+  assert first = Ok(⟨written: 2, removed: 0⟩) ∧ std.fs.readText("out/b/c.html") = Ok("2")
+  assert update("out", [("a.html", "1"), ("b/c.html", "2")]) = Ok(⟨written: 0, removed: 0⟩)
+  assert update("out", [("a.html", "3"), ("b/c.html", "2")]) = Ok(⟨written: 1, removed: 0⟩)
+  # A file that somebody else put there stays, and so does its folder.
+  assert isOk(std.fs.createDir("out/b/x"))
+  assert isOk(std.fs.writeText("out/b/x/mine", ""))
+  assert update("out", [("a.html", "3")]) = Ok(⟨written: 0, removed: 1⟩)
+  assert std.fs.list("out") = Ok(["a.html", "b", "site.json"]) ∧ std.fs.list("out/b") = Ok(["x"])
+  assert update("out", [("a.html", "3"), ("b/x/mine", "4")]) = Err(NotOurs("out/b/x/mine"))
+  assert isOk(std.fs.removeAll("out/b"))
+  assert update("out", [("a.html", "3"), ("d/e/f.html", "")]) = Ok(⟨written: 1, removed: 0⟩)
+  assert update("out", []) = Ok(⟨written: 0, removed: 2⟩) ∧ std.fs.list("out") = Ok(["site.json"])
+
+test "folders of somebody else"
+  assert isOk(std.fs.createDir("out"))
+  assert update("out", []) = Ok(⟨written: 0, removed: 0⟩)
+  assert isOk(std.fs.writeText("out/mine", ""))
+  assert update("out", [("a", "")]) = Err(NotOurs("out"))
+
+test "a list that is not as I wrote it"
+  assert isOk(std.fs.createDir("out"))
+  for files in ["\"../a\": []", "\".\": []", "\"site.json\": []", "\"a/../b\": []"]
+    assert isOk(std.fs.writeText("out/site.json", f"{{\"files\": {{{files}}}}}"))
+    assert update("out", []) is Err(BrokenList(_, _))
+  assert isOk(std.fs.writeText("out/site.json", "{\"files\": {}, \"name\": \"q\"}"))
+  assert update("out", []) is Err(BrokenList(_, _))
+  # It names a file and a folder that I never made.
+  assert isOk(std.fs.createDir("out/empty"))
+  assert isOk(std.fs.writeText("out/mine", "x"))
+  assert isOk(std.fs.writeText(
+    "out/site.json",
+    "{\"files\": {\"mine\": [\"1-1\"], \"empty\": []}}",
+  ))
+  assert update("out", [("mine", "y")]) = Err(NotOurs("out/mine"))
+  assert update("out", []) = Ok(⟨written: 0, removed: 0⟩)
+    ∧ std.fs.list("out") = Ok(["empty", "mine", "site.json"])
+
+test "a file of mine that somebody has changed is theirs"
+  assert isOk(update("out", [("a.html", "1"), ("b.html", "2")]))
+  assert isOk(std.fs.writeText("out/a.html", "theirs"))
+  assert update("out", [("a.html", "3")]) = Err(NotOurs("out/a.html"))
+  assert std.fs.readText("out/a.html") = Ok("theirs") ∧ std.fs.readText("out/b.html") = Ok("2")
+  assert update("out", []) = Ok(⟨written: 0, removed: 1⟩)
+    ∧ std.fs.readText("out/a.html") = Ok("theirs")
+  # And from then on it is not in the list.
+  assert update("out", [("a.html", "1")]) = Err(NotOurs("out/a.html"))
+
+test "a page becomes a folder, and a folder a page"
+  assert isOk(update("out", [("x.html", "1")]))
+  assert update("out", [("x.html/y.html", "2")]) = Ok(⟨written: 1, removed: 1⟩)
+  assert update("out", [("x.html", "3")]) = Ok(⟨written: 1, removed: 1⟩)
+  assert std.fs.readText("out/x.html") = Ok("3")
+  assert isOk(update("out", [("x.html/y.html", "2")]))
+  assert isOk(std.fs.writeText("out/x.html/mine", ""))
+  assert update("out", [("x.html", "3")]) = Err(NotOurs("out/x.html"))
+
+test "after a run that stopped in the middle"
+  assert isOk(update("out", [("a", "1"), ("b", "1")]))
+  # The list has both texts, and only a is new.
+  sums ← [checksum("1"), checksum("2")]
+  assert isOk(writeList("out", Dict.from([("a", sums), ("b", sums), ("c", sums)])))
+  assert isOk(std.fs.writeText("out/a", "2"))
+  assert isOk(std.fs.writeText("out/c", "theirs"))
+  assert update("out", [("a", "2"), ("b", "2"), ("c", "2")]) = Err(NotOurs("out/c"))
+  assert update("out", [("a", "2"), ("b", "2")]) = Ok(⟨written: 1, removed: 0⟩)
+  assert std.fs.readText("out/c") = Ok("theirs")
+
+test "after a run that stopped while a page became a folder, or a folder a page"
+  one ← [checksum("1")]
+  assert isOk(update("out", [("x.html/y.html", "1"), ("x.html/z.html", "1")]))
+  # The list has all three, and only y is gone.
+  assert isOk(writeList(
+    "out",
+    Dict.from([("x.html", one), ("x.html/y.html", one), ("x.html/z.html", one)]),
+  ))
+  assert isOk(std.fs.remove("out/x.html/y.html"))
+  assert update("out", [("x.html", "1")]) = Ok(⟨written: 1, removed: 1⟩)
+  # And back, stopped before x.html was removed.
+  assert isOk(writeList("out", Dict.from([("x.html", one), ("x.html/y.html", one)])))
+  assert update("out", [("x.html/y.html", "1")]) = Ok(⟨written: 1, removed: 1⟩)

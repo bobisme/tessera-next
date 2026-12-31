@@ -102,8 +102,38 @@ f(path: String) → Bool
 -- 6:23: std.env.get uses env, so d does too; its signature needs 'uses env'
 -- 7:23: std.env.get uses env, so e does too; its signature needs 'uses env'
 
-== fs for all three
+== fs is all three
 f() → Bool
   uses fs
   ← std.fs.append("a", "x") is Ok(_)
--- 2:8: fs for all three is not built yet; write those that the function uses: fs.read, fs.write, fs.remove
+g() → Bool
+  uses fs.read
+  ← f()
+h() → Bool
+  uses fs, fs.read
+  ← f()
+i() → Bool
+  uses fs.write, stdout, fs
+  ← f()
+j() → Bool
+  uses fs, fs
+  ← f()
+-- 8:12: fs is all of fs.read, fs.write, fs.remove, so leave fs.read out
+-- 11:8: fs is all of fs.read, fs.write, fs.remove, so leave fs.write out
+-- 14:12: fs stands twice
+
+== who calls something with fs needs all three
+f() → Bool
+  uses fs
+  ← std.fs.append("a", "x") is Ok(_)
+g() → Bool
+  uses fs.read, fs.write
+  ← f()
+h() → Bool
+  uses stdout, fs
+  ← f()
+i() → Bool
+  uses fs.remove, fs.read, fs.write
+  ← h() ∧ f()
+-- 6:5: f uses fs.remove, so g does too; its signature needs 'uses fs.read, fs.write, fs.remove'
+-- 12:5: h uses stdout, so i does too; its signature needs 'uses stdout, fs.read, fs.write, fs.remove'

@@ -98,8 +98,8 @@ programs/compiler/src/held.tes
 
 == callers go by what a function does, not by its signature
 src/effects.ml
---   List.iter (fun (id, one, _) -> spread one [ id ]) unused;
-++   List.iter (fun (id, one, _) -> if id = "" then spread one [ id ]) unused;
+--   List.iter (fun (one, id) -> spread one [ id ]) more;
+++   List.iter (fun (one, id) -> if id = "" then spread one [ id ]) more;
 
 == callers go by what a function does, not by its signature, in Tessera
 programs/compiler/src/effects.tes
@@ -108,8 +108,8 @@ programs/compiler/src/effects.tes
 
 == a caller gets a hint because the called function says more than it does
 src/effects.ml
---not (Hashtbl.mem needed (Hashtbl.find group id, one))) unused
-++not (Hashtbl.mem needed (Hashtbl.find group id, "")) || one = "") unused
+--not (List.exists (fun part -> Hashtbl.mem needed (Hashtbl.find group id, part)) (all_of one))) unused
+++not (List.exists (fun part -> Hashtbl.mem needed (Hashtbl.find group id, part ^ " ")) (all_of one))) unused
 
 == functions that call each other hide an effect that none of them uses
 src/effects.ml
@@ -130,3 +130,18 @@ programs/compiler/src/effects.tes
 src/hints.ml
 --~on_unused:(fun one -> add (Unused one)) in
 ++~on_unused:(fun one -> if all = ref [] then () else add (Unused one)) in
+
+== fs is only fs.read
+src/effects.ml
+-- let all_of = function "fs" -> [ "fs.read"; "fs.write"; "fs.remove" ] | name -> [ name ]
+++ let all_of = function "fs" -> [ "fs.read" ] | name -> [ name ]
+
+== fs is too much if one of the three is not needed
+src/effects.ml
+-- not (List.exists (fun part -> Hashtbl.mem needed
+++ not (List.for_all (fun part -> Hashtbl.mem needed
+
+== fs beside fs.read is fine
+src/effects.ml
+-- other = name || List.mem other (all_of name) || List.mem name (all_of other)) rest with
+++ other = name) rest with

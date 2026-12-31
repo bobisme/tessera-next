@@ -1015,3 +1015,24 @@ itself(n: I64) → I64
 -- 5:8: g does not use stdout
 -- 8:8: more does not use args
 -- 17:8: itself does not use stdout
+
+== fs stands there for one of its three, and is only too much if none of them is needed
+a(path: String) → Bool
+  uses fs
+  ← std.fs.readText(path) is Ok(_)
+b(path: String) → Bool
+  uses fs
+  ← path = ""
+c(path: String) → Bool
+  uses fs
+  ← a(path)
+-- 5:8: b does not use fs
+
+== fs is needed for a function that says one of the three and does not use it itself
+a(path: String) → Bool
+  uses fs.read
+  ← path = ""
+b(path: String) → Bool
+  uses fs
+  ← a(path)
+-- 2:8: a does not use fs.read

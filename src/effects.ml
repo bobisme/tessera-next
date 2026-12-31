@@ -5,20 +5,27 @@ open Syntax
 open Scope
 module T = Typed
 
+(* `uses fs` is short for these. *)
+let all_of = function "fs" -> [ "fs.read"; "fs.write"; "fs.remove" ] | name -> [ name ]
+
 (* The names behind `uses`. *)
 let effects_of uses =
   let rec twice = function
-    | (name, _) :: rest -> (match List.assoc_opt name rest with Some pos -> error pos "%s stands twice" name | None -> twice rest)
+    | (name, at) :: rest -> (
+        (* Of fs and fs.read the second one is too much, whichever stands first. *)
+        match List.find_opt (fun (other, _) -> other = name || List.mem other (all_of name) || List.mem name (all_of other)) rest with
+        | Some (other, pos) when other = name -> error pos "%s stands twice" name
+        | Some (other, pos) -> let whole, part, pos = if name = "fs" then (name, other, pos) else (other, name, at) in error pos "%s is all of %s, so leave %s out" whole (String.concat ", " (all_of whole)) part
+        | None -> twice rest)
     | [] -> ()
   in
   let one (name, pos) =
-    if List.mem name built_effects then name
-    else if name = "fs" then error pos "fs for all three is not built yet; write those that the function uses: fs.read, fs.write, fs.remove"
+    if List.mem name built_effects || name = "fs" then all_of name
     else if List.mem name effects then error pos "the effect %s is not built yet, only %s" name (String.concat ", " built_effects)
     else error pos "there is no effect %s; they are %s" name (String.concat ", " effects)
   in
   twice uses;
-  List.map one uses
+  List.concat_map one uses
 
 (* Is there a function in such a value? It may have effects that nobody sees here. *)
 let holds_function table =
@@ -282,8 +289,9 @@ let check_effects (library : (string, T.func) Hashtbl.t) summaries =
   Hashtbl.iter (fun other _ -> if not (Hashtbl.mem real other) then Hashtbl.replace outside other ()) callers;
   Hashtbl.iter (fun other () -> List.iter (fun one -> spread one (Hashtbl.find_all callers other)) (find other).says) outside;
   let truth = Hashtbl.copy real in
-  let unused = List.concat_map (fun (id, (_, uses, _)) -> List.filter_map (fun (one, pos) -> if List.mem one (real_of id) then None else Some (id, one, pos)) uses) own in
-  List.iter (fun (id, one, _) -> spread one [ id ]) unused;
+  let unused = List.concat_map (fun (id, (_, uses, _)) -> List.filter_map (fun (one, pos) -> if List.exists (fun part -> List.mem part (real_of id)) (all_of one) then None else Some (id, one, pos)) uses) own in
+  let more = List.concat_map (fun (id, (f, uses, _)) -> if uses = [] then [] else List.filter_map (fun one -> if List.mem one (real_of id) then None else Some (one, id)) f.says) own in
+  List.iter (fun (one, id) -> spread one [ id ]) more;
   List.iter
     (fun (id, (f, _, mentioned)) ->
       (* Also what the others do without saying it: so all signatures on the way get their message at once. *)
@@ -332,7 +340,7 @@ let check_effects (library : (string, T.func) Hashtbl.t) summaries =
        let is_with_it id other = match Hashtbl.find_opt group other with Some n -> n = Hashtbl.find group id | None -> false in
        let note (id, (_, _, mentioned)) = List.iter (fun (other, _) -> if not (is_with_it id other) then List.iter (fun one -> Hashtbl.replace needed (Hashtbl.find group id, one) ()) (real_of other)) mentioned in
        if unused <> [] then List.iter note own;
-       let left = List.filter (fun (id, one, _) -> not (Hashtbl.mem needed (Hashtbl.find group id, one))) unused in
+       let left = List.filter (fun (id, one, _) -> not (List.exists (fun part -> Hashtbl.mem needed (Hashtbl.find group id, part)) (all_of one))) unused in
        List.sort compare (List.map (fun (id, what, at) -> { at; who = short at id; what }) left))
   in
   (List.sort_uniq compare !found, hints)

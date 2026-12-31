@@ -1,0 +1,315 @@
+# The text of a paragraph, a heading or a cell: code, links, emphasis.
+
+## Signs that may open or close an emphasis, such as **. `whole`: how many there were at first.
+type Run ← ⟨sign: Rune, size: I64, whole: I64, opens: Bool, closes: Bool⟩
+
+type Piece ← Done(Inline) | Signs(Run)
+
+## A [ that waits for its ]. `before`: what stands in front of it. In a link there is no other one, so a [ around one is not `active`.
+type Bracket ← ⟨before: Array Piece, isPicture: Bool, isActive: Bool⟩
+
+## `lastEnd`: where the last --> stands, so that nobody looks for one behind it.
+type State ← ⟨at: I64[0..], line: I64, pieces: Array Piece, brackets: Array Bracket, lastEnd: I64⟩
+
+## `line`: that of the first word.
+pub parsed(text: String, line: I64) → Array Inline ←
+  runes ← toRunes(text)
+  lastEnd ← if contains(text, "<!--") then lastPlaceOf(runes, length(runes), "-->") else -1
+  end ← go(runes, ⟨at: 0, line, pieces: [], brackets: [], lastEnd⟩)
+  emphasized([
+    ..flatMap(end.brackets, bracket ↦ [..bracket.before, opening(bracket)]),
+    ..end.pieces,
+  ])
+
+said(text: String) → Piece ← Piece.Done(Words(text))
+
+opening(bracket: Bracket) → Piece ← said(if bracket.isPicture then "![" else "[")
+
+isSpecial(rune: Rune) → Bool ← rune ∈ ['\\', '`', '*', '_', '[', ']', '!', '<', '\n']
+
+go(text: Array Rune, state: State) → State ←
+  i ← state.at
+  if i ≥ length(text) then state
+  else
+    rune ← text[i]
+    # `piece` stands up to `end`.
+    added(piece: Piece, end: I64) → State ←
+      ⟨..state, at: max(end, i + 1), pieces: [..state.pieces, piece]⟩
+    next ← get(text, i + 1)
+    match rune
+      '\\' if next = Some('\n') → go(text, ⟨..added(Done(Break), i + 2), line: state.line + 1⟩)
+      '\\' if next is Some(sign) ∧ isSign(sign) → go(text, added(said(String.from([sign])), i + 2))
+      '\n' →
+        isHard ← i ≥ 2 ∧ text[i - 1] = ' ' ∧ text[i - 2] = ' '
+        go(text, ⟨..added(if isHard then Done(Break) else said("\n"), i + 1), line: state.line + 1⟩)
+      '`' →
+        size ← self.cursor.past(text, i, r ↦ r = '`') - i
+        match closing(text, i + size, size)
+          None → go(text, added(said(String.from(Array.repeat(size, '`'))), i + size))
+          Some(end) →
+            inside ← slice(text, i + size, end)
+            lines ← count(inside, r ↦ r = '\n')
+            go(text, ⟨..added(Done(Code(code(inside))), end + size), line: state.line + lines⟩)
+      '*' | '_' →
+        end ← self.cursor.past(text, i, r ↦ r = rune)
+        go(text, added(Signs(run(text, i, end)), end))
+      '!' if next = Some('[') → go(text, bracketed(state, i + 2, true))
+      '[' → go(text, bracketed(state, i + 1, false))
+      ']' → go(text, closed(text, state))
+      '<' → match angled(text, i, state)
+        Some((inlines, end)) →
+          lines ← count(slice(text, i, end), r ↦ r = '\n')
+          go(
+            text,
+            ⟨
+              ..state,
+              at: max(end, i + 1),
+              line: state.line + lines,
+              pieces: [..state.pieces, ..map(inlines, one ↦ Piece.Done(one))],
+            ⟩,
+          )
+        None → go(text, added(said("<"), i + 1))
+      _ →
+        end ← self.cursor.past(text, i + 1, r ↦ ¬isSpecial(r))
+        go(text, added(said(String.from(slice(text, i, end))), end))
+
+## A sign that a \ takes the meaning from. Only those of ASCII.
+isSign(rune: Rune) → Bool ← 33 ≤ codePoint(rune) ≤ 126 ∧ ¬isLetter(rune) ∧ ¬isDigit(rune)
+
+## Where the next run of exactly `size` backquotes begins.
+closing(text: Array Rune, i: I64[0..], size: I64) → Option I64 ←
+  start ← self.cursor.past(text, i, r ↦ r ≠ '`')
+  end ← self.cursor.past(text, start, r ↦ r = '`')
+  if start = end then None else if end - start = size then Some(start) else closing(text, end, size)
+
+## Newlines become spaces, and one space at each side goes if there is one at both: `` ` `` is a backquote.
+code(inside: Array Rune) → String ←
+  text ← map(inside, r ↦ if r = '\n' then ' ' else r)
+  isWide ← length(text) > 2 ∧ text[0] = ' ' ∧ text[length(text) - 1] = ' ' ∧ any(text, r ↦ r ≠ ' ')
+  String.from(if isWide then slice(text, 1, length(text) - 1) else text)
+
+# ---- links
+
+bracketed(state: State, at: I64[0..], isPicture: Bool) → State ← ⟨
+  ..state,
+  at,
+  pieces: [],
+  brackets: [..state.brackets, ⟨before: state.pieces, isPicture, isActive: true⟩],
+⟩
+
+## At a ].
+closed(text: Array Rune, state: State) → State ←
+  match state.brackets
+    [] → ⟨..state, at: state.at + 1, pieces: [..state.pieces, said("]")]⟩
+    [..outer, bracket] →
+      found ←
+        if bracket.isActive ∧ get(text, state.at + 1) = Some('(') then targetAt(text, state.at + 2)
+        else None
+      match found
+        None →
+          pieces ← [..bracket.before, opening(bracket), ..state.pieces, said("]")]
+          ⟨..state, at: state.at + 1, pieces, brackets: outer⟩
+        Some(target) →
+          inside ← withoutLinks(emphasized(state.pieces))
+          link ← Inline.Link(⟨
+            line: state.line,
+            target: target.address,
+            title: target.title,
+            isPicture: bracket.isPicture,
+            inside,
+          ⟩)
+          brackets ←
+            if bracket.isPicture then outer
+            else map(outer, b ↦ ⟨..b, isActive: b.isActive ∧ b.isPicture⟩)
+          ⟨..state, at: target.end, pieces: [..bracket.before, Done(link)], brackets⟩
+
+## A picture in a link leaves its words.
+withoutLinks(inlines: Array Inline) → Array Inline ← flatMap(inlines, one ↦ match one
+  Link(link) → link.inside
+  Emphasis(inside) → [Inline.Emphasis(withoutLinks(inside))]
+  Strong(inside) → [Inline.Strong(withoutLinks(inside))]
+  other → [other])
+
+type Target ← ⟨address: String, title: String, end: I64[0..]⟩
+
+## `address "title")`, all on one line.
+targetAt(text: Array Rune, i: I64[0..]) → Option Target ←
+  start ← self.cursor.past(text, i, self.cursor.isGap)
+  (address, behind) ← addressAt(text, start)?
+  next ← self.cursor.past(text, behind, self.cursor.isGap)
+  (title, last) ← titleAt(text, next, next > behind)?
+  end ← self.cursor.past(text, last, self.cursor.isGap)
+  if get(text, end) = Some(')') then Some(⟨address, title, end: end + 1⟩) else None
+
+addressAt(text: Array Rune, i: I64[0..]) → Option (String, I64[0..]) ←
+  guard get(text, i) = Some('<') else bareFrom(text, i, 0, [])
+  (inside, end) ← until(text, i + 1, '>', [])?
+  if '<' ∈ slice(text, i + 1, end) then None else Some((inside, end))
+
+## Up to a space, or to the ) that closes the link. None if a bracket in it has no partner.
+bareFrom(text: Array Rune, i: I64[0..], depth: I64, found: Array Rune) → Option (String, I64[0..]) ←
+  match (get(text, i), get(text, i + 1))
+    (Some('\\'), Some(sign)) if isSign(sign) → bareFrom(text, i + 2, depth, [..found, sign])
+    # Nobody writes more than 32 of them, one in the other.
+    (Some(rune), _) if ¬isSpace(rune) ∧ (rune ≠ ')' ∨ depth > 0) ∧ depth ≤ 32 →
+      step ← if rune = '(' then 1 else if rune = ')' then -1 else 0
+      bareFrom(text, i + 1, depth + step, [..found, rune])
+    _ → if depth = 0 then Some((String.from(found), i)) else None
+
+titleAt(text: Array Rune, i: I64[0..], isApart: Bool) → Option (String, I64[0..]) ←
+  match get(text, i)
+    Some(mark) if isApart ∧ mark ∈ ['"', '\'', '('] →
+      until(text, i + 1, if mark = '(' then ')' else mark, [])
+    _ → Some(("", i))
+
+## What stands in front of this mark, and the place behind it. None if the line ends first.
+until(text: Array Rune, i: I64[0..], mark: Rune, found: Array Rune) → Option (String, I64[0..]) ←
+  match (get(text, i), get(text, i + 1))
+    (None | Some('\n'), _) → None
+    (Some('\\'), Some(sign)) if isSign(sign) → until(text, i + 2, mark, [..found, sign])
+    (Some(rune), _) →
+      if rune = mark then Some((String.from(found), i + 1))
+      else until(text, i + 1, mark, [..found, rune])
+
+## At a <: an address, one of the four tags, or a comment, which leaves nothing. None if it is only a sign.
+angled(text: Array Rune, i: I64[0..], state: State) → Option (Array Inline, I64)
+  requires i < length(text)
+  ←
+  if startsAt(text, i, "<!--") then
+    guard state.lastEnd ≥ i + 4 else None
+    end ← placeOf(text, i + 4, "-->")?
+    Some(([], end + 3))
+  else if startsAt(text, i, "<br>") then Some(([Break], i + 4))
+  else match find(["kbd", "sub", "sup"], name ↦ startsAt(text, i, f"<{name}>"))
+    Some(name) →
+      end ← self.cursor.past(text, i + 5, r ↦ r ≠ '<')
+      if startsAt(text, end, f"</{name}>") then
+        Some(([Tag(name, String.from(slice(text, i + 5, end)))], end + 6))
+      else None
+    None →
+      end ← self.cursor.past(text, i + 1, r ↦ ¬isSpace(r) ∧ r ≠ '<' ∧ r ≠ '>')
+      address ← String.from(slice(text, i + 1, end))
+      guard get(text, end) = Some('>')
+        ∧ any(["http:", "https:", "mailto:"], start ↦ startsWith(lower(address), start))
+        else None
+      Some((
+        [Link(⟨
+          line: state.line,
+          target: address,
+          title: "",
+          isPicture: false,
+          inside: [Words(address)],
+        ⟩)],
+        end + 1,
+      ))
+
+startsAt(text: Array Rune, i: I64[0..], wanted: String) → Bool ←
+  all(enumerate(toRunes(wanted)), ((k, rune)) ↦ get(text, i + k) = Some(rune))
+
+placeOf(text: Array Rune, i: I64[0..], wanted: String) → Option I64 ←
+  if i ≥ length(text) then None
+  else if startsAt(text, i, wanted) then Some(i) else placeOf(text, i + 1, wanted)
+
+lastPlaceOf(text: Array Rune, i: I64[0..], wanted: String) → I64 ←
+  if startsAt(text, i, wanted) then i else if i = 0 then -1 else lastPlaceOf(text, i - 1, wanted)
+
+# ---- emphasis
+
+## The signs from i to end, and whether they may open or close: that depends on what stands beside them.
+run(text: Array Rune, i: I64, end: I64) → Run ←
+  before ← if i = 0 then ' ' else text[i - 1]
+  after ← getOr(get(text, end), ' ')
+  isMark(rune: Rune) → Bool ← ¬(isLetter(rune) ∨ isDigit(rune) ∨ isSpace(rune))
+  left ← ¬isSpace(after) ∧ (¬isMark(after) ∨ isSpace(before) ∨ isMark(before))
+  right ← ¬isSpace(before) ∧ (¬isMark(before) ∨ isSpace(after) ∨ isMark(after))
+  isUnder ← text[i] = '_'
+  ⟨
+    sign: text[i],
+    size: end - i,
+    whole: end - i,
+    opens: left ∧ (¬isUnder ∨ ¬right ∨ isMark(before)),
+    closes: right ∧ (¬isUnder ∨ ¬left ∨ isMark(after)),
+  ⟩
+
+## Signs that wait for their partner, and what stands behind them. The first one of all waits for nothing.
+type Open ← ⟨run: Run, inside: Array Inline⟩
+
+emphasized(pieces: Array Piece) → Array Inline ←
+  nobody ← Open⟨run: ⟨sign: ' ', size: 0, whole: 0, opens: false, closes: false⟩, inside: []⟩
+  opens ← fold(pieces, [nobody], (opens, piece) ↦ match piece
+    Done(inline) → withInline(opens, inline)
+    Signs(run) → withRun(opens, run))
+  flat(opens)
+
+flat(opens: Array Open) → Array Inline ← flatMap(opens, open ↦
+  if open.run.size = 0 then open.inside else [Words(signs(open.run)), ..open.inside])
+
+signs(run: Run) → String ← String.from(Array.repeat(run.size, run.sign))
+
+withInline(opens: Array Open, inline: Inline) → Array Open ←
+  update(opens, length(opens) - 1, open ↦ ⟨..open, inside: [..open.inside, inline]⟩)
+
+withRun(opens: Array Open, run: Run) → Array Open ←
+  partner ← if run.closes then lastPartner(opens, length(opens) - 1, run) else None
+  match partner
+    None → if run.opens then [..opens, ⟨run, inside: []⟩] else withInline(opens, Words(signs(run)))
+    Some(k) →
+      open ← opens[k]
+      size ← if open.run.size ≥ 2 ∧ run.size ≥ 2 then 2 else 1
+      # What opened further in found no partner.
+      inside ← [..open.inside, ..flat(drop(opens, k + 1))]
+      inline ← if size = 2 then Inline.Strong(inside) else Inline.Emphasis(inside)
+      outer ← take(opens, k)
+      left ← open.run.size - size
+      closed ←
+        if left > 0 then [..outer, ⟨run: ⟨..open.run, size: left⟩, inside: [inline]⟩]
+        else withInline(outer, inline)
+      if run.size > size then withRun(closed, ⟨..run, size: run.size - size⟩) else closed
+
+lastPartner(opens: Array Open, k: I64, run: Run) → Option I64 ←
+  if k ≤ 0 then None
+  else
+    open ← opens[k].run
+    # In *a**b* the ** in the middle closes nothing.
+    isOdd ←
+      (open.closes ∨ run.opens) ∧ modulo(open.whole + run.whole, 3) = 0 ∧ modulo(run.whole, 3) ≠ 0
+    if open.sign = run.sign ∧ ¬isOdd then Some(k) else lastPartner(opens, k - 1, run)
+
+# ---- tests
+
+shown(inlines: Array Inline) → String ← join(
+  map(inlines, one ↦ match one
+    Words(text) → text
+    Code(text) → f"code({text})"
+    Emphasis(inside) → f"em({shown(inside)})"
+    Strong(inside) → f"strong({shown(inside)})"
+    Link(link) →
+      f"{link.line}:{link.target}{if link.title = "" then "" else f" {link.title}"}({shown(link.inside)})"
+    Break → "|"
+    Tag(name, text) → f"{name}({text})"),
+  "",
+)
+
+look(text: String) → String ← shown(parsed(text, 1))
+
+test look
+  "a *b* _c_ **d** __e__ ***f***" ⇒ "a em(b) em(c) strong(d) strong(e) em(strong(f))"
+  "signs in a name and in numbers": "snake_case_name 2 * 3 * 4 a*b*c" ⇒ "snake_case_name 2 * 3 * 4 aem(b)c"
+  "without a partner": "**a* b_ *c" ⇒ "*em(a) b_ *c"
+  "one in the other": "*a **b** c* **a *b***" ⇒ "em(a strong(b) c) strong(a em(b))"
+  "crossed": "*a _b* c_" ⇒ "em(a _b) c_"
+  "the rule of three": "*a**b*" ⇒ "em(a**b)"
+  "code": "`a` `` b`c `` ` d ` `*e* ``f`" ⇒ "code(a) code(b`c) code(d) code(*e* ``f)"
+  "code without an end": "`` a ` *b*" ⇒ "`` a ` em(b)"
+  "links": "[a *b*](c.md) [d](<e f.md> \"g\") ![h](i)" ⇒ "1:c.md(a em(b)) 1:e f.md g(d) 1:i(h)"
+  "a link on the second line": "a\n[b](c)" ⇒ "a\n2:c(b)"
+  "no link in a link": "[a [b](c) d](e)" ⇒ "[a 1:c(b) d](e)"
+  "a picture in a link": "[![a](b)](c)" ⇒ "1:c(a)"
+  "brackets alone": "[a] [b [c] ]( d](e" ⇒ "[a] [b [c] ]( d](e"
+  "a link is closer than a star": "*a [b*](c)" ⇒ "*a 1:c(b*)"
+  "backslashes": "\\*a\\* \\[b](c) \\a \\\\ [d](e\\_f)" ⇒ "*a* [b](c) \\a \\ 1:e_f(d)"
+  "new lines": "a  \nb\\\nc\nd<br>e" ⇒ "a  |b|c\nd|e"
+  "the tags that count": "<kbd>Ctrl *a*</kbd> x<sub>2</sub> <sup>a" ⇒ "kbd(Ctrl *a*) xsub(2) <sup>a"
+  "tags that do not": "<b>a</b> <kbd class=x>a</kbd> <KBD>a</KBD> <br/> <sub><i></sub>" ⇒ "<b>a</b> <kbd class=x>a</kbd> <KBD>a</KBD> <br/> <sub><i></sub>"
+  "addresses": "<https://a.b/_c_?d> <mailto:a@b> <javascript:x> <https://a b>" ⇒ "1:https://a.b/_c_?d(https://a.b/_c_?d) 1:mailto:a@b(mailto:a@b) <javascript:x> <https://a b>"
+  "a comment": "a <!-- *b*\n c --> d [e](f) <!-- g" ⇒ "a  d 2:f(e) <!-- g"

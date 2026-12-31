@@ -115,7 +115,9 @@ All of it is in one commit of the first repository, on Bob's PC only: `git -C ~/
 They are written in the first Tessera and have to be translated. `tessera machine check` searches through all states. It belongs to the first
 compiler, and only the one built from this commit allows enough steps. So check it out in a workspace of its own, `cargo build --release`, and there:
 
-    target/release/tessera machine check tests/fixtures/machine/task-scheduler.tes --step stepPairs --invariant holdsPairs --max-depth 100000 --max-steps 100000000
+```text
+target/release/tessera machine check tests/fixtures/machine/task-scheduler.tes --step stepPairs --invariant holdsPairs --max-depth 100000 --max-steps 100000000
+```
 
 `Pairs` is the smallest size, 558 states. For the others replace it in both names.
 

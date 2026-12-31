@@ -1,0 +1,112 @@
+# Which pieces of a Tessera program get a color. All pieces together are the text again, to the last sign.
+
+pub type Color ←
+  | Plain
+  | Comment as "comment"
+  | Text as "text"
+  | Number as "number"
+  | Word as "word"
+  | Type as "type"
+
+pub type Colored ← ⟨color: Color, text: String⟩
+
+reserved ← Set.from(words("if then else match for in is with and or not true false assert"))
+
+# These mean something only at the start of a line.
+first ← Set.from(words(
+  "use pub opaque type test property uses shrinks requires validates ensures where guard replaced deprecated group"
+))
+
+pub pieces(program: String) → Array Colored ← from(toRunes(program), 0, true, [])
+
+## `isFirst`: only spaces and `pub` or `opaque` stand in front of this in its line.
+from(text: Array Rune, i: I64[0..], isFirst: Bool, found: Array Colored) → Array Colored ←
+  if i ≥ length(text) then found
+  else
+    (color, end) ← pieceAt(text, i, isFirst)
+    end ← max(end, i + 1)
+    piece ← String.from(slice(text, i, min(end, length(text))))
+    stays ← piece = "\n" ∨ isFirst ∧ (isBlank(piece) ∨ piece = "pub" ∨ piece = "opaque")
+    from(text, end, stays, [..found, ⟨color, text: piece⟩])
+
+pieceAt(text: Array Rune, i: I64[0..], isFirst: Bool) → (Color, I64) ←
+  rune ← getOr(get(text, i), ' ')
+  if rune = '#' then (Comment, self.cursor.past(text, i, r ↦ r ≠ '\n'))
+  else if rune = '\n' then (Plain, i + 1)
+  else if rune = '"' then (Text, textEnd(text, i + 1, false))
+  else if (rune = 'f' ∨ rune = 'p') ∧ get(text, i + 1) = Some('"') then
+    (Text, textEnd(text, i + 2, true))
+  else if rune = '\'' ∧ runeEnd(text, i) is Some(end) then (Text, end)
+  else if isDigit(rune) then (Number, numberEnd(text, i))
+  else if isLetter(rune) ∨ rune = '_' then
+    end ← self.cursor.past(text, i, isName)
+    word ← String.from(slice(text, i, end))
+    # A field may be called as it likes: x.type.
+    isField ← i > 0 ∧ text[max(i, 1) - 1] = '.'
+    if isUpper(rune) then (Type, end)
+    else if ¬isField ∧ (word ∈ reserved ∨ isFirst ∧ word ∈ first) then (Word, end) else (Plain, end)
+  else (Plain, self.cursor.past(text, i + 1, r ↦ ¬isName(r) ∧ r ∉ ['#', '"', '\'', '\n']))
+
+isName(rune: Rune) → Bool ← isLetter(rune) ∨ isDigit(rune) ∨ rune = '_'
+
+## Behind the closing sign, or at the end of the line. In a format, whole expressions stand in braces.
+textEnd(text: Array Rune, i: I64[0..], isFormat: Bool) → I64[0..] ←
+  match get(text, i)
+    None | Some('\n') → i
+    Some('"') → i + 1
+    Some('\\') if get(text, i + 1) ≠ Some('\n') → textEnd(text, i + 2, isFormat)
+    Some('{') if isFormat → textEnd(
+      text,
+      if get(text, i + 1) = Some('{') then i + 2 else bracesEnd(text, i + 1, 1),
+      isFormat,
+    )
+    _ → textEnd(text, i + 1, isFormat)
+
+## Behind the } that belongs to the first {, or at the end of the line.
+bracesEnd(text: Array Rune, i: I64[0..], depth: I64) → I64[0..] ←
+  match get(text, i)
+    None | Some('\n') → i
+    Some('}') → if depth ≤ 1 then i + 1 else bracesEnd(text, i + 1, depth - 1)
+    Some('{') → bracesEnd(text, i + 1, depth + 1)
+    Some('"') →
+      bracesEnd(text, textEnd(text, i + 1, i > 0 ∧ get(text, max(i, 1) - 1) = Some('f')), depth)
+    Some('\'') → bracesEnd(text, getOr(runeEnd(text, i), i + 1), depth)
+    _ → bracesEnd(text, i + 1, depth)
+
+## Behind 'a' or '\n'. None if this ' is something else.
+runeEnd(text: Array Rune, i: I64[0..]) → Option (I64[0..]) ←
+  end ← if get(text, i + 1) = Some('\\') then i + 3 else i + 2
+  if get(text, end) = Some('\'')
+    ∧ '\n' ∉ slice(text, min(i, length(text)), min(end, length(text))) then
+    Some(end + 1)
+  else None
+
+## 12, 1.5, 1e-9. In 0..<n the number ends in front of the dots.
+numberEnd(text: Array Rune, i: I64[0..]) → I64[0..] ←
+  whole ← self.cursor.past(text, i, isDigit)
+  part ← if get(text, whole) = Some('.') then self.cursor.past(text, whole + 1, isDigit) else whole
+  end ← if part > whole + 1 then part else whole
+  sign ← if get(text, end + 1) ∈ [Some('-'), Some('+')] then 1 else 0
+  power ← self.cursor.past(text, end + 1 + sign, isDigit)
+  if get(text, end) = Some('e') ∧ power > end + 1 + sign then power else end
+
+look(program: String) → String ← join(
+  map(pieces(program), piece ↦ if piece.color = Color.Plain then piece.text else f"[{piece.text}]"),
+  "",
+)
+
+test look
+  "f(n: I64) ← if n > 1.5e-3 then \"a # b\" else 'c' # d\ne" ⇒ "f(n: [I64]) ← [if] n > [1.5e-3] [then] [\"a # b\"] [else] ['c'] [# d]\ne"
+  "pub type A ← B\ntype.type ← type" ⇒ "[pub] [type] [A] ← [B]\n[type].type ← type"
+  "f\"{if a then \"}\" else f\"{'\"'}\"} {{\" x" ⇒ "[f\"{if a then \"}\" else f\"{'\"'}\"} {{\"] x"
+  "0..<n p.0 '\\'' a' \"b\nif_ _x" ⇒ "[0]..<n p.[0] ['\\''] a' [\"b]\nif_ _x"
+
+property "nothing is lost"
+  for program: String
+    assert join(pieces(program)[].text, "") = program
+
+property "nothing is lost of what looks like a program"
+  for picks: Array I64[0..=11]
+    signs ← ["\"", "f\"", "{", "}", "'", "\\", "\n", "# ", "1.", "e-", "if", " A"]
+    program ← join(map(picks, k ↦ signs[k]), "")
+    assert join(pieces(program)[].text, "") = program

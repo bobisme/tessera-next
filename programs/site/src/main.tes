@@ -1,0 +1,322 @@
+## Makes web pages of Markdown files: see task.md.
+
+type Settings ← ⟨words: Array String, to: String, source: Option String⟩
+
+type Problem ←
+  | Usage(String)
+  | NoSuchPath(String)
+  | Unreadable(String, IOError)
+  | Outside(String)
+  | SamePage(String, String, String)
+  | Dead(Array String)
+  | InFolder(FolderProblem)
+
+usage ← "usage: site FILE-OR-FOLDER... --to FOLDER [--source ADDRESS]"
+
+main() → Result Unit (std.cli.Exit | IOError)
+  uses args, fs, stdout
+  ←
+  settings ← mapErr(settingsOf(std.cli.args()), exit)?
+  std.io.print(mapErr(made(settings), exit)?)?
+  Ok(())
+
+exit(why: Problem) → std.cli.Exit ←
+  if why is Dead(lines) then
+    n ← length(lines)
+    std.cli.exit(
+      1,
+      join([..lines, f"{counted(n, "dead link", "dead links")}, nothing is written"], "\n"),
+    )
+  else std.cli.exit(2, f"site: {explained(why)}")
+
+explained(why: Problem) → String ←
+  match why
+    Usage(words) → f"{words}\n{usage}"
+    NoSuchPath(path) → f"there is no file or folder {path}"
+    Unreadable(path, reason) → f"{path} cannot be read: {reason}"
+    Outside(path) → f"{path} is not in this folder"
+    SamePage(address, one, other) → f"{one} and {other} would both become {address}"
+    Dead(lines) → join(lines, "\n")
+    InFolder(Failed(path, reason)) → f"{path}: {reason}"
+    InFolder(NotOurs(path)) → f"{path} is there already, and I did not make it"
+    InFolder(BrokenList(path, reason)) → f"{path} is not as I wrote it: {reason}"
+
+counted(n: I64, one: String, many: String) → String ← f"{n} {if n = 1 then one else many}"
+
+settingsOf(args: Array String) → Result Settings Problem ←
+  go(rest: Array String, found: Settings) → Result Settings Problem ←
+    match rest
+      [] → Ok(found)
+      ["--to", folder, ..more] if folder ≠ "" → go(more, ⟨..found, to: folder⟩)
+      ["--source", address, ..more] if address ≠ "" → go(more, ⟨..found, source: Some(address)⟩)
+      [word, ..more] →
+        if startsWith(word, "--") then
+          Err(Usage(
+            if word ∈ ["--to", "--source"] then f"{word} needs a value" else f"there is no {word}"
+          ))
+        else go(more, ⟨..found, words: [..found.words, word]⟩)
+  found ← go(args, ⟨words: [], to: "", source: None⟩)?
+  if found.words = [] then Err(Usage("which files?"))
+  else if found.to = "" then Err(Usage("--to is missing")) else Ok(found)
+
+## Does all the work, and gives what is printed.
+made(settings: Settings) → Result String Problem
+  uses fs
+  ←
+  files ← sort(distinct(flatten(tryMap(settings.words, named)?)))
+  written ← tryMap(files, path ↦
+    map(mapErr(std.fs.readText(path), why ↦ Problem.Unreadable(path, why)), text ↦
+      self.pages.page(path, text)))?
+  differ(written)?
+  hasTop ← any(written, page ↦ page.address = "index.html")
+  pages ← if hasTop then written else [self.pages.overview(written), ..written]
+  site ← self.pages.site(pages, settings.source)
+  linked ← map(pages, page ↦ (page, self.pages.goals(page, site)))
+  dead ←
+    flatMap(linked, ((page, (_, dead))) ↦ map(dead, one ↦ f"{page.source}:{one.line}: {one.why}"))
+  if dead ≠ [] then Err(Dead(dead))
+  else
+    counts ←
+      mapErr(
+        self.folder.update(
+          self.paths.tidy(settings.to),
+          [
+            ..map(linked, ((page, (goals, _))) ↦
+              (page.address, self.pages.shown(page, pages, goals))),
+            ("search.json", f"{toJson(flatMap(written, self.pages.entriesOf))}\n"),
+            ("search.js", self.extras.search),
+            ("style.css", self.extras.style),
+          ],
+        ),
+        why ↦ Problem.InFolder(why),
+      )?
+    Ok(
+      f"{counted(length(written), "page", "pages")}, {counted(counts.written, "file", "files")} written, {counts.removed} removed"
+    )
+
+differ(pages: Array Page) → Result Unit Problem ←
+  match find(values(groupBy(pages, .address)), same ↦ length(same) > 1)
+    Some([one, other, ..]) → Err(SamePage(one.address, one.source, other.source))
+    _ → Ok(())
+
+# ---- which files
+
+## The files that a word on the command line means.
+named(word: String) → Result (Array String) Problem
+  uses fs.read
+  ←
+  path ← self.paths.tidy(word)
+  if self.paths.isOutside(path) then Err(Outside(word))
+  else match std.fs.list(path)
+    Ok(_) → inFolder(path)
+    Err(NotFound) → Err(NoSuchPath(word))
+    Err(_) → Ok([path])
+
+inFolder(folder: String) → Result (Array String) Problem
+  uses fs.read
+  ←
+  names ← mapErr(std.fs.list(folder), why ↦ Problem.Unreadable(folder, why))?
+  found ← tryMap(filter(names, name ↦ ¬startsWith(name, ".") ∧ ¬startsWith(name, "_")), name ↦
+    path ← self.paths.inside(folder, name)
+    match mapErr(std.fs.info(path), why ↦ Problem.Unreadable(path, why))?
+      Some(info) if info.kind = std.fs.Kind.Folder → inFolder(path)
+      # A pipe has no end, so only files, and links that lead to no folder.
+      Some(info) if endsWith(
+        name,
+        ".md",
+      ) ∧ info.kind ≠ std.fs.Kind.Other ∧ ¬self.pages.isFolder(path) → Ok([path])
+      _ → Ok([]))?
+  Ok(flatten(found))
+
+# ---- tests
+
+## Writes these files, and makes the pages.
+run(files: Array (String, String), args: Array String) → Result String Problem
+  uses fs
+  ←
+  for (path, text) in files
+    must(std.fs.createDir(self.paths.tidy(f"./{self.paths.folderOf(path)}")))
+    must(std.fs.writeText(path, text))
+  made(settingsOf(args)?)
+
+read(path: String) → String
+  uses fs.read
+  ← must(std.fs.readText(path))
+
+test "the example"
+  files ← [
+    ("guide/WRITING.md", "# Writing\n[p](PACKAGES.md#a-b) [n](/notes/a%20b.md)"),
+    ("guide/PACKAGES.md", "# Packages\n## A b"),
+    ("notes/a b.md", "[top](..) [g](../guide/)"),
+    ("README.md", "[l](src/l.ml#L2) <script>"),
+  ]
+  assert run(
+    files,
+    ["guide", "notes", "README.md", "guide/WRITING.md", "--to", "out"],
+  ) = Err(Dead(["README.md:1: there is no file src/l.ml"]))
+  assert std.fs.info("out") = Ok(None)
+  assert run(
+    [("src/l.ml", "")],
+    ["guide", "notes", "README.md", "--to", "out"],
+  ) = Ok("4 pages, 7 files written, 0 removed")
+  assert contains(
+    read("out/guide/WRITING.html"),
+    "<p><a href=\"PACKAGES.html#a-b\">p</a> <a href=\"../notes/a%20b.html\">n</a></p>",
+  )
+  assert contains(read("out/notes/a b.html"), "<p><a href=\"../index.html\">top</a> g</p>")
+    ∧ contains(read("out/index.html"), "<p>l &lt;script&gt;</p>")
+  assert run(
+    [],
+    [".", "--to", "out", "--source", "https://x.y/z/"],
+  ) = Ok("4 pages, 2 files written, 0 removed")
+  assert contains(read("out/index.html"), "<a href=\"https://x.y/z/src/l.ml#L2\">l</a>")
+  assert contains(read("out/notes/a b.html"), "<a href=\"https://x.y/z/guide\">g</a>")
+
+test "without README.md the first page is a list"
+  assert run(
+    [("n/a.md", "# <A>"), ("n/b#.md", "")],
+    ["n", "--to", "out/"],
+  ) = Ok("2 pages, 6 files written, 0 removed")
+  assert contains(
+    read("out/index.html"),
+    "<li><a href=\"n/a.html\">&lt;A&gt;</a></li>\n<li><a href=\"n/b%23.html\">b#.md</a></li>",
+  )
+  assert run(
+    [("n/README.md", "")],
+    ["n/a.md", "n/README.md", "--to", "out"],
+  ) = Ok("2 pages, 3 files written, 1 removed")
+
+test "what goes wrong"
+  assert run(
+    [("a/README.md", ""), ("a/index.md", "")],
+    ["a", "--to", "out"],
+  ) = Err(SamePage("a/index.html", "a/README.md", "a/index.md"))
+  assert run([], ["b", "--to", "out"]) = Err(NoSuchPath("b"))
+    ∧ run([], ["../b", "--to", "out"]) = Err(Outside("../b"))
+  assert run([], ["a"]) = Err(Usage("--to is missing"))
+    ∧ run([], ["a", "--to"]) = Err(Usage("--to needs a value"))
+  assert run(
+    [("b.md", "[x](javascript:a) [y](#z)\n\n[z](b.md#z)")],
+    ["b.md", "--to", "out"],
+  ) = Err(Dead([
+    "b.md:1: there is no heading #z in b.md",
+    "b.md:3: there is no heading #z in b.md",
+  ]))
+
+test "what it says then"
+  assert exit(Dead(["a.md:1: x"])) = std.cli.exit(1, "a.md:1: x\n1 dead link, nothing is written")
+  assert exit(Usage("--to is missing")) = std.cli.exit(2, f"site: --to is missing\n{usage}")
+  assert exit(InFolder(NotOurs("out"))) = std.cli.exit(
+    2,
+    "site: out is there already, and I did not make it",
+  )
+
+# ---- no tag of somebody else
+
+## The tags of a page, without what stands in quotes.
+tags(html: String) → Array String ← map(drop(split(html, "<"), 1), piece ↦
+  inside ← match cut(piece, ">")
+    Some((tag, _)) → tag
+    None → "no end"
+  join(
+    map(enumerate(split(inside, "\"")), ((i, part)) ↦ if modulo(i, 2) = 0 then part else "…"),
+    "\"",
+  ))
+
+allowed ← Set.from([
+  ..flatMap(
+    words(
+      "title nav ul li p main div h1 h2 h3 h4 h5 h6 code pre em strong blockquote ol table thead tbody tr td th a span kbd sub sup html head body script"
+    ),
+    tag ↦ [tag, f"/{tag}"],
+  ),
+  "!doctype html",
+  "br",
+  "hr",
+  "meta charset=\"…\"",
+  "meta name=\"…\" content=\"…\"",
+  "link rel=\"…\" href=\"…\"",
+  "script src=\"…\" defer",
+  "nav class=\"…\"",
+  "div class=\"…\"",
+  "ul class=\"…\"",
+  "input class=\"…\" type=\"…\" placeholder=\"…\" aria-label=\"…\"",
+  "a href=\"…\"",
+  "a href=\"…\" title=\"…\"",
+  "a href=\"…\" aria-current=\"…\"",
+  "span class=\"…\"",
+  "code class=\"…\"",
+  "ol start=\"…\"",
+  "th style=\"…\"",
+  "td style=\"…\"",
+  ..map(1..=6, n ↦ f"h{n} id=\"…\""),
+])
+
+pieces ← [
+  "<script>",
+  "</main>",
+  "<img src=x onerror=a>",
+  "\"",
+  "'",
+  ">",
+  "<",
+  "&lt;",
+  "\" onclick=\"a",
+  "javascript:a",
+  "`",
+  "``",
+  "```tessera\n",
+  "```\"><b>\n",
+  "\n",
+  "\n\n",
+  "# ",
+  "- ",
+  "> ",
+  "|",
+  "\n|-|-|\n",
+  "[",
+  "](",
+  ")",
+  "](https:\"<b>",
+  " \"t<b>\")",
+  "<https://a\"b>",
+  "*",
+  "**",
+  "_",
+  "\\",
+  "<kbd>",
+  "</kbd>",
+  "<br>",
+  "<BR>",
+  "<!--",
+  "-->",
+  "f\"{",
+  "a",
+  " ",
+  "1. ",
+  "    ",
+  "<sub><b></sub>",
+  "'<'",
+]
+
+property "no tag of a text gets onto a page"
+  for picks: Array I64[0..=43], text: String
+    name ← "<b>\"'&.md"
+    markdown ← f"{join(map(picks, k ↦ pieces[modulo(k, length(pieces))]), "")}{text}"
+    page ← self.pages.page(name, markdown)
+    links ← distinct(self.document.links(page.blocks)[].target)
+    goals ← Dict.from(map(links, target ↦ (target, Goal.To(target))))
+    html ← self.pages.shown(page, [page], goals)
+    found ← tags(html)
+    assert filter(found, tag ↦ tag ∉ allowed) = []
+    # Each one that opens is closed, one in the other.
+    assert nested(found) = []
+    assert count(found, tag ↦ startsWith(tag, "script")) = 1
+
+## The tags that are still open at the end, or the first one that closes the wrong one.
+nested(all: Array String) → Array String ← fold(all, [], (open: Array String, tag) ↦
+  name ← words(tag)[0]
+  if name ∈ ["!doctype", "br", "hr", "meta", "link", "input"] then open
+  else if startsWith(name, "/") then
+    if last(open) = Some(removePrefix(name, "/")) then dropLast(open, 1) else [..open, name]
+  else [..open, name])

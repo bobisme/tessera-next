@@ -3,8 +3,10 @@
 2026-12-29, bn-3nx, before tuples and records leave the heap. The counts are exact and the same in each run. A second reader has checked them and found one mistake:
 functions that hold values counted as passed. It is repaired, and all tables are counted anew with main of that day, by `python3 bench/allocations.py`.
 
-    ./check made FILE [--json] [--rows N] [-- WORDS] < INPUT     by kind and by place (file:line)
-    ./check made                                                 do three fixed programs make no more than test/made/costs.txt says?
+```text
+./check made FILE [--json] [--rows N] [-- WORDS] < INPUT     by kind and by place (file:line)
+./check made                                                 do three fixed programs make no more than test/made/costs.txt says?
+```
 
 ## The checker in Tessera
 

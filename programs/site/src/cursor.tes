@@ -1,0 +1,57 @@
+# A place in a line, and the spaces in front of what comes next. A tab reaches to the next column that is a multiple of 4.
+
+## `left`: so many columns of a tab in front of `at` are still to come.
+pub type Cursor ← ⟨line: Array Rune, at: I64[0..], column: I64, left: I64⟩
+
+pub begin(line: String) → Cursor ← ⟨line: toRunes(line), at: 0, column: 0, left: 0⟩
+
+## The first place from i on where this does not hold, or the end.
+pub past(text: Array Rune, i: I64[0..], holds: Rune → Bool) → (end: I64)
+  ensures end ≥ i
+  ← if get(text, i) is Some(rune) ∧ holds(rune) then past(text, i + 1, holds) else i
+
+pub isGap(rune: Rune) → Bool ← rune = ' ' ∨ rune = '\t'
+
+## Where the first sign stands that is no space.
+pub first(c: Cursor) → (place: I64)
+  ensures place ≥ 0
+  ← past(c.line, c.at, isGap)
+
+pub isAtEnd(c: Cursor) → Bool ← first(c) ≥ length(c.line)
+
+wide(rune: Rune, column: I64) → I64 ← if rune = '\t' then 4 - modulo(column, 4) else 1
+
+## How many columns are free in front of the first sign.
+pub indent(c: Cursor) → I64 ← fold(
+  slice(c.line, c.at, first(c)),
+  c.column + c.left,
+  (column, rune) ↦ column + wide(rune, column),
+) - c.column
+
+## Goes on by so many free columns, or up to the first sign.
+pub moved(c: Cursor, columns: I64) → Cursor ←
+  if columns ≤ 0 then c
+  else if c.left > 0 then
+    step ← min(columns, c.left)
+    moved(⟨..c, column: c.column + step, left: c.left - step⟩, columns - step)
+  else match get(c.line, c.at)
+    Some(rune) if isGap(rune) → moved(⟨..c, at: c.at + 1, left: wide(rune, c.column)⟩, columns)
+    _ → c
+
+## Behind the spaces and so many signs.
+pub behind(c: Cursor, signs: I64[0..]) → Cursor
+  requires c.at ≤ length(c.line)
+  ← ⟨..c, at: first(c) + signs, column: c.column + indent(c) + signs, left: 0⟩
+
+## All that is left, with its spaces.
+pub rest(c: Cursor) → String ← String.from([..Array.repeat(c.left, ' '), ..drop(c.line, c.at)])
+
+## All that is left, from the first sign on.
+pub text(c: Cursor) → String ← String.from(drop(c.line, first(c)))
+
+test "tabs"
+  assert indent(begin("\ta")) = 4 ∧ indent(begin("  \ta")) = 4 ∧ indent(begin(" a")) = 1
+  assert rest(moved(begin("\ta"), 1)) = "   a"
+  assert indent(behind(begin("-\ta"), 1)) = 3
+  assert rest(moved(begin("  a"), 5)) = "a" ∧ rest(moved(begin("\t\tab"), 6)) = "  ab"
+  assert isAtEnd(begin(" \t")) ∧ text(begin(" \t a ")) = "a "

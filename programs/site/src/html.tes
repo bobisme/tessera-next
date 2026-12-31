@@ -1,0 +1,112 @@
+# The only file that writes tags. Whatever comes from a text goes through `escaped`.
+
+## Where a link leads: to an address, or nowhere, and then only its words stay.
+pub type Goal ← To(String) | OnlyWords
+
+pub type Goals ← Dict String Goal
+
+pub escaped(text: String) → String ←
+  text
+    → replace("&", "&amp;")
+    → replace("<", "&lt;")
+    → replace(">", "&gt;")
+    → replace("\"", "&quot;")
+
+## `<a href="b.html">words</a>`
+pub link(address: String, words: String) → String ←
+  f"<a href=\"{escaped(address)}\">{escaped(words)}</a>"
+
+pub inlines(all: Array Inline, goals: Goals) → String ← join(
+  map(all, one ↦ match one
+    Words(text) → escaped(text)
+    Code(text) → f"<code>{escaped(text)}</code>"
+    Emphasis(inside) → f"<em>{inlines(inside, goals)}</em>"
+    Strong(inside) → f"<strong>{inlines(inside, goals)}</strong>"
+    Break → "<br>\n"
+    Tag(name, text) → f"<{name}>{escaped(text)}</{name}>"
+    Link(link) →
+      words ← inlines(link.inside, goals)
+      match goals[link.target]
+        Some(To(address)) →
+          title ← if link.title = "" then "" else f" title=\"{escaped(link.title)}\""
+          f"<a href=\"{escaped(address)}\"{title}>{words}</a>"
+        _ → words),
+  "",
+)
+
+pub blocks(all: Array Block, goals: Goals) → String ←
+  join(map(all, one ↦ block(one, goals, false)), "\n")
+
+## `isTight`: in a list without room between its items a paragraph is only its text.
+block(one: Block, goals: Goals, isTight: Bool) → String ←
+  match one
+    Title(heading) →
+      f"<h{heading.level} id=\"{escaped(heading.id)}\">{inlines(heading.inside, goals)}</h{heading.level}>"
+    Paragraph(inside) →
+      if isTight then inlines(inside, goals) else f"<p>{inlines(inside, goals)}</p>"
+    Quote(inside) → f"<blockquote>\n{blocks(inside, goals)}\n</blockquote>"
+    Items(list) →
+      items ← map(list.items, item ↦
+        f"<li>{join(map(item, inner ↦ block(inner, goals, ¬list.isLoose)), "\n")}</li>")
+      (start, end) ← match list.start
+        None → ("<ul>", "</ul>")
+        Some(1) → ("<ol>", "</ol>")
+        Some(n) → (f"<ol start=\"{n}\">", "</ol>")
+      join([start, ..items, end], "\n")
+    Grid(table) →
+      rows ← map(table.rows, row ↦ cells("td", row, table.sides, goals))
+      body ← if rows = [] then [] else ["<tbody>", ..rows, "</tbody>"]
+      join(
+        [
+          "<table>",
+          "<thead>",
+          cells("th", table.head, table.sides, goals),
+          "</thead>",
+          ..body,
+          "</table>",
+        ],
+        "\n",
+      )
+    Listing(language, code) →
+      class ← if language = "" then "" else f" class=\"language-{escaped(language)}\""
+      f"<pre><code{class}>{if language = "tessera" then colored(code) else escaped(code)}</code></pre>"
+    Across → "<hr>"
+
+cells(tag: String, row: Array (Array Inline), sides: Array Side, goals: Goals) → String ←
+  all ← map(enumerate(row), ((i, cell)) ↦
+    style ← match getOr(get(sides, i), Side.Any)
+      Any → ""
+      Left → " style=\"text-align:left\""
+      Middle → " style=\"text-align:center\""
+      Right → " style=\"text-align:right\""
+    f"<{tag}{style}>{inlines(cell, goals)}</{tag}>")
+  f"<tr>{join(all, "")}</tr>"
+
+colored(code: String) → String ← join(
+  map(self.colors.pieces(code), piece ↦
+    if piece.color = Color.Plain then escaped(piece.text)
+    else f"<span class=\"{piece.color}\">{escaped(piece.text)}</span>"),
+  "",
+)
+
+test "all blocks"
+  goals ← Dict.from([("b.md", Goal.To("b.html?\"")), ("c", OnlyWords)])
+  shown(text: String) → String ← blocks(self.markdown.parsed(text), goals)
+  assert shown("# A `<b>`") = "<h1 id=\"a-b\">A <code>&lt;b&gt;</code></h1>"
+  assert shown(
+    "[a & b](b.md '\"<') [d](c)"
+  ) = "<p><a href=\"b.html?&quot;\" title=\"&quot;&lt;\">a &amp; b</a> d</p>"
+  assert shown("- a\n- b") = "<ul>\n<li>a</li>\n<li>b</li>\n</ul>"
+    ∧ shown("2. a\n\n   b") = "<ol start=\"2\">\n<li><p>a</p>\n<p>b</p></li>\n</ol>"
+  assert shown(
+    "|a|b|\n|-:|-|\n|<|"
+  ) = "<table>\n<thead>\n<tr><th style=\"text-align:right\">a</th><th>b</th></tr>\n</thead>\n<tbody>\n<tr><td style=\"text-align:right\">&lt;</td><td></td></tr>\n</tbody>\n</table>"
+  assert shown(
+    "```tessera\nf ← \"<\"\n```"
+  ) = "<pre><code class=\"language-tessera\">f ← <span class=\"text\">&quot;&lt;&quot;</span>\n</code></pre>"
+  assert shown(
+    "```\"<\n<b>\n```"
+  ) = "<pre><code class=\"language-&quot;&lt;\">&lt;b&gt;\n</code></pre>"
+  assert shown(
+    "> a<br>**b**\n***"
+  ) = "<blockquote>\n<p>a<br>\n<strong>b</strong></p>\n</blockquote>\n<hr>"
