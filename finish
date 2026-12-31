@@ -129,6 +129,18 @@ class Turn:
         self.alone(work)
 
 
+def only_slow(lines):
+    """How many functions got new machine code, if the cost of the suite is all that went wrong. Else 0. It asks for all that such a run says, as ./land does: a build that fails, a crash, a
+    run that was ended and what random programs find say something else. dune writes one line with File for each command that failed."""
+
+    def said(what):
+        return sum(bool(re.match(what, line)) for line in lines)
+
+    made = [int(found[1]) for line in lines if (found := re.match(r"suite: (\d+) functions? got new machine code", line))]
+    is_only_slow = said("TOO SLOW: the suite takes") and said(r"suite: .* checks passed, 0 failed;") and said(r"check: FAILED \(exit 1;") and said("File ") == 1
+    return made[0] if made and is_only_slow and not said("FAILED|Error|Fatal error") else 0
+
+
 class Landing:
     def __init__(self, name, message):
         self.name, self.message = name, message
@@ -136,6 +148,8 @@ class Landing:
         if not re.fullmatch(r"\w[\w.-]*", name) or not os.path.isdir(self.space):
             stop(f"there is no workspace {name}")
         self.turn = Turn(os.path.join(ROOT, ".maw/turn"), name)
+        # A second run because of the cost alone: once in a landing.
+        self.is_tested_again = False
         # What has passed all tests. Nothing else may land: somebody can commit there while this waits.
         self.good = None
 
@@ -211,6 +225,19 @@ class Landing:
     def differs(self, before):
         return self.git("diff", "--quiet", before, "HEAD", "--", *NOTHING_TESTED, fine=False).returncode != 0
 
+    def all(self):
+        """./check all. Once more if every test has passed and only the cost of the suite was too high, since it had to make machine code anew: the next run finds that, and has to
+        stay below the same limit (decided 2026-12-31; bn-1699)."""
+        code, lines = self.check("all", "all")
+        if code and not self.is_tested_again and (made := only_slow(lines)):
+            self.is_tested_again = True
+            first = self.said("all") + ".first"
+            os.replace(self.said("all"), first)
+            say("\n".join(line for line in lines if line.startswith("suite:")))
+            say(f"no test fails, but the suite costs too much, and {made} functions got new machine code: once more. All that the first run said: {first}")
+            code, lines = self.check("all", "all")
+        return code, lines
+
     def test(self, *since):
         """`since`: what was tested already. Then only those planted mistakes that a merge since then can have to do with."""
         # Mistakes whose lines are not there any more: that takes a second, and was the reason for many failures behind minutes of tests.
@@ -218,7 +245,7 @@ class Landing:
         if early.returncode:
             say((early.stdout + early.stderr).strip()[:1500])
             stop("./check planted")
-        code, lines = self.check("all", "all")
+        code, lines = self.all()
         if code:
             say("\n".join(line[:250] for line in lines if re.search("suite:|TOO SLOW|FAILED|check:", line)))
             stop("./check all")

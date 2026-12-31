@@ -217,7 +217,7 @@ let versions () =
   List.map one ("tessera-object" :: for_the_linker)
 
 (* Where the object writer keeps the machine code of functions: backend/object/src/kept.rs. The program is the same without it, so it does not count in `commands`.
-   With TESSERA_KEEP_CODE=0 nothing is kept, and nothing that is kept is used. *)
+   With TESSERA_KEEP_CODE=0 nothing is kept, and nothing that is kept is used; with old it is used, and nothing new is kept. *)
 let kept_code () = if Sys.getenv_opt "TESSERA_KEEP_CODE" = Some "0" then [] else [ cache_folder "code" ]
 
 (* As backend/build writes it: the digest of what the part for std.http is made from. *)

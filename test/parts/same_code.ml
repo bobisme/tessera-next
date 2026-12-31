@@ -40,6 +40,39 @@ let work () =
       let store = fresh () in
       same "nothing kept" store text;
       found "all kept" store text "all";
+      (* A writer that is started otherwise. *)
+      let started name how =
+        let path = Filename.concat folder name in
+        Build.write_file path (Printf.sprintf "#!/bin/sh\n%s %s \"$@\"\n" how (Filename.quote (Kept_code.writer ())));
+        Unix.chmod path 0o700;
+        path
+      in
+      let hurried = started "hurried" "exec timeout 5" in
+      (* How many were made anew: ./finish asks that. Everything the first time, nothing the next time, and what only another folder has does not count. *)
+      let said = Filename.concat folder "made-anew" and counted = fresh () in
+      let before = Option.value ~default:"" (Sys.getenv_opt Cost.made_file) in
+      Unix.putenv Cost.made_file said;
+      let count () = let n = if Sys.file_exists said then Cost.made_anew ~folder:counted (Build.read_file said) else 0 in (if Sys.file_exists said then Sys.remove said); string_of_int n in
+      let first = ignore (Kept_code.make ~store:counted folder (small ())); count () in
+      let again = ignore (Kept_code.make ~store:counted folder (small ())); count () in
+      let edited = ignore (Kept_code.make ~store:counted folder (small ~added:6 ())); ignore (Kept_code.make ~store:(fresh ()) folder (small ())); count () in
+      check "how many were made anew" ~got:(String.concat " " [ first; again; edited ]) ~wanted:"4 0 1";
+      (* What was in the older file is written into the new one, and was not made. *)
+      Sys.rename (Filename.concat counted "new") (Filename.concat counted "old");
+      let from_old = ignore (Kept_code.make ~store:counted folder (small ())); count () in
+      let locked = Unix.openfile (Filename.concat counted "lock") [ Unix.O_RDWR; Unix.O_CLOEXEC ] 0 in
+      let is_locked = !Leftovers.try_lock locked = Ours in
+      let nothing_kept = ignore (Kept_code.make ~store:counted ~with_:hurried folder (small ~added:7 ())); count () in
+      Unix.close locked;
+      check "how many were made anew: from the old file, and behind somebody else's lock" ~got:(Printf.sprintf "%s %b %s" from_old is_locked nothing_kept) ~wanted:"0 true 0";
+      Unix.putenv "TESSERA_KEEP_CODE" "old";
+      found "what is kept is used" counted (small ()) "all";
+      found "and nothing new is kept" counted (small ~added:9 ()) "1 made";
+      found "also the second time" counted (small ~added:9 ()) "1 made";
+      Unix.putenv "TESSERA_KEEP_CODE" "";
+      check "nor counted" ~got:(count ()) ~wanted:"0";
+      check "the line about it" ~got:(Cost.made_line 0 ^ Cost.made_line 1 ^ Cost.made_line 7) ~wanted:"suite: 1 function got new machine code, kept for the next run\nsuite: 7 functions got new machine code, kept for the next run\n";
+      Unix.putenv Cost.made_file before;
       let part name = Filename.concat store name in
       let good = Build.read_file (part "new") in
       found "other numbers" store (Kept_code.renumbered text) "1 made";
@@ -109,20 +142,12 @@ let work () =
       let mixed = Bytes.of_string good in
       List.iter2 (fun i place -> Bytes.blit_string place 0 mixed (4096 + (16 * i) + 8) 8) slots (List.tl places @ [ List.hd places ]);
       with_new "each slot with the entry of another one" (Bytes.to_string mixed) "none";
-      (* A writer that is started otherwise. *)
-      let started name how =
-        let path = Filename.concat folder name in
-        Build.write_file path (Printf.sprintf "#!/bin/sh\n%s %s \"$@\"\n" how (Filename.quote (Kept_code.writer ())));
-        Unix.chmod path 0o700;
-        path
-      in
       let short = fresh () in
       found "no file may be as large as ours" ~with_:(started "short-files" "ulimit -f 2000; exec") short text "none";
       check "and nothing is kept" ~got:(string_of_bool (Sys.file_exists (Filename.concat short "new"))) ~wanted:"false";
       (* Who does not get the lock keeps nothing, and does not wait for long. *)
       let locked = Unix.openfile (part "lock") [ Unix.O_RDWR; Unix.O_CLOEXEC ] 0 in
       check "the lock is free" ~got:(string_of_bool (!Leftovers.try_lock locked = Ours)) ~wanted:"true";
-      let hurried = started "hurried" "exec timeout 5" in
       found "somebody else has the lock" ~with_:hurried store (small ()) "none";
       found "nothing was written meanwhile" ~with_:hurried store (small ()) "none";
       Unix.close locked;

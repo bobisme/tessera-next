@@ -66,9 +66,10 @@ main() → Result Unit IOError
         if n = 0 then show("stty raw -echo isig; echo ready; read x; echo \"got $x\"") else f"{std.process.run("sleep", ["0.1"])}")
       say(f"{out}")
     # Here and in the next four the keys come while we look for a program: see the long PATH in other_programs.ml.
+    # Again and again: on a busy PC the key may come later than one look takes. It ends the first one that it meets.
     "ctrl-c, missing, slowly" →
       say("ready")
-      say(f"{std.process.show("no-such-program", [])}")
+      say(f"{map(0..<30, _ ↦ std.process.show("no-such-program", []))}")
       say("not reached")
     "ctrl-z, missing, slowly" →
       say("ready")
@@ -100,9 +101,11 @@ main() → Result Unit IOError
         if n = 3 then f"{std.process.run("sh", ["-c", f"{waiting("1")}; touch '{place}/3'"])}"
         else show(f"[ -e '{place}/open' ] && echo two at once; touch '{place}/open' '{place}/{n}'; {waiting("3")}; echo {n}; rm '{place}/open'"))
       say(f"{out}")
+    # The second one has started when the key comes, and does not hear it: it might end by it before it is canceled.
     "ctrl-c, several" → held(_ ↦
       out ← std.task.mapConcurrent([1, 2], 2, n ↦ held(_ ↦
-        if n = 1 then show(f"{raw}exec sleep 20") else f"{std.process.run("sleep", ["20"])}"))
+        if n = 1 then show(f"{waiting("1")}; {raw}exec sleep 20")
+        else f"{std.process.run("sh", ["-c", f"trap '' INT; touch '{place}/1'; exec sleep 20"])}"))
       say(f"{out}"))
     # The second call stops, so the first one is canceled while it shows something.
     "a stop" →

@@ -16,10 +16,13 @@ let suite () =
   (* A program or two reach this limit, and take longer than all others together. ./check all takes a third of
      the real one, 3,000,000, which alone was 1.9 of its 60 G. *)
   Cover.most_steps := if everything then 1_000_000 else 100_000;
+  let made = Filename.concat folder "made-code" and code = Build.cache_folder "code" in
+  Unix.putenv Cost.made_file made;
   Cost.part "starting the parts";
   start_parts ();
   Cost.part "end";
   collect_sides ();
+  let made = if Sys.file_exists made then Cost.made_anew ~folder:code (Build.read_file made) else 0 in
   remove folder;
   Results.forget_old ();
   print_string (Buffer.contents complaints);
@@ -29,6 +32,7 @@ let suite () =
   let most, why = Results.limit ~setup ~by ~programs:!programs ~unchanged:!unchanged in
   let cheap = Cost.within_limit ~why "suite" most in
   let as_written = Cost.as_written () in
+  print_string (Cost.made_line made);
   (* What the evaluator said is kept, and would cost nothing the next time: then the same tests would pass. *)
   if not as_written then Results.failed ~setup:evaluator None;
   if not (cheap && as_written) || !failures > 0 then exit 1

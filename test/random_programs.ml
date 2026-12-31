@@ -1192,6 +1192,8 @@ let () =
   let size = functions in
   let at_once = 16 in
   let failed = ref 0 and same = ref 0 in
+  (* Nobody asks for these programs again. 300 of them have 30 MB of code, and the store has 256: a few such runs, and the suite made its own code anew (bn-1yp0). *)
+  if count > 60 && Sys.getenv_opt "TESSERA_KEEP_CODE" = None then Unix.putenv "TESSERA_KEEP_CODE" "old";
   (* Here, so that not every process below checks the library again. *)
   ignore (Lazy.force Check.library);
   let wait () = match Unix.wait () with _, Unix.WEXITED 0 -> () | _, Unix.WEXITED 3 -> incr same | _ -> incr failed in

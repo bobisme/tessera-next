@@ -165,6 +165,23 @@ let as_written () =
         within (sum after_edit) most_after_edit && is_fine)
   | _ -> true
 
+(* ---- machine code that was made anew ---- *)
+
+(* The object writer (backend/object/src/kept.rs) writes there how many functions it had to make and keeps now. Behind a change of the compiler these are thousands, and the
+   suite takes up to 80 G instead of 58 G; the next run finds them (bn-1699). ./finish runs the tests once more if only their cost was too high and this line stands there. *)
+let made_file = "TESSERA_KEPT_CODE_MADE"
+
+(* Only what is in the folder that the next run uses too: some tests have one of their own, and make all of it each time. *)
+let made_anew ~folder text =
+  let of_line line =
+    match String.index_opt line ' ' with
+    | Some at when String.sub line (at + 1) (String.length line - at - 1) = folder -> Option.value ~default:0 (int_of_string_opt (String.sub line 0 at))
+    | _ -> 0
+  in
+  List.fold_left (fun sum line -> sum + of_line line) 0 (String.split_on_char '\n' text)
+
+let made_line n = if n = 0 then "" else Printf.sprintf "suite: %d function%s got new machine code, kept for the next run\n" n (if n = 1 then "" else "s")
+
 (* ---- the limit ---- *)
 
 (* So many instructions take a second of CPU on Bob's PC while it is quiet: 10 G in a quick run of the suite, 13 G if it runs everything

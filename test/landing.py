@@ -390,6 +390,15 @@ def later(name, runs, script):
     return script
 
 
+def then(name, *scripts):
+    """These, one for each run of ./check there."""
+    script = ""
+    for n, one in reversed(list(enumerate(scripts))):
+        # First, since `says` ends the run.
+        script = f"cat > \"$1/../work/{name}\" <<'THEN{n}'\n{script}THEN{n}\n{one}" if script else one
+    return script
+
+
 def holds(repo, name):
     """This one has the turn, and what it tests there does not come to an end before work/go. Main moved while it was tested the first time."""
     repo.workspace(name, {f"new_{name}": f"{name}\n"})
@@ -664,6 +673,88 @@ def costs(repo):
     pushed(repo, {"test/costs/x.txt": "3\n4\n"}, said)
 
 
+# What ./check all says if only the cost of the suite is too high, and it had to make machine code anew.
+MADE = "suite: 4123 functions got new machine code, kept for the next run"
+COSTLY = [
+    'File "test/dune", line 72, characters 0-1808:', "72 | (rule", "suite: 4406 checks passed, 0 failed; 0 of 296 programs unchanged, not run again", "suite: 65.5 G instructions, 6.5 of at most 8 s of CPU",
+    "TOO SLOW: the suite takes 65.5 G instructions, at most 60. Make something cheaper: only Bob raises that", MADE, "check: FAILED (exit 1; 130 and more: too much memory or time)",
+]
+CHEAP = "echo 'suite: 58.0 G instructions, 5.8 of at most 8 s of CPU'\n"
+
+
+def costly_at_first(repo):
+    """The suite costs too much since machine code was made anew: once more, both numbers are said, and it lands"""
+    repo.workspace("a", {"new_a": "a\n"})
+    repo.when("a", then("a", says(COSTLY), CHEAP))
+    fine, said = repo.end(repo.finish("a"))
+    want(said, fine, True)
+    want(said, [one in said for one in (COSTLY[3], MADE, "4123 functions got new machine code: once more", "58.0 G")], [True] * 4)
+    with open(os.path.join(repo.top, "said/all-a.txt.first")) as file:
+        want("what the first run said", file.read(), "\n".join(COSTLY) + "\n")
+    want("how often it was tested", repo.runs("a all"), 2)
+    pushed(repo, {"new_a": "a\n"}, said)
+
+
+def costly_in_its_turn(repo):
+    """The same behind the merge in its turn"""
+    repo.workspace("a", {"new_a": "a\n"})
+    # all, planted, and in the turn all twice, planted.
+    repo.when("a", then("a", MOVE, ":\n", says(COSTLY), CHEAP))
+    fine, said = repo.end(repo.finish("a"))
+    want(said, (fine, "once more" in said, repo.runs("a all")), (True, True, 3))
+    pushed(repo, {"new_a": "a\n", "src/moved": "m\n"}, said)
+
+
+def costly_too_often(repo):
+    """The second run costs too much as well, or one in the turn after one before it: it does not land"""
+    repo.workspace("a", {"new_a": "a\n"})
+    repo.when("a", then("a", says(COSTLY), says(COSTLY)))
+    fine, said = repo.end(repo.finish("a"))
+    want(said, (fine, "STOP: ./check all" in said, repo.runs("a all")), (False, True, 2))
+    # Of that, the one that counts most: the second run has to pass like any other.
+    for second in ["FAILED a test", "suite: 4405 checks passed, 1 failed; 0 of 296 programs unchanged, not run again"], ["check: FAILED (the Rust part)"]:
+        before = repo.runs("a all")
+        repo.when("a", then("a", says(COSTLY), says(second)))
+        fine, said = repo.end(repo.finish("a"))
+        want(said, (fine, "STOP: ./check all" in said, repo.runs("a all") - before), (False, True, 2))
+    repo.workspace("b", {"new_b": "b\n"})
+    # all twice, planted, and in the turn all.
+    repo.when("b", then("b", says(COSTLY), MOVE, ":\n", says(COSTLY)))
+    fine, said = repo.end(repo.finish("b"))
+    want(said, (fine, "STOP: ./check all" in said, repo.runs("b all")), (False, True, 3))
+    pushed(repo, {"src/moved": "m\n"}, said)
+
+
+def costly_and_hangs(repo):
+    """The second run, in its turn, does not come to an end: it stops itself, as any other"""
+    repo.workspace("a", {"new_a": "a\n"})
+    repo.when("a", then("a", MOVE, ":\n", says(COSTLY), "sleep 60\n"))
+    fine, said = repo.end(repo.finish("a", seconds=3))
+    want(said, (fine, "once more" in said, "took more than" in said), (False, True, True))
+    pushed(repo, {"src/moved": "m\n"}, said)
+
+
+def costly_for_another_reason(repo):
+    """Too much, and no machine code was made anew, or something else went wrong too: there is no second run"""
+    others = {
+        "nothing made": [line for line in COSTLY if line != MADE],
+        "none made": [line.replace("4123", "0") for line in COSTLY],
+        "a failed test": ["FAILED a test"] + COSTLY,
+        "a failed test that only the number shows": [line.replace(" 0 failed", " 1 failed") for line in COSTLY],
+        "another command": ['File "test/dune", line 90, characters 0-10:', "59 of 60 agree"] + COSTLY,
+        "a build": ["Error: Unbound value a"] + COSTLY,
+        "a crash": ["Fatal error: exception Not_found"] + COSTLY,
+        "a run that was ended": COSTLY[:-1] + ["check: FAILED (exit 143; 130 and more: too much memory or time)"],
+        "another limit": [line for line in COSTLY if not line.startswith("TOO SLOW")],
+    }
+    repo.workspace("a", {"new_a": "a\n"})
+    for n, (what, lines) in enumerate(others.items()):
+        repo.when("a", says(lines))
+        fine, said = repo.end(repo.finish("a"))
+        want(f"{what}: {said}", (fine, "once more" in said, repo.runs("a all")), (False, False, n + 1))
+    pushed(repo, {}, said)
+
+
 def tested_before(repo):
     """--tested: the caller has done the long tests"""
     repo.workspace("a", {"new_a": "a\n"})
@@ -690,6 +781,7 @@ def broken_ticket(repo):
 OF_FINISH = [
     three_at_once, in_order, dies_in_its_turn, takes_too_long, hangs_in_its_turn, stopped_while_it_waits, fails_in_its_turn, what_the_turn_tests,
     committed_while_it_waits, committed_while_it_tests, two_for_one, past_the_turns, only_notes, ctrl_c_in_land, ctrl_c_alone, stops, costs, tested_before, broken_ticket, conflict,
+    costly_at_first, costly_in_its_turn, costly_too_often, costly_and_hangs, costly_for_another_reason,
 ]
 CASES = [one, moved_while_testing, slow_at_first, slow_and_slow, slow_and_failed, slow_and_wrong, two_at_once, new_land, on_another_workspace, taken_out, fails, bones]
 # Would the cases find these mistakes in ./finish? What it is, the lines as they are, and with the mistake.
@@ -725,6 +817,22 @@ PLANTED_IN_FINISH = [
     ("a failed test in the turn lands", '            stop("./check all")', '            pass'),
     ("who is overtaken by ./land gives up", "            return True\n        say", "            stop(\"overtaken\")\n        say"),
     ("the ticket stays", "            self.turn.end()\n", "            pass\n"),
+    ("a costly run is never tried again", "if code and not self.is_tested_again and (made := only_slow(lines)):", "if False:"),
+    ("a costly run is tried again and again", "not self.is_tested_again and ", ""),
+    ("a second run though no machine code was made", "    return made[0] if made and is_only_slow", "    made = made or [1]\n    return made[0] if is_only_slow"),
+    ("a second run though a test failed", ' and said(r"suite: .* checks passed, 0 failed;")', ""),
+    ("a second run though another command failed", 'said("File ") == 1', 'said("File ")'),
+    ("a second run though the build failed", ' and not said("FAILED|Error|Fatal error")', ""),
+    ("a second run though something crashed", 'said("FAILED|Error|Fatal error")', 'said("FAILED|Error")'),
+    ("a second run that fails a test lands", '            code, lines = self.check("all", "all")\n        return code, lines',
+     '            code, lines = self.check("all", "all")\n            code = code if any(line.startswith("TOO SLOW") for line in lines) else 0\n        return code, lines'),
+    ("the second run has as much time as it wants", '            code, lines = self.check("all", "all")\n        return code, lines',
+     '            since, self.turn.since = self.turn.since, None\n            code, lines = self.check("all", "all")\n            self.turn.since = since\n        return code, lines'),
+    ("a second run for a run that was ended", ' and said(r"check: FAILED \\(exit 1;")', ""),
+    ("a second run for another limit", 'said("TOO SLOW: the suite takes") and ', ""),
+    ("a costly second run lands", '            code, lines = self.check("all", "all")\n        return code, lines', '            _, lines = self.check("all", "all")\n            code = 0\n        return code, lines'),
+    ("what the costly run said is lost", '            os.replace(self.said("all"), first)\n', '            open(first, "w").close()\n'),
+    ("the first number is not said", '            say("\\n".join(line for line in lines if line.startswith("suite:")))\n            say(f"no test', '            say(f"no test'),
 ]
 # The same for ./land.
 PLANTED = [

@@ -126,3 +126,23 @@ backend/object/src/kept.rs
 backend/object/src/kept.rs
 --  || self.number(24) >= MOST_FUNCTIONS ||
 ++  || self.number(24) >= MOST_FUNCTIONS * 1000 ||
+
+== what was found counts as made anew
+backend/object/src/kept.rs
+--         let made = self.fresh.values().filter(|(_, was_there)| !was_there).count();
+++         let made = self.fresh.values().count() + self.found;
+
+== machine code in another folder counts as made anew
+test/cost.ml
+--     | Some at when String.sub line (at + 1) (String.length line - at - 1) = folder -> Option.value ~default:0 (int_of_string_opt (String.sub line 0 at))
+++     | Some at when folder <> "" -> Option.value ~default:0 (int_of_string_opt (String.sub line 0 at))
+
+== functions count as made anew though somebody else had the lock and nothing was kept
+backend/object/src/kept.rs
+--                 return Ok(false);
+++                 return Ok(true);
+
+== with TESSERA_KEEP_CODE=old new code is kept
+backend/object/src/kept.rs
+-- is_some_and(|word| word == "old")
+++ is_some_and(|word| word == "older")

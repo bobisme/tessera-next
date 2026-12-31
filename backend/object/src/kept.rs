@@ -23,6 +23,7 @@ use cranelift_module::{ModuleReloc, ModuleRelocTarget};
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
 use std::hash::{DefaultHasher, Hasher};
+use std::io::Write;
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -327,15 +328,21 @@ impl Store {
         self.fresh.insert(key, (kept, false));
     }
 
-    /// Writes down what is new.
+    /// Writes down what is new. Not for TESSERA_KEEP_CODE=old: programs that nobody makes a second time would push out what the next run needs.
     pub fn save(self) {
-        if !self.fresh.is_empty() {
-            // Without it, the next program has more to do. That is all.
-            let _ = self.write();
+        if std::env::var_os("TESSERA_KEEP_CODE").is_some_and(|word| word == "old") {
+            return;
+        }
+        let made = self.fresh.values().filter(|(_, was_there)| !was_there).count();
+        let folder = self.folder.clone();
+        // An error: without it, the next program has more to do. That is all.
+        if !self.fresh.is_empty() && matches!(self.write(), Ok(true)) && made > 0 {
+            say_made(made, &folder);
         }
     }
 
-    fn write(self) -> std::io::Result<()> {
+    /// Ok(false): somebody else has the lock, and nothing was written.
+    fn write(self) -> std::io::Result<bool> {
         // SIGXFSZ, 1 to ignore it: behind the largest size that a file may have here (ulimit -f), writing is an error and not the end.
         // SAFETY: nothing of ours runs in a handler.
         unsafe { signal(25, 1) };
@@ -346,7 +353,7 @@ impl Store {
         while lock.try_lock().is_err() {
             tries += 1;
             if tries > 20 {
-                return Ok(());
+                return Ok(false);
             }
             std::thread::sleep(Duration::from_millis(2));
         }
@@ -364,6 +371,19 @@ impl Store {
         // In an order that hangs on nothing but the keys.
         let mut all: Vec<_> = self.fresh.into_iter().map(|(key, (kept, _))| (key, kept)).collect();
         all.sort_by_key(|(key, _)| *key);
-        part.map_or(Ok(()), |mut part| part.add(&all))
+        match part {
+            Some(mut part) => part.add(&all).map(|()| true),
+            None => Ok(false),
+        }
+    }
+}
+
+/// One line for each program that has got new machine code, in the file of this name: how many functions, and the folder where they are kept now. The tests say with
+/// it that they had more to do than the next run will have.
+fn say_made(count: usize, folder: &Path) {
+    let Some(path) = std::env::var_os("TESSERA_KEPT_CODE_MADE") else { return };
+    // In one piece at the end of the file, so that several at a time do not mix.
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
+        let _ = file.write_all(format!("{count} {}\n", folder.display()).as_bytes());
     }
 }

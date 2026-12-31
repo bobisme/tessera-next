@@ -273,6 +273,8 @@ let () =
   Fun.protect ~finally:(fun () -> ()) (fun () ->
       match List.tl (Array.to_list Sys.argv) with
       | "--random" :: generator :: first :: count :: _ ->
+          (* As in random_programs: nobody asks for these again. *)
+          if Sys.getenv_opt "TESSERA_KEEP_CODE" = None then Unix.putenv "TESSERA_KEEP_CODE" "old";
           let first = int_of_string first in
           for seed = first to first + int_of_string count - 1 do
             let from = Unix.open_process_in (Printf.sprintf "%s text %d" (Filename.quote generator) seed) in
