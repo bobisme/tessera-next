@@ -297,6 +297,7 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
   in
   List.iter add_maker definitions;
   List.iter (function RecordType { name; length = Some _; pos; _ } -> Rules.has_end world.table (key name) pos | _ -> ()) definitions;
+  if not library then Valueless.check world.table (List.filter_map (function RecordType { name; pos; _ } | CaseType { name; pos; _ } -> Some (key name, pos) | _ -> None) definitions);
   (* What a case holds is compared too, so it needs an order. *)
   List.iter
     (function

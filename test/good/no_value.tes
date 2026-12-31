@@ -1,21 +1,44 @@
-# Types that no value can have, since each one would hold another. The compiler comes to an end with them, and None and [] are there.
+# Types that contain themselves and have values all the same. Those without any are refused: test/refused/no_value.txt.
 
-type Same ← Same(Same)
-type Node ← ⟨value: I64, next: Node⟩
-type There ← There(Back)
+type Same ← Same(Option Same)
+type Node ← ⟨value: I64, next: Option Node⟩
+type There ← There(Array Back)
 type Back ← ⟨there: There, n: I64⟩
+type Lazy ← ⟨value: I64, next: () → Lazy⟩
+type Endless ← More(Endless) | Both(Endless, Endless) | End
+type Chain a ← ⟨item: a, rest: Rest a⟩
+type Rest a ← Nothing | Something(Chain a)
+type Grown ← ⟨kids: Array Grown [0..=2], names: Set Grown2, by: Dict String Grown⟩
+type Grown2 ← Grown2(Array Grown2 [0..=5])
+type Counted [n] ← ⟨names: Array String [n], inner: Array I64 [n]⟩
+type Held a ← ⟨one: a⟩
+type Ring ← ⟨held: Held (Array Ring)⟩
 
-all(a: Option Same, b: Option Node, c: Option There) → String ← f"{a} {b} {c} {toJson(a)} {toJson([b])} {toJson(c)}"
+# Step is asked for while nobody knows yet that a Walk can be over.
+type Walk ← Turn(Step) | Over
+type Step ← ⟨walk: Walk, n: I64⟩
+type Tour ← ⟨step: Step⟩
 
-isSame(a: Option Node, b: Option Node) → Bool ← a = b
+second(x: Lazy) → I64 ← (x.next)().value
+twos(n: I64) → Lazy ← ⟨value: n, next: () ↦ twos(n × 2)⟩
 
-test "nothing of them"
-  assert all(None, None, None) = "None None None null [null] null"
-  assert isSame(None, None) ∧ (Option Node).fromJson("null") = Ok(None)
-
-property "only None"
-  for a: Option Same, b: Option Node, c: Array There
-    assert a = None ∧ b = None ∧ c = []
+test "they have values"
+  assert f"{Same(Some(Same(None)))}" = "Same(Some(Same(None)))"
+  one: Node ← ⟨value: 1, next: Some(⟨value: 2, next: None⟩)⟩
+  assert map(one.next, .value) = Some(2)
+  assert There([⟨there: There([]), n: 1⟩]) ≠ There([])
+  assert second(twos(3)) = 6
+  assert Endless.More(Endless.End) ≠ Endless.End
+  chain: Chain I64 ← ⟨item: 1, rest: Rest.Something(⟨item: 2, rest: Rest.Nothing⟩)⟩
+  assert chain.item = 1
+  grown: Grown ← ⟨kids: [], names: Set.from([]), by: Dict.from([])⟩
+  assert length(grown.kids) = 0
+  counted: Counted ← ⟨names: [], inner: []⟩
+  assert isEmpty(counted.names)
+  tour: Tour ← ⟨step: ⟨walk: Walk.Over, n: 1⟩⟩
+  assert Walk.Turn(tour.step) ≠ Walk.Over
+  ring: Ring ← ⟨held: ⟨one: []⟩⟩
+  assert isEmpty(ring.held.one)
 
 # A chain of types, each in the next one, is no such type, however long it is.
 type K0 ← ⟨x: K1⟩

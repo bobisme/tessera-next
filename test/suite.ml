@@ -1083,9 +1083,9 @@ let hinted () =
       let said, proven, wrong = Steady.random 1 2 in
       check ("steady: " ^ said) ~got:(String.concat "\n" (Printf.sprintf "%b" (proven > 30) :: wrong)) ~wanted:"true";
       let got = match Steady.changes ~many:Steady.some (Build.read_file Steady.examples) with Error why -> why | Ok (n, proven, wrong) -> String.concat "\n" (Printf.sprintf "%d of %d" proven n :: wrong) in
-      (let said, wrong = Odd_types.random 1 25 in
+      (let said, wrong = Odd_types.random 1 28 in
        check said ~got:(String.concat "\n" wrong) ~wanted:"");
-      (let said, wrong = Odd_types.random ~sized:true 9 4 in
+      (let said, wrong = Odd_types.random ~sized:true 20 6 in
        check ("with lengths and limits: " ^ said) ~got:(String.concat "\n" wrong) ~wanted:"");
       check "steady: the examples of the note" ~got ~wanted:"20 of 26")
 
@@ -1140,8 +1140,8 @@ let without_end () =
       let text = "type Node ← ⟨" ^ fields ^ "⟩\nproperty \"p\"\n  for x: Node\n    assert x = x\n" in
       let drawn = match mistakes "p.tes" text with Error found -> found | Ok program -> (Eval.run_tests program).out in
       check ("a record without a value is not drawn" ^ name) ~got:drawn ~wanted:"FAILED \"p\"\n  stopped: Node has no value: each one would have to contain another\n1 tests run, 1 failed\n")
-    [ ("", "value: I64, next: Node"); (", with a limit", "value: I64[0..], next: Node"); (", with an array that is never empty", "value: I64, others: Array Node [1..]");
-      (", with one more than another has", "values: Array I64 [n], n: I64[0..], others: Array Node [n + 1]"); (", with a number that is never 0", "n: I64[1..], others: Array Node [n]") ];
+    (* Where names decide it: what nobody needs to calculate for is refused before, see refused/no_value.txt. *)
+    [ (", with one more than another has", "values: Array I64 [n], n: I64[0..], others: Array Node [n + 1]"); (", with a number that is never 0", "n: I64[1..], others: Array Node [n]") ];
   refused "one step at a time" "f(x: a, n: I64) → I64 ← if n = 0 then 0 else f([x], n - 1)\ntest \"a\"\n  assert f(1, 3) = 0\n" ("1: f " ^ words);
   refused "in two ways" "f(x: a, n: I64) → I64 ← if n = 0 then 0 else f([x], n - 1) + f(Some(x), n - 1)\ntest \"a\"\n  assert f(1, 3) = 0\n" ("1: f " ^ words);
   let ten x = "(" ^ String.concat ", " (List.init 10 (fun _ -> x)) ^ ")" in

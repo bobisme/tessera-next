@@ -8,7 +8,7 @@ type Pair ← Pair(I64, String)
 type Lone ← | Lone
 type Box a ← Box(a)
 type Later ← Later(I64 → I64)
-type Never ← Never(Never)
+type Never ← Never(Array Never)
 type Letter ← Letter(Rune)
 type Yes ← Yes(Bool)
 

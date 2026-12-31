@@ -1,0 +1,78 @@
+== a record that holds another one
+type Node ← ⟨value: I64, next: Node⟩
+-- 1:1: nobody can make a value of Node: each one holds another Node in next; put an Option or an Array around it, as in next: Option Node
+
+== also through a tuple and a generic type
+type Held a ← ⟨one: a⟩
+type Node ← ⟨value: I64, next: (I64, Held Node)⟩
+-- 2:1: nobody can make a value of Node: each one holds another Node in next; put an Option or an Array around it, as in next: Option (I64, Held Node)
+
+== through several types, one of them generic
+type A ← ⟨n: I64, b: B⟩
+type B ← Wrap(Pair A) | Also(A)
+type Pair a ← ⟨left: a, right: a⟩
+-- 1:1: nobody can make a value of A: each one needs another A first, through A in b, B in Wrap; put an Option or an Array around one of them, as in b: Option B
+
+== a type that only leads there is not the one that is named
+type Outer ← ⟨tree: Tree⟩
+type Tree ← Fork(Tree, Tree) | Twig(I64, Tree)
+-- 2:1: nobody can make a value of Tree: Fork needs another Tree first, and no other case can be made either; add a case without one, or put an Option or an Array around it
+
+== one case
+type Never ← Never(Never)
+-- 1:1: nobody can make a value of Never: each one holds another Never; add a case without one, or put an Option or an Array around it
+
+== with a type parameter, and larger ones each time
+type Deep a ← Deep(a, Deep (Array a))
+-- 1:1: nobody can make a value of Deep: each one holds another Deep; add a case without one, or put an Option or an Array around it
+
+== an array that is never empty
+type Node ← ⟨value: I64, others: Array Node [1..]⟩
+-- 1:1: nobody can make a value of Node: each one holds another Node in others; let the array in others be empty, without [1..]
+
+== an array of exactly two
+type Node ← ⟨value: I64, others: Array Node [2]⟩
+-- 1:1: nobody can make a value of Node: each one holds another Node in others; let the array in others be empty, without [2]
+
+== limits that no number fits
+type Never ← ⟨x: I64[5..=2]⟩
+-- 1:1: nobody can make a value of Never: nothing fits I64[5..=2] in x
+
+== a type of another file inside, and the one here holds itself
+use self.held (Held)
+type Loop ← ⟨held: Held Loop⟩
+=== held.tes
+pub type Held a ← ⟨one: a, name: String⟩
+-- 2:1: nobody can make a value of Loop: each one holds another Loop in held; put an Option or an Array around it, as in held: Option (Held Loop)
+
+== a field whose name needs quotes
+type Node ← ⟨"next one": Node⟩
+-- 1:1: nobody can make a value of Node: each one holds another Node in "next one"; put an Option or an Array around it, as in "next one": Option Node
+
+== through many types
+type A ← ⟨b: B⟩
+type B ← ⟨c: C⟩
+type C ← ⟨d: D⟩
+type D ← ⟨e: E⟩
+type E ← ⟨f: () → A, c: C, g: A⟩
+-- 3:1: nobody can make a value of C: each one needs another C first, through C in d, D in e, E in c; put an Option or an Array around one of them, as in d: Option D
+
+== through more than four
+type A ← ⟨b: B⟩
+type B ← ⟨c: C⟩
+type C ← ⟨d: D⟩
+type D ← ⟨e: E⟩
+type E ← ⟨a: A⟩
+-- 1:1: nobody can make a value of A: each one needs another A first, through A in b, B in c, C in d, D in e, …; put an Option or an Array around one of them, as in b: Option B
+
+== no array has a length below 0
+type A ← ⟨x: Array I64 [-1]⟩
+-- 1:1: nobody can make a value of A: nothing fits Array I64 [-1] in x
+
+== nor one that ends below 0
+type A ← ⟨x: Array I64 [-5..=-3]⟩
+-- 1:1: nobody can make a value of A: nothing fits Array I64 [-5..=-3] in x
+
+== cases that cannot be made for different reasons
+type A ← B(A) | C(I64[5..=2])
+-- 1:1: nobody can make a value of A: B needs another A first, and no other case can be made either; add a case without one, or put an Option or an Array around it

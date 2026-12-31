@@ -92,7 +92,7 @@ let within seconds work =
     ~finally:(fun () -> set 0.0; Sys.set_signal Sys.sigvtalrm before)
     (fun () -> set seconds; work ())
 
-type found = Refused | Refused_by_build of string | Good | Wrong of string
+type found = Refused | Without_a_value | Refused_by_build of string | Good | Wrong of string
 
 (* Everything but the assembler, and what the evaluator says of its property. *)
 let look seconds text =
@@ -101,6 +101,7 @@ let look seconds text =
   try
     within seconds (fun () ->
         match Files.program ~read:(fun _ -> Error "no file") "odd.tes" text with
+        | Error ((_, why) :: _), _ when String.starts_with ~prefix:"nobody can make a value of" why -> Without_a_value
         | Error _, _ -> Refused
         | Ok program, _ -> (
             step := "build";
@@ -124,9 +125,11 @@ let random ?(seconds = 2.0) ?sized seed count =
   let refused = ref 0 and good = ref 0 and by_build = Hashtbl.create 4 and wrong = ref [] in
   for i = seed to seed + count - 1 do
     Random.init i;
-    let text = program ?sized () in
-    match look seconds text with
-    | Refused -> incr refused
+    (* A type without a value is refused at once, and then nothing is said about all that comes behind that: another program. *)
+    let rec next left = let text = program ?sized () in match look seconds text with Without_a_value when left > 0 -> next (left - 1) | found -> (text, found) in
+    let text, found = next 5 in
+    match found with
+    | Refused | Without_a_value -> incr refused
     | Good -> incr good
     | Refused_by_build why -> Hashtbl.replace by_build why (1 + Option.value ~default:0 (Hashtbl.find_opt by_build why))
     | Wrong why -> wrong := Printf.sprintf "%d: %s\n%s" i why text :: !wrong

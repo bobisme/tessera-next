@@ -1,0 +1,34 @@
+== an array that is never empty counts as one that can be
+src/valueless.ml
+-- least sized <= 0L || has_value
+++ true || least sized <= 0L || has_value
+
+== a type is not looked at again when one that it waits for has a value
+src/valueless.ml
+--         List.iter (fun other -> Queue.add other known.to_do) work.entry.asked_by;
+++
+
+== what a generic type is given does not count
+src/valueless.ml
+-- List.map (fun part -> has_value ask params (part, None)) parts)
+++ List.map (fun part -> true || has_value ask params (part, None)) parts)
+
+== only the first case counts
+src/valueless.ml
+-- waits = [] } known.to_do) cases);
+++ waits = [] } known.to_do) (List.take 1 cases));
+
+== only the first part of a case counts
+src/valueless.ml
+--           work.left <- rest;
+++           work.left <- List.drop (List.length rest) rest;
+
+== an array of less than nothing is one
+src/valueless.ml
+-- plus }); _ } -> plus < 0L
+++ plus }); _ } -> plus < 0L && false
+
+== limits that no number fits are nothing
+src/valueless.ml
+-- plus = high }); _ } -> low > high
+++ plus = high }); _ } -> low > high && false

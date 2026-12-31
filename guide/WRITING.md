@@ -321,6 +321,8 @@ area(Shape.Group([Shape.Circle(1), Shape.Box(⟨w: 2, h: 5⟩), Shape.Empty])) �
   type is known, so `Circle(r)` is enough. Only `Some`, `None`, `Ok` and `Err` are made without a type, and the only case of a type with the same name:
   after `type Cents ← Cents(I64)` write `Cents(250)`. Give a type with a single case that form.
 - `f"{shape}"` is `Circle(3)`. A failed test, a stopped program and `tessera compare` say `Shape.Circle(3)`, so that you can copy it into a test.
+- A type may contain itself where that can end: in an `Option`, an `Array`, a `Dict`, a function, or beside a case without it. `type Node ← ⟨value: I64, next: Node⟩` is
+  refused, since each `Node` would need another one first: write `next: Option Node`.
 - Two types may have cases of the same name. If the type of a value is not known yet where its pattern stands, as in `x ↦ match x`, write the case as it is made:
   `Shape.Empty → …`, `Cents(n) → …`. So a type that is added elsewhere never changes what a pattern means.
 
