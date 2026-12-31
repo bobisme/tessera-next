@@ -235,13 +235,41 @@ pub extern "C" fn tes_mix(hash: Word, value: Word) -> Word {
     mix((hash as u64 ^ unsafe { HASH_SEED }).wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ value as u64) as Word
 }
 
+/// One to seven bytes as a word, the first one lowest. Reads some of them twice instead of copying them into a word in memory. With that one, each row of
+/// `tstat` waited 57 of its 890 cycles at the place where the word was read back (bn-2zgd).
+#[inline(always)]
+const fn few(part: &[u8]) -> u64 {
+    let n = part.len();
+    match (part.first_chunk::<4>(), part.last_chunk::<4>()) {
+        (Some(first), Some(last)) => u32::from_le_bytes(*first) as u64 | (u32::from_le_bytes(*last) as u64) << (8 * (n - 4)),
+        _ => part[0] as u64 | (part[n / 2] as u64) << (8 * (n / 2)) | (part[n - 1] as u64) << (8 * (n - 1)),
+    }
+}
+
+/// A byte that does not count would only make tables slow, and no test would see it. So whoever builds this checks each length.
+const _: () = {
+    let bytes = [0x81, 0x42, 0xc3, 0x24, 0xa5, 0x66, 0xe7];
+    let mut n = 1;
+    while n <= bytes.len() {
+        let (mut word, mut i) = (0, 0);
+        while i < n {
+            word |= (bytes[i] as u64) << (8 * i);
+            i += 1;
+        }
+        assert!(few(bytes.split_at(n).0) == word);
+        n += 1;
+    }
+};
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tes_String_hash(text: *const Word) -> Word {
     let mut hash = 7;
-    for part in unsafe { bytes(text) }.chunks(8) {
-        let mut word = [0; 8];
-        word[..part.len()].copy_from_slice(part);
-        hash = tes_mix(hash, Word::from_le_bytes(word));
+    let (words, end) = unsafe { bytes(text) }.as_chunks::<8>();
+    for word in words {
+        hash = tes_mix(hash, Word::from_le_bytes(*word));
+    }
+    if !end.is_empty() {
+        hash = tes_mix(hash, few(end) as Word);
     }
     tes_mix(hash, unsafe { *text })
 }
