@@ -37,3 +37,13 @@ test "the other arguments are worked out once"
 test "a function of the library without a type in front of its name"
   most ← max(_, 3)
   assert map([1, 5], most) = [3, 5]
+
+test "a random number of a range"
+  keys ← [std.random.key(1), std.random.key(2)]
+  n ← length(keys) × 50
+  assert map(keys, std.random.uniformI64(_, 1..=n + 1)) = map(keys, key ↦ std.random.uniformI64(key, 1..=n + 1))
+  assert tens([]) = Err("no limit") ∧ tens(["a"]) = Ok([1])
+
+# The end of the range is asked for also if there is no key.
+tens(texts: Array String) → Result (Array I64) String ←
+  Ok(map(map(texts, t ↦ std.random.key(length(t))), std.random.uniformI64(_, 1..=limit(getOr(get(texts, 0), ""))?)))

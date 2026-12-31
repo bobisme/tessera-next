@@ -1649,6 +1649,18 @@ let run_lowered program =
   let s = start program in
   finish s (main s (Hashtbl.find s.program.functions "main"))
 
+(* Is there a main, and of a form that can be run? *)
+let can_run (program : Typed.program) =
+  let is wanted ty = Types.look ty = wanted in
+  match Hashtbl.find_opt program.functions "main" with
+  | None -> false
+  | Some f -> (
+      match (List.map snd f.params, Types.look f.result) with
+      | [ text ], result -> is Types.string text && is Types.string result
+      | [], Con ("Result", [ good; _ ]) -> is Types.unit good
+      | [], result -> is Types.unit result
+      | _ -> false)
+
 (* For Explain: the program with these functions in it, whether somebody calls them or not. Gives its functions, which parameters each of them takes over, and the
    names of those that were asked for, each with its types. Who else is in the program counts: it decides which records travel in registers. *)
 let explained (program : program) wanted =

@@ -30,6 +30,8 @@
 | `Secret`, `expectFailure`, `std.http`, `std.json`, `std.net`, `std.regex`, `std.stats`, `std.test`, `std.url` | nothing yet |
 | `std.time.sleep`, `std.time.seconds`, `-` between two Timestamps | `std.time.now()`, and `<` between two |
 
+`tessera check --fix` is not built yet either. Without it `check` says at the place of a mistake what to write there, if there is one repair.
+
 This page is enough for an ordinary program. Outside a `test`, `expression ⇒ value` shows a result and is not program syntax.
 `#` starts a comment, also as a heading between parts of a file. `##` lines document the definition right below them.
 

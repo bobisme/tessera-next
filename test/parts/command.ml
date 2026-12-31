@@ -29,6 +29,10 @@ let command () =
       let wrong = file "wrong.tes" in
       Build.write_file wrong "f(n: I64) → String ← n\n";
       tessera [ "check"; birds ] ~wanted:"(code 0)";
+      tessera [ "check"; "--fix"; birds ] ~wanted:"check --fix is not built yet; tessera check FILE says what to write\n(code 2)";
+      let no_main = file "no_main.tes" in
+      Build.write_file no_main "f() → I64 ← 1\n";
+      List.iter (fun form -> tessera [ form; no_main ] ~wanted:(no_main ^ ": there is no main\n(code 1)")) [ "core"; "clif" ];
       tessera [ "check"; wrong ]
         ~wanted:(Printf.sprintf "%s:1:22: expected String, got I64\n  f(n: I64) → String ← n\n  %s^\n(code 1)" wrong (String.make 21 ' ')));
   part "run" (fun _ tessera -> tessera ~input [ "run"; birds ] ~wanted:table);
@@ -46,6 +50,8 @@ let command () =
   part "stock: build" (fun check tessera ->
       let target = file "stock" in
       tessera [ "build"; Stock.path; "-o"; target ] ~wanted:"(code 0)";
+      tessera [ "build"; Stock.path; "-o"; "nowhere/" ] ~wanted:"-o needs the name of a file, and \"nowhere/\" is none\n(code 1)";
+      tessera [ "build"; Stock.path; "-o"; file "nowhere/stock" ] ~wanted:(Printf.sprintf "cannot write %s: there is no folder %s\n(code 1)" (file "nowhere/stock") (file "nowhere"));
       check "the program that tessera build made of several files" ~got:(show (Build.execute target [])) ~wanted:"usage: stock FILE\n(code 2)");
   part "packages" (fun _ tessera -> Packages.command (fun words ~wanted -> tessera words ~wanted) (file "alone"));
   part "kept packages" (fun _ tessera -> Packages.kept_command (fun words ~wanted -> tessera words ~wanted) (file "alone_too"));

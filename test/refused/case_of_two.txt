@@ -84,3 +84,10 @@ bump(c: Money) → Money ← c
 one: Cents ← Cents(1)
 f() → Cents ← [Cents(1), one][0] → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump → bump
 -- good
+
+== one's own function takes nothing
+type Money ← Cents(I64) | Euros(I64)
+type Cents ← Cents(I64)
+max() → I64 ← 1
+f() → I64 ← max(Cents(1))
+-- 4:13: max takes 2 arguments, not 1

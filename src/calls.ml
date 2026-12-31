@@ -478,7 +478,7 @@ let own_or_library env want (e : expr) name f first others =
           let is_wanted key = match List.map look f.ptypes with Con (wanted, _) :: _ -> key = wanted | _ -> false in
           match if List.exists is_wanted others then List.filter is_wanted others else others with [] -> None | others -> Some (case, pos, own.type_name, others))
     in
-    match if !is_asking then None else List.find_map two (bare_cases first) with
+    match if !is_asking || f.ptypes = [] then None else List.find_map two (bare_cases first) with
     | None -> ()
     | Some (case, pos, it, others) -> (
         let vars = instantiate f.tparams in

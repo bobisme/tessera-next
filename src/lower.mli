@@ -7,6 +7,9 @@ type state
 type test = { title : string; work : Core.exp }
 type tests = { state : state; functions : Core.func list; tests : test list }
 
+(* Is there a main, and of a form that `run` takes? *)
+val can_run : Typed.program -> bool
+
 val joins : bool ref
 val run : Typed.program -> Core.func list * Core.kind Core.Table.t
 val run_lowered : Typed.program -> lowered

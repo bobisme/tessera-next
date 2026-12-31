@@ -68,17 +68,10 @@ let check ~all path =
   print_string (Hints.answer ~all ~keep:large ~file:path ~texts found)
 
 let need_main (program : Typed.program) path =
-  let is = Types.(fun wanted ty -> look ty = wanted) in
-  match Hashtbl.find_opt program.functions "main" with
-  | None -> prerr_endline (path ^ ": there is no main"); exit 1
-  | Some f -> (
-      match (List.map snd f.params, Types.look f.result) with
-      | [ text ], result when is Types.string text && is Types.string result -> ()
-      | [], Con ("Result", [ good; _ ]) when is Types.unit good -> ()
-      | [], result when is Types.unit result -> ()
-      | _ ->
-          prerr_endline (path ^ ": so far main is one of main(input: String) → String, main() → Unit and main() → Result Unit e");
-          exit 1)
+  if not (Hashtbl.mem program.functions "main") then (prerr_endline (path ^ ": there is no main"); exit 1);
+  if not (Lower.can_run program) then (
+    prerr_endline (path ^ ": so far main is one of main(input: String) → String, main() → Unit and main() → Result Unit e");
+    exit 1)
 
 (* Builds the tests into this folder and runs them. Gives their exit code. `read` gets what they print. *)
 let start ~read folder words functions =
@@ -261,9 +254,14 @@ let main () =
     | [ "check"; path; "--all" ] | [ "check"; "--all"; path ] -> check ~all:true path
     | "run" :: path :: (([] | "--" :: _) as rest) ->
         run_program path (match rest with [] -> [] | _ :: words -> words)
+    | "check" :: words when List.mem "--fix" words -> prerr_endline "check --fix is not built yet; tessera check FILE says what to write"; exit 2
     | [ "build"; path; "-o"; target ] ->
         let program = load path in
         need_main program path;
+        if target = "" || String.ends_with ~suffix:"/" target || (Sys.file_exists target && Sys.is_directory target) then (
+          prerr_endline (Printf.sprintf "-o needs the name of a file, and \"%s\" is none" target); exit 1);
+        let folder = Filename.dirname target in
+        if not (Sys.file_exists folder && Sys.is_directory folder) then (prerr_endline (Printf.sprintf "cannot write %s: there is no folder %s" target folder); exit 1);
         Build.link (Lower.run program) target
     | [ "test"; path ] | [ "test"; "--all"; path ] | [ "test"; path; "--all" ] as words ->
         let all = List.mem "--all" words in
@@ -290,8 +288,11 @@ let main () =
         let good, text = Show.answers ~all:(List.mem "--all" options) ~json:(List.mem "--json" options) ~keep:large ~disk:Build.disk ~file:(List.nth_opt files 0) names in
         print_string text;
         if not good then exit 1
-    | [ "core"; path ] -> List.iter (fun f -> print_endline (Core.print f)) (fst (Lower.run (load path)))
-    | [ "clif"; path ] -> print_string (Clif.program (Lower.run (load path)))
+    | [ (("core" | "clif") as form); path ] ->
+        let program = load path in
+        need_main program path;
+        let made = Lower.run program in
+        if form = "core" then List.iter (fun f -> print_endline (Core.print f)) (fst made) else print_string (Clif.program made)
     | _ ->
         prerr_string usage;
         exit 2
@@ -300,6 +301,10 @@ let main () =
       prerr_endline why;
       exit 1
   | Explain.Not_there why | Show.Cannot why ->
+      prerr_endline why;
+      exit 1
+  (* A full disk, or a folder in which we may not write. *)
+  | Sys_error why ->
       prerr_endline why;
       exit 1
   (* What only shows when machine code is made: see Lower.func. *)

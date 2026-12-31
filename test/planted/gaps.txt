@@ -31,3 +31,24 @@ src/expressions.ml
 --       | types ->
 ++       | [] | [ _ ] | _ :: _ when true -> ()
 ++       | types ->
+
+== a gap for the key of a random number, and a range
+src/expressions.ml
+--     | Let (p, a, ({ e = Call (f, given); _ } as call)) when T.places_of own a <> [] ->
+++     | Let (p, a, ({ e = Call (f, given); _ } as call)) when T.places_of own a = [] ->
+
+== the ends of a range behind such a gap are worked out for each value
+src/expressions.ml
+--         let once a = if Ranges.ends a = None then once a else T.with_parts once a in
+++         let once a = if Ranges.ends a = None then once a else a in
+
+== core without a main
+bin/main.ml
+--         need_main program path;
+--         let made = Lower.run program in
+++         let made = Lower.run program in
+
+== a function of one's own without parameters, called with a case of two types
+src/calls.ml
+--     match if !is_asking || f.ptypes = [] then None
+++     match if !is_asking then None

@@ -395,6 +395,10 @@ and with_gap env want (e : expr) f arguments =
         let f = once f in
         { v with e = T.Call (f, List.map (fun (a : T.expr) -> if T.places_of own a = [] then once a else a) given) }
     | Match (a, arms) -> { v with e = Match (inside a, arms) }
+    (* uniformI64(_, 1..=n), where Calls gives the key a name. Nobody makes an array of the range, so only its ends are worked out before. *)
+    | Let (p, a, ({ e = Call (f, given); _ } as call)) when T.places_of own a <> [] ->
+        let once a = if Ranges.ends a = None then once a else T.with_parts once a in
+        { v with e = T.Let (p, a, { call with e = T.Call (f, List.map once given) }) }
     | Case (tag, [ a ]) -> { v with e = Case (tag, [ inside a ]) }
     | ToFloat a -> { v with e = ToFloat (inside a) }
     | _ -> failwith "no call for a gap"
