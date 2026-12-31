@@ -17,7 +17,7 @@ let only_arguments = function
   | "Array_append" | "Array_exchange" | "Array_join" | "Array_push" | "Array_put" | "Array_repeat" | "Array_slice" | "Array_withRoom" | "F64_formatFixed"
   | "F64_read" | "F64_text" | "I64_sumOf" | "I64_text" | "Rune_isLetter" | "Rune_isLower" | "Rune_isUpper" | "Rune_text" | "String_byteAt"
   | "String_byteSlice" | "String_compare" | "String_equal" | "String_from" | "String_hash" | "String_lower" | "String_runeAtByte" | "String_upper" | "mix"
-  | "fs_addText" | "fs_enter" | "fs_entries" | "fs_load" | "fs_loaded" | "fs_look" | "fs_looked" | "fs_makeFolder" | "fs_move" | "fs_removeOne" | "fs_removeTree" | "fs_replaceText"
+  | "fs_addText" | "fs_enter" | "fs_entries" | "fs_line" | "fs_load" | "fs_loaded" | "fs_look" | "fs_looked" | "fs_makeFolder" | "fs_move" | "fs_nextLine" | "fs_open" | "fs_removeOne" | "fs_removeTree" | "fs_replaceText"
   | "io_reason" | "randomBelow" | "startRandom" | "stop" | "testFail" | "testFailed" | "testRound" ->
       true
   | _ -> false

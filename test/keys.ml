@@ -54,7 +54,7 @@ let unknown (check : check) =
   (* Whoever gives the runtime something new says here or in Unchanged.only_arguments what it is. *)
   let _, functions = Lazy.force !Check.library_now in
   let others (id, (f : Typed.func)) = if f.body = None && not (Unchanged.only_arguments (String.map (fun c -> if c = '.' then '_' else c) id)) then Some id else None in
-  let compiler = [ ".compare"; ".hash"; ".impossible"; ".randomBelow"; ".randomOf"; ".randomOfLength"; ".stop"; "Array.at"; "Array.isPlain"; "Array.takeOut"; "Array.length"; "Array.product"; "Array.sum"; "F64.bits"; "F64.exp"; "F64.from"; "F64.ofBits"; "F64.pow"; "F64.root"; "F64.whole"; "I64.bitAnd"; "I64.pow"; "I64.quotient"; "I64.remainder"; "I64.shiftRight"; "Rune.codePoint"; "Rune.of"; "String.byteLength" ] in
+  let compiler = [ ".compare"; ".hash"; ".impossible"; ".randomBelow"; ".randomOf"; ".randomOfLength"; ".stop"; "Array.at"; "Array.isPlain"; "Array.takeOut"; "Array.length"; "Array.product"; "Array.sum"; "F64.bits"; "F64.exp"; "F64.from"; "F64.ofBits"; "F64.pow"; "F64.root"; "F64.whole"; "I64.bitAnd"; "I64.pow"; "I64.quotient"; "I64.remainder"; "I64.shiftRight"; "Rune.codePoint"; "Rune.of"; "Stream.hide"; "Stream.open"; "String.byteLength" ] in
   let from_types = [ "Json.read"; "Json.write" ] in
   let outside = [ "cli.args"; "env.values"; "io.write" ] in
   let known = compiler @ from_types @ outside in
@@ -385,6 +385,17 @@ let left_behind (check : check) =
   let file = let folder = Leftovers.folder "open" in if Filename.dirname folder = all then "outside" else folder in
   check "our own folder: open to the group, open to all, a link, a file" ~got:(String.concat "; " [ of_group; of_all; link; file ])
     ~wanted:"outside, 1 left; outside, 1 left; outside, 1 left; outside"
+
+(* Files of streams that nobody finishes: the evaluator has no counts, so it closes them when their memory is freed. *)
+let left_open (check : check) =
+  Disk.with_real @@ fun () ->
+  let opened () = Array.length (Sys.readdir "/proc/self/fd") in
+  let before = opened () in
+  let hold () = ignore (Sys.opaque_identity (List.init 20 (fun _ -> Outside.open_lines "/dev/null"))) in
+  hold ();
+  let between = opened () in
+  Gc.full_major ();
+  check "files of streams that nobody finishes" ~got:(Printf.sprintf "%d, then %d more" (between - before) (opened () - before)) ~wanted:"20, then 0 more"
 
 let command_stops (tessera : tessera) (_ : check) cache =
   let folder = Filename.dirname cache in

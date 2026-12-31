@@ -5,7 +5,7 @@ src/scope.ml
 
 == a type of the library cannot grow
 src/scope.ml
---   is_foreign env.world name || ((not env.in_library) && Hashtbl.mem env.world.library.types name && not (List.mem name [ "Option"; "Result" ]))
+--   is_foreign env.world name || ((not env.in_library) && Hashtbl.mem env.world.library.types name && not (List.mem name [ "Option"; "Result"; "csv.RowsError" ]))
 ++   is_foreign env.world name || ((not env.in_library) && Hashtbl.mem env.world.library.types name && not (List.mem name [ "Option"; "Result"; "IOError" ]))
 
 == a value with the name of a module is not seen

@@ -45,6 +45,44 @@ changes() → Result Unit IOError
     io.print(line)?
   Ok(())
 
+linesOf(long: String) → Result Unit IOError
+  uses fs.read, fs.write, fs.remove, stdout
+  ←
+  io.print("lines")?
+  fs.writeText("cut", "\n\r\n\ra\r")?
+  io.print(f"{toArray(fs.lines("cut"))}")?
+  for line in named(["cut", "a", "bad", "", "inner", "locked", "missing", "a/b", "a\0"], path ↦ f"{fold(fs.lines(path), 0, (n, _) ↦ n + 1)}")
+    io.print(line)?
+  # Another mistake comes between opening and reading.
+  failed ← fs.lines(long)
+  other ← fs.append("inner", "")
+  io.print(f"{toArray(failed)} {other}")?
+  fs.remove("cut")
+
+longLines() → Result Unit IOError
+  uses fs.read, fs.write, fs.remove, stdout
+  ←
+  long ← join(map(0..<300, _ ↦ "x"), "")
+  # More than the runtime reads at once, so that something stands across its border, whatever it is.
+  own ← map(0..<1300, i ↦ ["", "a", long, "é", "\ré"][remainder(i, 5)])
+  for (behind, last) in [("\n", ""), ("\n", "\n"), ("\r\n", "\r\n")]
+    fs.writeText("cut", f"é{join(own, behind)}{last}")?
+    io.print(f"{toArray(fs.lines("cut")) = Ok(["é", ..drop(own, 1)])}")?
+  # A line of 8 MiB, and one with a byte more.
+  fs.writeText("cut", doubled("12345678", 20))?
+  fs.append("cut", "\r\nb")?
+  io.print(f"{fold(fs.lines("cut"), 0, (n, _) ↦ n + 1)}")?
+  fs.writeText("cut", doubled("12345678", 20))?
+  fs.append("cut", "9")?
+  io.print(f"{fold(fs.lines("cut"), 0, (n, _) ↦ n + 1)}")?
+  fs.remove("cut")
+
+dropped(path: String, i: I64) → I64
+  uses fs.read
+  ←
+  _ ← fs.lines(path)
+  i
+
 report(names: Array String) → Result Unit IOError
   uses env, fs.read, fs.write, fs.remove, stdout
   ←
@@ -66,6 +104,7 @@ report(names: Array String) → Result Unit IOError
   io.print(f"{fs.append("empty", "")} {fs.append("plain", "no newline")}")?
   # More than a pipe holds, and its reader leaves after one byte.
   io.print(f"{fs.append("pipe", join(map(0..<300, _ ↦ long), ""))}")?
+  linesOf(long)?
   changes()?
   io.print("env")?
   for name in names
@@ -105,6 +144,7 @@ everywhere() → Array String
   again ← named(["a", "a/b", "a/b/c", "a/", "inner/../b", "inner/./c/.", "a/..", "a/../d"], path ↦ f"{fs.createDir(path)}")
   written ← named(["a", "written", "", "inner", "inner/", "a/b", "a/", "missing/b", "missing/", "new/x/../w", ".", "\0", long], path ↦ f"{fs.writeText(path, "whole\n")}")
   read ← named(["a", "./a", "inner/../a", "a/", "a/.", "a/b", "inner", "inner/", "", "missing", "missing/..", ".", "\0", long], path ↦ f"{fs.readText(path)}")
+  lines ← named(["a", "a/", "a/b", "inner", "", "missing", "\0", long], path ↦ f"{toArray(fs.lines(path))}")
   listed ← named([".", "", "a", "a/", "a/b", "new", "new/", "new/x/..", "missing", "\0", long], path ↦ f"{fs.list(path)}")
   known ← named(["a", "a/", "a/b", "inner", "inner/", "", "missing", ".", "..", "/", "\0", long], kind)
   before ← tree(".")
@@ -118,7 +158,7 @@ everywhere() → Array String
   # This runs on a real disk too. So no / here, and no .. that leads out of the first folder: only one line of the runtime refuses them.
   cleared ← named(["f", "f", "b//", "f/.", "f/..", "missing/.", "", ".", "a\0", long, "d/x"], path ↦ f"{fs.removeAll(path)}")
   order ← [f"{fs.writeText("first", "")} {fs.writeText("first", "12345678")} {fs.readText("first")} {fs.append("first", "")} {fs.append("first", "9")} {fs.readText("first")}"]
-  [..empty, ..made, ..added, ..again, ..written, ..read, ..listed, ..known, ..before, ..renamed, ..between, ..removed, ..cleared, ..order, ..tree(".")]
+  [..empty, ..made, ..added, ..again, ..written, ..read, ..lines, ..listed, ..known, ..before, ..renamed, ..between, ..removed, ..cleared, ..order, ..tree(".")]
 
 # A number below n that hangs only on the others.
 roll(seed: I64, i: I64, k: I64, n: I64) → I64 ←
@@ -170,8 +210,13 @@ main() → Result Unit IOError
     ["steps", seed] → io.print(join(steps(getOr(I64.parse(seed), 0)), "\n"))
     # Started so that no file may get larger than some bytes: it goes wrong in the middle of the text.
     ["too large"] → io.print(f"{fs.writeText("a", doubled("12345678", 12))} {fs.writeText("made", doubled("12345678", 12))} {fs.readText("a")}")
+    ["long lines"] → longLines()
     ["own output"] →
       io.print("before")?
+      # The evaluator closes them when it likes: keys.ml.
+      open ← map(fs.list("/proc/self/fd"), length)
+      last ← sum(map(0..<20, i ↦ dropped("a", i)))
+      io.print(f"{last} dropped, closed: {map(fs.list("/proc/self/fd"), length) = open}")?
       io.print(f"{fs.writeText("/dev/stdout", "lost")}")?
       io.print(f"{fs.writeText("printed", "lost")}")?
       io.print("behind")
@@ -216,6 +261,31 @@ test "functions with effects are handed over"
 test "more files than the first table has room for"
   assert all(0..<100, i ↦ isOk(fs.writeText(f"{i}", f"{i}")))
   assert all(0..<100, i ↦ fs.readText(f"{i}") = Ok(f"{i}"))
+
+firstLines(streams: I64, path: String) → Result I64 IOError
+  uses fs.read
+  shrinks streams
+  ←
+  if streams ≤ 0 then Ok(0) else
+    lines ← fs.lines(path)
+    below ← firstLines(streams - 1, path)?
+    fold(lines, below, (n, line) ↦ n + length(line))
+
+test "line by line"
+  assert isOk(fs.writeText("a", "one\r\ntwo\n\nfour"))
+  lines ← fs.lines("a")
+  # It goes on with the old one, as on a real disk.
+  assert isOk(fs.writeText("a", "new"))
+  assert toArray(lines) = Ok(["one", "two", "", "four"]) ∧ toArray(fs.lines("a")) = Ok(["new"])
+  assert toArray(fs.lines("b")) = Err(IOError.NotFound)
+  # Many open at the same time.
+  assert firstLines(100, "a") = Ok(300)
+
+test "stops with an open file that has no name any more"
+  assert isOk(fs.writeText("a", "x\ny"))
+  lines ← fs.lines("a")
+  assert isOk(fs.remove("a"))
+  assert fold(lines, 0, (n, line) ↦ n + [1][length(line)]) = Ok(0)
 
 test "a change takes a second"
   assert isOk(fs.writeText("a", "1")) ∧ isOk(fs.writeText("b", "1"))

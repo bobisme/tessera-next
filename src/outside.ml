@@ -50,6 +50,79 @@ let load path =
           if not (String.is_valid_utf_8 text) then raise (Went 5L);
           loaded := text))
 
+(* ---- files that are read line by line: the same as backend/runtime/src/streams.rs ---- *)
+
+type reader = { mutable file : Disk.file option; mutable code : int64; mutable why : string; mutable waiting : string; mutable from : int }
+
+(* By number: whoever is in this table must not hold the name, or nobody would ever let go of it. *)
+let readers : (int, reader) Hashtbl.t = Hashtbl.create 8
+let count = ref 0
+let line = ref ""
+
+let end_ reader code =
+  Option.iter Disk.close reader.file;
+  reader.file <- None;
+  reader.waiting <- "";
+  reader.from <- 0;
+  if code > 0L then reader.why <- !reason;
+  reader.code <- code;
+  code
+
+let end_of_file = -1L
+
+(* Nobody counts here who holds a file. It is closed when the memory of its name is freed, so that has to happen before there are too many. *)
+let open_lines path =
+  incr count;
+  let number = !count in
+  let reader = { file = None; code = end_of_file; why = ""; waiting = ""; from = 0 } in
+  let rec go again =
+    match Disk.openfile path [ Unix.O_RDONLY ] 0 with
+    | file -> reader.file <- Some file
+    | exception Unix.Unix_error ((EMFILE | ENFILE), _, _) when again -> Gc.full_major (); go false
+  in
+  let code = went_well (fun () -> to_find path; go true) in
+  if code > 0L then (reader.code <- code; reader.why <- !reason);
+  Hashtbl.replace readers number reader;
+  let own = string_of_int number in
+  Gc.finalise (fun _ -> ignore (end_ reader end_of_file); Hashtbl.remove readers number) own;
+  own
+
+let piece = Bytes.create 65536
+
+let next_line own =
+  let reader = Hashtbl.find readers (int_of_string own) in
+  let give text = if String.is_valid_utf_8 text then (line := text; 0L) else end_ reader 5L in
+  (* `seen`: so much of what waits has no end of a line in it. *)
+  let rec go parts seen =
+    match reader.file with
+    | None -> let code = reader.code in reader.code <- end_of_file; if code > 0L then reason := reader.why; code
+    | Some file -> (
+        match String.index_from_opt reader.waiting reader.from '\n' with
+        | Some at ->
+            let text = String.concat "" (List.rev (String.sub reader.waiting reader.from (at - reader.from) :: parts)) in
+            reader.from <- at + 1;
+            let n = String.length text in
+            let text = if n > 0 && text.[n - 1] = '\r' then String.sub text 0 (n - 1) else text in
+            if String.length text > most then end_ reader 4L else give text
+        | None -> (
+            let rest = String.sub reader.waiting reader.from (String.length reader.waiting - reader.from) in
+            let parts = rest :: parts and seen = seen + String.length rest in
+            reader.waiting <- "";
+            reader.from <- 0;
+            if seen > most + 1 then end_ reader 4L
+            else
+              let read = ref 0 in
+              match went_well (fun () -> read := Disk.read file piece 0 (Bytes.length piece)) with
+              | 0L when !read > 0 -> reader.waiting <- Bytes.sub_string piece 0 !read; go parts seen
+              | 0L ->
+                  let text = String.concat "" (List.rev parts) in
+                  if text = "" then end_ reader end_of_file
+                  else if String.length text > most then end_ reader 4L
+                  else let code = give text in if code = 0L then ignore (end_ reader end_of_file); code
+              | code -> end_ reader code))
+  in
+  go [] 0
+
 let look path =
   went_well (fun () ->
       to_find path;

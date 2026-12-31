@@ -16,7 +16,7 @@ let table =
     (* Makes other values of the items, or a table of them: new memory, always. *)
     ( "new",
       "Array.chunkBy Array.chunks Array.filterMap Array.frequencies Array.groupBy Array.map Array.mapFold Array.reshape Array.scan Array.splitWhen Array.table Array.toGrid Array.tryMap \
-       Array.windows Array.zipWith Dict.from Dict.mapValues Dict.zip Set.from" );
+       Array.windows Array.zipWith csv.rows Dict.from Dict.mapValues Dict.zip Set.from" );
     (* Shows or changes a part. What it copies if somebody else holds the array is among the copies. *)
     ( "part",
       "Array.drop Array.dropLast Array.dropWhile Array.set Array.slice Array.swap Array.take Array.takeLast Array.takeWhile Array.update Dict.insert Set.insert" );

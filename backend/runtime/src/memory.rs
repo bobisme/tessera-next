@@ -29,6 +29,10 @@ pub const FOREVER: u32 = 1 << 30;
 
 /// Stands for the number of words if there are more than 64.
 const WIDE: usize = 127;
+/// A file that is read line by line (streams.rs) says that it is WIDE, and this is its table: one word, which is no reference. So nobody else has to ask
+/// whether an object is a file.
+pub static FILE_TABLE: [Word; 2] = [1, 0];
+pub const FILE: u32 = OBJECT | (WIDE as u32) << 2;
 
 const STEP: usize = 16;
 const SMALL: usize = 1024;
@@ -335,9 +339,9 @@ unsafe fn down(part: Word) {
     }
 }
 
-/// Calls `one` for each reference in an object with this layout.
+/// Calls `one` for each reference in an object with this layout. `DIES`: it is freed next, so a file is closed.
 #[inline(always)]
-pub unsafe fn each_reference(object: *mut Word, layout: u32, mut one: impl FnMut(Word)) {
+pub unsafe fn each_reference<const DIES: bool>(object: *mut Word, layout: u32, mut one: impl FnMut(Word)) {
     unsafe {
         // The number of words where it stands, since moving it costs an instruction for each object that is freed.
         let words = layout & 127 << 2;
@@ -346,7 +350,7 @@ pub unsafe fn each_reference(object: *mut Word, layout: u32, mut one: impl FnMut
         } else if words != (WIDE as u32) << 2 {
             *object.sub(2) as u64
         } else {
-            each_of_many(object, &mut one);
+            each_of_many::<DIES>(object, &mut one);
             0
         };
         while references != 0 {
@@ -359,9 +363,10 @@ pub unsafe fn each_reference(object: *mut Word, layout: u32, mut one: impl FnMut
 /// The same for more than 64 words, apart from the way of all others.
 #[cold]
 #[inline(never)]
-unsafe fn each_of_many(object: *mut Word, one: &mut impl FnMut(Word)) {
+unsafe fn each_of_many<const DIES: bool>(object: *mut Word, one: &mut impl FnMut(Word)) {
     unsafe {
         let table = *object.sub(2) as *const Word;
+        if DIES && table == FILE_TABLE.as_ptr() { crate::streams::forget(object) }
         for i in 0..(*table as usize).div_ceil(64) {
             let mut references = *table.add(1 + i) as u64;
             while references != 0 {
@@ -417,7 +422,7 @@ pub unsafe extern "C" fn tes_free(object: *mut Word) {
         loop {
             let layout = layout(object);
             match layout & 3 {
-                OBJECT => each_reference(object, layout, |part| down(part)),
+                OBJECT => each_reference::<true>(object, layout, |part| down(part)),
                 ARRAY => down(*object.add(2)),
                 ITEMS if layout & 4 != 0 => {
                     if *object.add(1) as usize > MANY { return free_large(object) }
@@ -454,7 +459,7 @@ unsafe fn free_large(items: *mut Word) {
         loop {
             let layout = layout(object);
             match layout & 3 {
-                OBJECT => each_reference(object, layout, |part| down(part)),
+                OBJECT => each_reference::<true>(object, layout, |part| down(part)),
                 ARRAY => down(*object.add(2)),
                 ITEMS if layout & 4 != 0 => {
                     for i in 0..*object.add(1) as usize {

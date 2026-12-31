@@ -186,5 +186,5 @@ main(input)  explained/forms.tes:85
     line 89  [1, 2]                       always
     and 64 more: --all
 explained/forms.tes: there is no function hole; the nearest is whole
-explained/forms.tes: there is no function map in the program; the library has Array.map, Option.map, Result.map
+explained/forms.tes: there is no function map in the program; the library has Array.map, Option.map, Result.map, Stream.map
 explained/forms.tes: there is no function nothingLikeIt

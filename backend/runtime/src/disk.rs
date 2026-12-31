@@ -51,11 +51,11 @@ static mut COUNT: usize = 0;
 static mut NUMBER: u64 = 0;
 static mut NOW: i64 = 0;
 
-/// The runtime opens three at a time at most.
-const MOST_OPEN: usize = 16;
 /// No number of a file that the system has opened.
 const FILES: i32 = 1 << 20;
-static mut OPEN: [Open; MOST_OPEN] = [const { Open { node: ptr::null_mut(), at: 0, append: false, entry: ptr::null_mut() } }; MOST_OPEN];
+/// The open ones, and places without a node.
+static mut OPEN: *mut Open = ptr::null_mut();
+static mut OPEN_ROOM: usize = 0;
 
 fn no(error: i32) -> i32 {
     unsafe { *libc::__errno_location() = error };
@@ -94,6 +94,12 @@ unsafe fn free(node: *mut Node) {
 /// An empty disk. Before the first test there is none yet.
 pub(crate) unsafe fn empty() {
     unsafe {
+        // A test that stops leaves the files of its streams open.
+        for i in 0..OPEN_ROOM {
+            if !(*OPEN.add(i)).node.is_null() {
+                close(FILES + i as i32);
+            }
+        }
         for i in 0..ROOM {
             let mut node = *TABLE.add(i);
             while !node.is_null() {
@@ -319,22 +325,29 @@ fn number(result: Result<(), i32>) -> i32 {
 unsafe fn opened(file: i32) -> Option<&'static mut Open> {
     unsafe {
         let i = file.wrapping_sub(FILES) as usize;
-        let open = if i < MOST_OPEN { &mut *(&raw mut OPEN[i]) } else { return None };
+        let open = if i < OPEN_ROOM { &mut *OPEN.add(i) } else { return None };
         if open.node.is_null() { None } else { Some(open) }
     }
 }
 
 unsafe fn open_node(node: *mut Node, append: bool) -> i32 {
     unsafe {
-        for i in 0..MOST_OPEN {
-            let open = &mut *(&raw mut OPEN[i]);
-            if open.node.is_null() {
-                *open = Open { node, at: 0, append, entry: (*node).first };
-                (*node).opened += 1;
-                return FILES + i as i32;
-            }
+        let mut i = 0;
+        while i < OPEN_ROOM && !(*OPEN.add(i)).node.is_null() {
+            i += 1;
         }
-        no(libc::EMFILE)
+        if i == OPEN_ROOM {
+            let (old, room) = (OPEN, OPEN_ROOM);
+            OPEN_ROOM = if room == 0 { 16 } else { 2 * room };
+            OPEN = room_for::<Open>(OPEN_ROOM);
+            if room > 0 {
+                ptr::copy_nonoverlapping(old, OPEN, room);
+            }
+            libc::free(old.cast());
+        }
+        *OPEN.add(i) = Open { node, at: 0, append, entry: (*node).first };
+        (*node).opened += 1;
+        FILES + i as i32
     }
 }
 

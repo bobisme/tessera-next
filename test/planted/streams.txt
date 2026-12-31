@@ -1,0 +1,45 @@
+== a stream may be used twice
+src/once.ml
+--           | Some line -> say e.pos (Printf.sprintf "%s is used up by line %d: %s" (written own) line advice); used
+++           | Some _ -> used
+
+== a promise may use up the stream that it is about
+src/definitions.ml
+--       Once.check_promises ~found:Unused.found f.ensures;
+++       ignore Once.check_promises;
+
+== a line in quotes is cut where it has an end already
+lib/prelude.tes
+--       rest ← String.byteSlice(text, reader.at, String.byteLength(text) - reader.extra)
+++       rest ← String.byteSlice(text, reader.at, String.byteLength(text) - (if String.byteAt(text, String.byteLength(text) - 1) = 10 then 2 else 0))
+
+== rows behind an open quote at the end of a file are lost
+lib/prelude.tes
+--           Ok(_) → csv.take(⟨..reader, source, text: whole, extra: 0, at: 0⟩, next, columns)
+++           Ok(_) → csv.refused(⟨..reader, source⟩, why)
+
+== a stream that nobody finishes keeps its file open
+backend/runtime/src/memory.rs
+--         if DIES && table == FILE_TABLE.as_ptr() { crate::streams::forget(object) }
+++         if DIES && table == FILE_TABLE.as_ptr() && ALIVE < 0 { crate::streams::forget(object) }
+
+== the evaluator keeps such a file open
+src/outside.ml
+--   Gc.finalise (fun _ -> ignore (end_ reader end_of_file); Hashtbl.remove readers number) own;
+++   Gc.finalise (fun _ -> Hashtbl.remove readers number) own;
+
+== what was read is lost where the memory for it is full
+backend/runtime/src/streams.rs
+--                 ptr::copy(r.start.add(r.from), r.start, waiting);
+++                 ptr::copy(r.start.add(r.from), r.start, waiting / 2);
+
+== an error at opening gets the words of a later one
+backend/runtime/src/streams.rs
+--             if code > 0 { REASON = r.error }
+++             if code > 0 && r.error == 0 { REASON = r.error }
+
+== a test can have only 16 files open
+backend/runtime/src/disk.rs
+--         if i == OPEN_ROOM {
+++         if i == 16 { return no(libc::EMFILE); }
+++         if i == OPEN_ROOM {

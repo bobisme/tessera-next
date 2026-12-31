@@ -654,7 +654,7 @@ let words_cases =
     ([ "one" ], "1 lines\nTooFew\n(code 1)");
     ([ "empty" ], "0 lines\nTooFew\n(code 1)");
     ([ "read"; "largest" ], "empty: false\n(code 0)");
-    ([ "over" ], "LimitExceeded: a file may have at most 8 MiB\n(code 1)");
+    ([ "over" ], "LimitExceeded: a line, or a file that is read or written whole, may have at most 8 MiB\n(code 1)");
     ([ "bad" ], "InvalidText\n(code 1)");
     ([ "locked" ], "Denied\n(code 1)");
     ([ "nothing there" ], "NotFound\n(code 1)");
@@ -950,6 +950,12 @@ let outside_files () =
           in_tests ", evaluator" (List.hd outcomes);
           same ", evaluator" last;
           compare ", evaluator" (List.tl outcomes));
+      (* Dear, so only in ./check all. *)
+      let long = [ "long lines" ] and long_wanted = "true\ntrue\ntrue\nOk(2)\nErr(LimitExceeded: a line, or a file that is read or written whole, may have at most 8 MiB)\n(code 0)" in
+      if everything then
+        in_evaluator program ~inputs:("long lines" :: contents)
+          (fun program -> World.within (folder ^ "/long") (fun () -> [ Eval.run_main ~arguments:long program "" ]))
+          (fun outcomes -> check (path ^ ", long lines, evaluator") ~got:(show (List.hd outcomes)) ~wanted:long_wanted);
       native_job path program ~made:"main" Lower.run_lowered ~inputs:contents
         (fun text base ->
           Build.link_text text base;
@@ -960,12 +966,15 @@ let outside_files () =
           let limited = within (fun () -> [ Build.execute "/bin/sh" [ "-c"; "ulimit -f 1; exec \"$0\" \"too large\""; base ] ]) in
           (* To print into a file and to replace it at the same time would lose what is printed. *)
           let printed = within (fun () -> [ Build.execute "/bin/sh" [ "-c"; "\"$0\" \"own output\" > printed; cat printed; exit 7"; base ] ]) in
-          (if usual = checked then usual else checked) @ limited @ printed @ [ on_real_disk (base ^ ".empty") (Build.execute base) ])
+          let lines = if everything then [ List.hd (within (fun () -> [ Build.execute ~check:true base long ])) ] else [] in
+          (if usual = checked then usual else checked) @ limited @ printed @ lines @ [ on_real_disk (base ^ ".empty") (Build.execute base) ])
         (fun outcomes ->
           let last, outcomes = last_first outcomes in
           same ", native" last;
           let printed, outcomes = List.partition (fun (o : Eval.outcome) -> o.code = 7) outcomes in
-          check (path ^ ", the file to which it prints") ~got:(all show printed) ~wanted:"before\nErr(Failed(\"Device or resource busy\"))\nErr(Failed(\"Device or resource busy\"))\nbehind\n(code 7)";
+          check (path ^ ", the file to which it prints") ~got:(all show printed) ~wanted:"before\n190 dropped, closed: true\nErr(Failed(\"Device or resource busy\"))\nErr(Failed(\"Device or resource busy\"))\nbehind\n(code 7)";
+          let lines, outcomes = List.partition (fun (o : Eval.outcome) -> String.starts_with ~prefix:"true\n" o.out) outcomes in
+          if everything then check (path ^ ", long lines, native") ~got:(all show lines) ~wanted:long_wanted;
           let limited, usual = List.partition (fun (o : Eval.outcome) -> String.starts_with ~prefix:"Err(Failed(\"File too large" o.out) outcomes in
           check (path ^ ", a file that can only be written in part") ~got:(all show limited)
             ~wanted:"Err(Failed(\"File too large\")) Err(Failed(\"File too large\")) Ok(\"text\\n\")\n(code 0)";
@@ -1981,6 +1990,7 @@ let suite () =
       apart Keys.hints;
       apart Keys.ended_together;
       apart Keys.left_behind;
+      apart Keys.left_open;
       busy ();
       costs ();
       refused_text ();

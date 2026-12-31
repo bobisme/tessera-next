@@ -31,7 +31,8 @@ main() → Result Unit (cli.Exit | IOError)
 
 property "a group comes back from the printed table as it was"
   for groups: Array String, n: I64[-1000..=1000]
-    names ← distinct(groups)
+    # Without \r, since a line in a cell always comes back with \n at its end.
+    names ← distinct(map(groups, group ↦ replace(group, "\r", "")))
     rows ← map(names, group ↦ Measurement⟨group, value: F64.from(n)⟩)
     again ← must(csv.read(summaryTable(summarize(rows)), ["group", "median"]))
     assert again[].cells = map(sort(names), name ↦ [name, f"{F64.from(n)}"])

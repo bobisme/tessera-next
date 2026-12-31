@@ -42,9 +42,10 @@ let not_the_real_one own =
   ^ Printf.sprintf "  assert fs.rename(%s, \"/away\") = Ok(()) ∧ fs.removeAll(\"/away\") = Ok(())\n" (named own)
 
 let wanted count =
-  "FAILED \"what fails is worked out once\"\n  line LINE: this does not hold: 3.0 = 9.0 ± 0.5\nFAILED \"stops with something on the disk\"\n  stopped: line LINE: index 2 is out of bounds, the length is 1\n\
+  "FAILED \"stops with an open file that has no name any more\"\n  stopped: line LINE: index 1 is out of bounds, the length is 1\n\
+   FAILED \"what fails is worked out once\"\n  line LINE: this does not hold: 3.0 = 9.0 ± 0.5\nFAILED \"stops with something on the disk\"\n  stopped: line LINE: index 2 is out of bounds, the length is 1\n\
    FAILED \"smaller values start with an empty disk too\"\n  line LINE: this does not hold\n  with n = 0\n"
-  ^ Printf.sprintf "%d tests run, 3 failed\n(code 1)" count
+  ^ Printf.sprintf "%d tests run, 4 failed\n(code 1)" count
 
 let without_lines text = Str.global_replace (Str.regexp "line [0-9]+:") "line LINE:" text
 
@@ -56,10 +57,10 @@ let past_disk ~read =
   in
   let rust name = name ^ ": " ^ String.concat " " (words "libc::\\([a-z_]+\\)(" (read ("../backend/runtime/src/" ^ name))) in
   let ocaml = "outside.ml: " ^ String.concat " " (words "\\(\\(Unix\\|Sys\\|In_channel\\|Out_channel\\)\\.\\(LargeFile\\.\\)?[a-z_]+\\)" (read "../src/outside.ml")) in
-  String.concat "\n" [ rust "files.rs"; rust "changes.rs"; ocaml ]
+  String.concat "\n" [ rust "files.rs"; rust "changes.rs"; rust "streams.rs"; ocaml ]
 
 let allowed =
-  "files.rs: __errno_location free getenv malloc realloc\nchanges.rs: __errno_location free getpid malloc snprintf strlen\n\
+  "files.rs: __errno_location free getenv malloc realloc\nchanges.rs: __errno_location free getpid malloc snprintf strlen\nstreams.rs: free malloc memchr realloc\n\
    outside.ml: Sys.getenv_opt Sys.set_signal Sys.signal Sys.sigpipe Sys.sigxfsz Unix.LargeFile.stats Unix.error_message Unix.getpid Unix.stderr Unix.stdout"
 
 (* both_disks.txt: === and the words, and below that the answer, with \0 for the byte. *)

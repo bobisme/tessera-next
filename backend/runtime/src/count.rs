@@ -303,7 +303,7 @@ pub unsafe fn dies(object: *mut Word) {
             if marks & BORROWED != 0 && could_be_saved(marks) {
                 site.borrowed_saved += 1
             }
-            each_reference(object, layout(object), |part| {
+            each_reference::<false>(object, layout(object), |part| {
                 let part = part as *mut Word;
                 if marks & PASSED != 0 {
                     passed(part)

@@ -2353,11 +2353,82 @@ sizeOfPart(size: I64, parts: I64) → I64 ←
   else if randomBelow(parts) < size - 1 then 1
   else 0
 
+# ---------------------------------------------------------------- streams
+
+# What a step of a stream says: an item and the state behind it, the end, or an error, behind which nothing comes.
+type StreamNext a e ← Item(a, String) | End | Failed(e)
+
+## A list whose items arrive one at a time. It can be used once.
+# The state has a type of its own in each stream, which nobody outside of the step needs: it is only called String here, and never used as one.
+pub type Stream a e ← ⟨state: String, next: String → StreamNext a e⟩
+
+Stream.hide(state: s) → String ← ?
+
+# Only the step that hid it knows the type.
+Stream.open(state: String) → s ← ?
+
+## The items of an array. It cannot fail.
+pub Stream.from(items: Array a) → Stream a e ← Stream.unfold(0, i ↦ Ok(if i = length(items) then None else Some((items[i], i + 1))))
+
+## The step gives the next item and the next state, None at the end, or an Err.
+pub Stream.unfold(start: s, step: s → Result (Option (a, s)) e) → Stream a e ←
+  ⟨state: Stream.hide(start), next: hidden ↦ match step(Stream.open(hidden))
+    Ok(Some((item, state))) → StreamNext.Item(item, Stream.hide(state))
+    Ok(None) → StreamNext.End
+    Err(why) → StreamNext.Failed(why)⟩
+
+pub Stream.map(items: Stream a e, f: a → b) → Stream b e ←
+  next ← items.next
+  ⟨state: items.state, next: state ↦ match next(state)
+    Item(item, rest) → StreamNext.Item(f(item), rest)
+    End → StreamNext.End
+    Failed(why) → StreamNext.Failed(why)⟩
+
+## Ends at the first error.
+pub Stream.tryMap(items: Stream a e, f: a → Result b e) → Stream b e ←
+  next ← items.next
+  ⟨state: items.state, next: state ↦ match next(state)
+    Item(item, rest) → match f(item)
+      Ok(value) → StreamNext.Item(value, rest)
+      Err(why) → StreamNext.Failed(why)
+    End → StreamNext.End
+    Failed(why) → StreamNext.Failed(why)⟩
+
+pub Stream.mapErr(items: Stream a e, f: e → d) → Stream a d ←
+  next ← items.next
+  ⟨state: items.state, next: state ↦ match next(state)
+    Item(item, rest) → StreamNext.Item(item, rest)
+    End → StreamNext.End
+    Failed(why) → StreamNext.Failed(f(why))⟩
+
+## Any error as text, with these words, a colon and a space in front.
+pub Stream.context(items: Stream a e, words: String) → Stream a String ← Stream.mapErr(items, why ↦ f"{words}: {why}")
+
+## Uses the stream up. An Err if reading fails.
+pub Stream.fold(items: Stream a e, start: b, step: (b, a) → b) → Result b e ← Stream.foldFrom(items.state, items.next, start, step)
+
+Stream.foldFrom(state: String, next: String → StreamNext a e, now: b, step: (b, a) → b) → Result b e ← match next(state)
+  Item(item, rest) → Stream.foldFrom(rest, next, step(now, item), step)
+  End → Ok(now)
+  Failed(why) → Err(why)
+
+## Uses the stream up, until the first error of the step or of the stream.
+pub Stream.tryFold(items: Stream a e, start: b, step: (b, a) → Result b e) → Result b e ← Stream.tryFoldFrom(items.state, items.next, start, step)
+
+Stream.tryFoldFrom(state: String, next: String → StreamNext a e, now: b, step: (b, a) → Result b e) → Result b e ← match next(state)
+  Item(item, rest) → match step(now, item)
+    Ok(value) → Stream.tryFoldFrom(rest, next, value, step)
+    Err(why) → Err(why)
+  End → Ok(now)
+  Failed(why) → Err(why)
+
+pub Stream.toArray(items: Stream a e) → Result (Array a) e ← Stream.fold(items, [], (out, item) ↦ push(out, item))
+
 # ---------------------------------------------------------------- modules: a program writes use std.fs for fs.readText
 
 ## What can go wrong with files, input and output. Failed says in the words of the system what has no case of its own.
-## LimitExceeded comes only from fs.readText and fs.writeText.
-pub type IOError ← NotFound | Denied | Exists | DiskFull | LimitExceeded as "LimitExceeded: a file may have at most 8 MiB" | InvalidText | Closed | Failed(String)
+## LimitExceeded comes only from fs.readText, fs.writeText and fs.lines.
+pub type IOError ← NotFound | Denied | Exists | DiskFull | LimitExceeded as "LimitExceeded: a line, or a file that is read or written whole, may have at most 8 MiB" | InvalidText | Closed | Failed(String)
 
 # The runtime says with a number how it went; 0 is good.
 io.error(number: I64) → IOError ← match number
@@ -2397,6 +2468,24 @@ pub fs.readText(path: String) → Result String IOError
   ← match fs.load(path)
     0 → Ok(fs.loaded())
     number → Err(io.error(number))
+
+# A file that is read line by line, which only the runtime can use. It is closed at its end, at an error, or when nobody holds it any more.
+fs.open(path: String) → String
+  uses fs.read
+  ← ?
+
+# 0: fs.line has the next line. -1: there is none. The effect of reading stands where the file is opened.
+fs.nextLine(file: String) → I64 ← ?
+
+fs.line() → String ← ?
+
+## The lines without their ends, which are \n or \r\n. Opens the file at once; if that fails, the first line is the error. A line has at most 8 MiB.
+pub fs.lines(path: String) → Stream String IOError
+  uses fs.read
+  ← Stream.unfold(fs.open(path), file ↦ match fs.nextLine(file)
+    0 → Ok(Some((fs.line(), file)))
+    -1 → Ok(None)
+    number → Err(io.error(number)))
 
 # 0 is good, and then fs.looked has the size, the seconds and nanoseconds of the last change, and the kind.
 fs.look(path: String) → I64
@@ -2547,6 +2636,8 @@ pub type csv.CsvError ← ⟨line: I64, message: String⟩
 
 csv.CsvError.shown(why: csv.CsvError) → String ← f"line {why.line}: {why.message}"
 
+csv.unclosed() → String ← "the quote that begins here is never closed"
+
 # A row, as places in the text: marks[2 × c] and marks[2 × c + 1] are where cell c begins and ends, with its quotes. The next row begins at
 # `next`, in the line `after`.
 type csv.Found ← ⟨line: I64, marks: Array I64, next: I64, after: I64⟩
@@ -2555,8 +2646,7 @@ type csv.Found ← ⟨line: I64, marks: Array I64, next: I64, after: I64⟩
 pub csv.read(text: String, columns: Array String) → Result (Array csv.Row) csv.CsvError ←
   size ← String.byteLength(text)
   # The mark that spreadsheets write in front of a file.
-  isMarked ← size ≥ 3 ∧ String.byteAt(text, 0) = 239 ∧ String.byteAt(text, 1) = 187 ∧ String.byteAt(text, 2) = 191
-  header ← csv.header(text, size, if isMarked then 3 else 0, 1)?
+  header ← csv.header(text, size, if csv.isMarked(text) then 3 else 0, 1)?
   width ← quotient(length(header.marks), 2)
   names ← csv.namesFrom(text, header.marks, 0, [])
   places ← tryMap(columns, column ↦ csv.placeOf(names, column, header.line))?
@@ -2587,11 +2677,15 @@ csv.rowsFrom(text: String, size: I64, i: I64, line: I64, width: I64, places: Arr
       # With one column nobody can tell an empty cell from a blank line, except at the end of the text.
       if width > 1 then csv.rowsFrom(text, size, found.next, found.after, width, places, out)
       else if found.next ≥ size ∨ String.isBlankFrom(text, size, found.next) then Ok(out)
-      else Err(⟨line, message: "a blank line in a table with one column; write \"\" for an empty cell, or take the line out"⟩)
-    else if length(marks) ≠ 2 × width then Err(⟨line, message: f"the header has {width} cells, this row {quotient(length(marks), 2)}"⟩)
+      else Err(csv.blankLine(line))
+    else if length(marks) ≠ 2 × width then Err(csv.uneven(line, width, marks))
     else
       cells ← map(places, c ↦ csv.cell(text, marks[2 × c], marks[2 × c + 1]))
       csv.rowsFrom(text, size, found.next, found.after, width, places, push(out, ⟨line, cells⟩))
+
+csv.uneven(line: I64, width: I64, marks: Array I64) → csv.CsvError ← ⟨line, message: f"the header has {width} cells, this row {quotient(length(marks), 2)}"⟩
+
+csv.blankLine(line: I64) → csv.CsvError ← ⟨line, message: "a blank line in a table with one column; write \"\" for an empty cell, or take the line out"⟩
 
 # A line with nothing but blanks. A cell in quotes is none.
 csv.isBlank(text: String, marks: Array I64) → Bool ← length(marks) = 2 ∧ String.isBlankFrom(text, marks[1], marks[0])
@@ -2600,7 +2694,7 @@ csv.isBlank(text: String, marks: Array I64) → Bool ← length(marks) = 2 ∧ S
 csv.row(text: String, size: I64, i: I64, line: I64, start: I64, marks: Array I64) → Result csv.Found csv.CsvError ←
   isQuoted ← i < size ∧ String.byteAt(text, i) = 34
   (end, now) ← if isQuoted then csv.closed(text, size, i + 1, line) else (csv.plain(text, size, i), line)
-  if end < 0 then Err(⟨line, message: "the quote that begins here is never closed"⟩)
+  if end < 0 then Err(⟨line, message: csv.unclosed()⟩)
   else
     marks ← push(push(marks, i), end)
     match if end = size then 10 else String.byteAt(text, end)
@@ -2631,8 +2725,89 @@ csv.closed(text: String, size: I64, i: I64, line: I64) → (I64, I64) ←
     _ → csv.closed(text, size, i + 1, line)
 
 csv.cell(text: String, start: I64, end: I64) → String ←
-  if start < end ∧ String.byteAt(text, start) = 34 then replace(String.byteSlice(text, start + 1, end - 1), "\"\"", "\"")
+  # A line in quotes ends with \n in every table, also in one from Windows. Then it is the same with fs.lines, which gives lines without their ends.
+  if start < end ∧ String.byteAt(text, start) = 34 then replace(replace(String.byteSlice(text, start + 1, end - 1), "\"\"", "\""), "\r\n", "\n")
   else String.byteSlice(text, start, end)
+
+# What csv.rows knows between two rows. text: the lines read so far of which not everything is used, from `at` on. width: 0 until the header is there.
+# blank: the first of the blank lines in front of this one, or 0. extra: so many bytes at the end of the text come from csv.withEnd.
+type csv.Reader ← ⟨source: String, text: String, extra: I64, at: I64, line: I64, width: I64, places: Array I64, blank: I64⟩
+
+## What stops csv.rows: the lines cannot be read, or they are no table.
+pub type csv.RowsError e ← Reading(e) | Table(csv.CsvError)
+
+## The rows of a table that comes line by line, as csv.read gives them, one at a time. A row has at most 8 MiB.
+pub csv.rows(lines: Stream String e, columns: Array String) → Stream csv.Row (csv.RowsError e) ←
+  next ← lines.next
+  first: csv.Reader ← ⟨source: lines.state, text: "", extra: 0, at: 0, line: 1, width: 0, places: [], blank: 0⟩
+  Stream.unfold(first, reader ↦ csv.step(reader, next, columns))
+
+csv.step(reader: csv.Reader, next: String → StreamNext String e, columns: Array String) → Result (Option (csv.Row, csv.Reader)) (csv.RowsError e) ←
+  if reader.at < String.byteLength(reader.text) then csv.take(reader, next, columns)
+  else match next(reader.source)
+    Item(line, source) → csv.take(⟨..reader, source, text: csv.withEnd(line), extra: csv.extra(line), at: if reader.line = 1 ∧ csv.isMarked(line) then 3 else 0⟩, next, columns)
+    End → if reader.width = 0 then Err(csv.RowsError.Table(⟨line: 1, message: "the table is empty"⟩)) else Ok(None)
+    Failed(why) → Err(csv.RowsError.Reading(why))
+
+# Of \r\r\n the first \r is still there, and it is the end of a line by itself.
+csv.withEnd(line: String) → String ← if csv.extra(line) > 0 then f"{line}\r\n" else line
+
+csv.extra(line: String) → I64 ←
+  size ← String.byteLength(line)
+  if size > 0 ∧ String.byteAt(line, size - 1) = 13 then 2 else 0
+
+csv.isMarked(text: String) → Bool ←
+  String.byteLength(text) ≥ 3 ∧ String.byteAt(text, 0) = 239 ∧ String.byteAt(text, 1) = 187 ∧ String.byteAt(text, 2) = 191
+
+# The next row begins in this text, but it may need more lines.
+csv.take(reader: csv.Reader, next: String → StreamNext String e, columns: Array String) → Result (Option (csv.Row, csv.Reader)) (csv.RowsError e) ←
+  (text, line) ← (reader.text, reader.line)
+  match csv.row(text, String.byteLength(text), reader.at, line, line, [])
+    Err(why) if why.message = csv.unclosed() →
+      rest ← String.byteSlice(text, reader.at, String.byteLength(text) - reader.extra)
+      match csv.gather(reader.source, next, [rest], String.byteLength(rest))
+        Ok((whole, source, true)) → csv.take(⟨..reader, source, text: csv.withEnd(whole), extra: csv.extra(whole), at: 0⟩, next, columns)
+        # The end of the file. With a \r alone in the last line, some rows can still be good.
+        Ok((whole, source, false)) → match csv.row(whole, String.byteLength(whole), 0, line, line, [])
+          Err(first) → csv.refused(reader, first)
+          Ok(_) → csv.take(⟨..reader, source, text: whole, extra: 0, at: 0⟩, next, columns)
+        Err(Some(failed)) → Err(csv.RowsError.Reading(failed))
+        Err(None) → csv.refused(reader, ⟨line, message: "this row has more than 8 MiB; is a quote in it never closed?"⟩)
+    Err(why) → csv.refused(reader, why)
+    Ok(found) →
+      marks ← found.marks
+      behind ← ⟨..reader, at: found.next, line: found.after⟩
+      if csv.isBlank(text, marks) then csv.step(⟨..behind, blank: if reader.width = 0 ∨ reader.blank > 0 then reader.blank else line⟩, next, columns)
+      else if reader.width = 0 then
+        names ← csv.namesFrom(text, marks, 0, [])
+        match tryMap(columns, column ↦ csv.placeOf(names, column, line))
+          Ok(places) → csv.step(⟨..behind, width: length(names), places⟩, next, columns)
+          Err(why) → Err(csv.RowsError.Table(why))
+      else if reader.width = 1 ∧ reader.blank > 0 then csv.refused(reader, ⟨line, message: ""⟩)
+      else if length(marks) ≠ 2 × reader.width then Err(csv.RowsError.Table(csv.uneven(line, reader.width, marks)))
+      else
+        cells ← map(reader.places, c ↦ csv.cell(text, marks[2 × c], marks[2 × c + 1]))
+        Ok(Some((⟨line, cells⟩, ⟨..behind, blank: 0⟩)))
+
+# What is wrong in front of it counts first.
+csv.refused(reader: csv.Reader, why: csv.CsvError) → Result a (csv.RowsError e) ←
+  Err(csv.RowsError.Table(if reader.width = 1 ∧ reader.blank > 0 then csv.blankLine(reader.blank) else why))
+
+# A row with an open quote: all lines until one has an odd number of quotes. true: there was one. Joined with \r\n, of which csv.cell makes \n.
+# Err: None if it gets too long.
+csv.gather(source: String, next: String → StreamNext String e, lines: Array String, size: I64) → Result (String, String, Bool) (Option e) ←
+  match next(source)
+    Item(line, rest) →
+      size ← size + 1 + String.byteLength(line)
+      lines ← push(lines, line)
+      if size > 8388608 then Err(None)
+      else if csv.isOdd(line, String.byteLength(line), 0, false) then Ok((join(lines, "\r\n"), rest, true))
+      else csv.gather(rest, next, lines, size)
+    End → Ok((join(lines, "\r\n"), source, false))
+    Failed(why) → Err(Some(why))
+
+csv.isOdd(text: String, size: I64, i: I64, odd: Bool) → Bool ←
+  if i = size then odd else csv.isOdd(text, size, i + 1, if String.byteAt(text, i) = 34 then ¬odd else odd)
 
 # ---- std.date
 

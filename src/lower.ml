@@ -1544,6 +1544,9 @@ and primitive s at id types arguments =
   | "F64.pow", _, _ -> C.Finite (library s "F64.power" [] arguments, at)
   | "I64.pow", [ a; n ], _ ->
       C.If (library s "I64.powerFits" [] arguments, library s "I64.power" [] arguments, C.StopNumbers (at, a, " to the power of ", n, " does not fit into 64 bits"))
+  (* The state of a stream, of whatever type: always an object, so that all streams of one type look the same. *)
+  | "Stream.hide", [ state ], _ -> C.Object (false, [ state ], C.nowhere)
+  | "Stream.open", [ hidden ], [ ty ] -> C.Part (hidden, 0, product_layout s [ ty ])
   | "String.byteAt", [ text; i ], _ ->
       let inside = both (C.Op (C.ILessEqual, [ C.Int 0L; i ])) (C.Op (C.ILess, [ i; C.Length text ])) in
       C.If (inside, C.Byte (text, i), C.Stop "a text ends before this place")

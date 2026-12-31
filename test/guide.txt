@@ -412,15 +412,15 @@ isOdd(n: I64) → Bool
 …
 -- 2:19: a grid with its two lengths, as in Array F64 [m, n], is not built yet; write requires, or Array (Array F64) without lengths
 
-== not built, `fs.lines`, `io.lines`: block `errors ← count(fs.lines("big.log"), line ↦ contains(line, "error"))?`
+== not built, `io.lines`: block `errors ← count(fs.lines("big.log"), line ↦ contains(line, "error"))?`
 use std.fs
 use std.io
 
 …
--- 4:16: there is no fs.lines, or it is not built yet
+-- 4:10: there is no count for Stream String IOError, only for Array
 -- 6:9: there is no io.lines, or it is not built yet
 
-== not built, `Stream`: block `report(sales: Stream Sale e) → Stream String e`
+== not built, `fs.writeLines`: block `report(sales: Stream Sale e) → Stream String e`
 use std.fs
 use std.io
 
@@ -437,7 +437,8 @@ shown(sales: Stream Sale IOError) → Result (Array String) IOError
   report(sales) → io.printAll?                      # the screen
   lines ← must(report(Stream.from([sample])) → toArray)     # a test
   Ok(lines)
--- 7:15: there is no type Stream
+-- 8:13: there is no filter for Stream Sale e, only for Array, Option
+-- 13:19: there is no fs.writeLines, or it is not built yet
 
 == block `use std.process`
 …

@@ -43,7 +43,9 @@ let check patterns expressions =
     in
     found := (pos, message) :: !found
   in
-  List.iter one (List.sort compare (List.filter_map forgotten !names))
+  List.iter one (List.sort compare (List.filter_map forgotten !names));
+  (* Not in the library, which takes streams apart. *)
+  match expressions with e :: _ when e.pos.file <> "library" -> Once.check ~found expressions | _ -> ()
 
 (* What was found since the last time, each once: a condition in a line below ensures is looked at with its line and with its function. *)
 let take () =

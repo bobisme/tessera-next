@@ -23,7 +23,7 @@
 | a function of your own as a condition: `where area(s) → F64` | hand it over: `totalArea(shapes, area)` |
 | `?` where the result is an Option | `match` |
 | patterns for lines: `p"{name: String}"` | `match words(line)`, `split`, `stripPrefix` |
-| `Stream`, `fs.lines`, `io.lines` | `fs.readText` |
+| `io.lines`, `fs.writeLines`, and more for streams: the section about them says what there is | go through the lines of a file, or keep them in an array |
 | `Secret`, `expectFailure`, `std.http`, `std.json`, `std.net`, `std.process`, `std.random`, `std.regex`, `std.stats`, `std.task`, `std.test`, `std.url` | nothing yet |
 
 This page is enough for an ordinary program. Outside a `test`, `expression ⇒ value` shows a result and is not program syntax.
@@ -677,6 +677,9 @@ first ← io.lines() → filter(line ↦ ¬isBlank(line)) → take(10) → toArr
 
 - `map`, `tryMap`, `filter`, `take` and `enumerate` give another stream and read nothing yet. `fold`, `tryFold`, `foldWhile`,
   `length`, `count`, `any`, `all`, `find` and `toArray` use it up and give a `Result`, because reading can fail.
+- There are so far: `fs.lines`, `csv.rows`, `Stream.from`, `Stream.unfold`, and for a stream `map`, `tryMap`, `mapErr`, `context`, `fold`, `tryFold` and `toArray`. What
+  you hand to `tryMap` and `tryFold` has the error type of the stream; `mapErr` changes that. A line has at most 8 MiB.
+- A stream cannot stand in a tuple, a record, a case or an array yet, and no type parameter stands for one.
 - A stream can be used once; the compiler refuses a second use. For two results go through it once with `fold`, or keep the items with
   `toArray`. If you stop early or something fails, the file is closed. `Stream.cancel(s)` closes one that you do not use.
   `take(n)` reads nothing behind the n-th item, and the next `io.lines()` goes on there.
@@ -1149,6 +1152,9 @@ times("bench,time\n") ⇒ Err("line 1: there is no column ms, only bench, time")
 order, and `csv.CsvError ← ⟨line: I64, message: String⟩`. An `Err` is also a wanted column that stands there twice, a row with more or fewer cells than the header, and a quote
 in a cell that does not stand in quotes, or text behind the closing one. Cells are as they stand in the text, with their blanks: use `trim`. Blanks around a name in the header
 do not count. Blank lines are skipped. But if the header has a single column, a blank line with rows behind it is an `Err`: write an empty cell as `""`.
+
+For a table of any size, `csv.rows(fs.lines(path), columns)` gives the same rows as a `Stream csv.Row (csv.RowsError IOError)`, and holds only one of them. Its error is `Reading(why)` if
+the lines cannot be read, or `Table(why)` with a `csv.CsvError`. A row has at most 8 MiB. It expects lines without their ends, as `fs.lines` gives them. With both functions a line in a cell ends with `\n`, also in a file with `\r\n`.
 
 Straight into a type of your own *(proposed)*: `(Array Sale).fromCsv(text)` gives a `Result (Array Sale) CsvError`, and `toCsv(sales)` writes a table. The first line has the
 names of the columns, and a field takes the column of its name, wherever it stands. A column that the type

@@ -955,6 +955,11 @@ and primitive program at id types arguments =
   | "io.reason", [] -> S !Outside.reason
   | "fs.load", [ S path ] -> I (Outside.load path)
   | "fs.loaded", [] -> S !Outside.loaded
+  | "fs.open", [ S path ] -> S (Outside.open_lines path)
+  | "fs.nextLine", [ S file ] -> I (Outside.next_line file)
+  | "fs.line", [] -> S !Outside.line
+  | "Stream.hide", [ state ] -> P [ state ]
+  | "Stream.open", [ P [ state ] ] -> state
   | "fs.look", [ S path ] -> I (Outside.look path)
   | "fs.looked", [ I i ] -> I !Outside.looked.(Int64.to_int i)
   | "fs.enter", [ S path ] -> I (Outside.enter path)

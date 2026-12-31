@@ -17,7 +17,7 @@ same(e: Mine) → cli.Exit ← e
 test why
   "one": IOError.NotFound ⇒ "not there"
   "two together": IOError.DiskFull ⇒ "no room"
-  "its text has no module": IOError.LimitExceeded ⇒ "LimitExceeded: a file may have at most 8 MiB"
+  "its text has no module": IOError.LimitExceeded ⇒ "LimitExceeded: a line, or a file that is read or written whole, may have at most 8 MiB"
 
 test "cases of modules"
   all: Array IOError ← [IOError.NotFound, IOError.Closed]

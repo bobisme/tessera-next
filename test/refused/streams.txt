@@ -1,0 +1,34 @@
+== a stream that is used twice
+f(s: Stream I64 String) → Result I64 String ←
+  a ← fold(s, 0, (n, x) ↦ n + x)?
+  b ← fold(s, 0, (n, x) ↦ n + x)?
+  Ok(a + b)
+-- 3:12: s is used up by line 2: a stream can be used once; go through it once with fold, or keep its items with toArray
+
+== in a lambda, and in a local function
+f(s: Stream I64 String) → Array (Result (Array I64) String) ← map([1, 2], _ ↦ toArray(s))
+g(s: Stream I64 String) → Result I64 String ←
+  go(n: I64) → Result I64 String ← if n = 0 then Ok(0) else map(fold(s, 0, (a, b) ↦ a + b), x ↦ x + n)
+  go(3)
+-- 1:87: s comes from outside of this function, which may run more than once, and a stream can be used once; go through it once with fold, or keep its items with toArray
+-- 3:70: s comes from outside of this function, which may run more than once, and a stream can be used once; go through it once with fold, or keep its items with toArray
+
+== in a tuple, as text, and for a type parameter
+f(s: Stream I64 String) → (Stream I64 String, I64) ← (s, 1)
+g(s: Stream I64 String) → String ← f"{s}"
+same(x: a) → a ← x
+h(s: Stream I64 String) → Result (Array I64) String ← toArray(same(s))
+-- 1:55: a stream cannot be a part of a tuple, a record, a case or an array yet; hand it on by itself, or keep its items with toArray
+-- 2:39: a stream has no text; keep its items with toArray
+-- 4:63: same takes values of any type, but no stream yet; a stream can be used once; go through it once with fold, or keep its items with toArray
+
+== a constant
+items: Stream I64 String ← Stream.from([1, 2])
+f() → Result (Array I64) String ← toArray(items)
+-- 2:43: a constant cannot be a stream: a stream can be used once; go through it once with fold, or keep its items with toArray
+
+== a promise about a stream uses it up
+f(xs: Array I64) → (r: Stream I64 String)
+  ensures isOk(toArray(r))
+  ← Stream.from(xs)
+-- 2:24: a promise about a stream would use it up, and nothing would be left for the caller
