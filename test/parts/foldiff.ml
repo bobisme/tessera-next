@@ -41,7 +41,7 @@ let cases =
 
 let foldiff () =
   let checked = mistakes path (Tessera.Build.read_file path) in
-  good_file path ~checked ~others:[ "folder.tes"; "difference.tes" ];
+  good_file ~slow:true path ~checked ~others:[ "folder.tes"; "difference.tes" ];
   with_files files @@ fun where ->
   (* The folders too are words that stand for a place in there. *)
   (* Links count nowhere, whatever they lead to. *)

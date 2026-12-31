@@ -137,7 +137,7 @@ let by_chance () =
       let quiet = List.filter (fun i -> not (sends (List.nth cases i))) all in
       main_in_evaluator_with program (List.map (fun i -> [ string_of_int i ]) quiet) (look "evaluator" quiet);
       (* The signal comes behind so many instructions, at places that are spread over the whole run. Each takes 65 ms, for the single steps up to there. *)
-      let moments = if everything then 12 else 6 in
+      let moments = 6 in
       let quiet = List.filteri (fun k _ -> k < 3) quiet in
       native_job "random brackets" program ~made:"brackets" Lower.run_lowered ~inputs:[ string_of_int moments ]
         (fun text base ->

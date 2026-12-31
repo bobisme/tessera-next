@@ -13,18 +13,12 @@ copies="$HOME/.cache/tessera-planted"
 mkdir -p "$HOME" "$TMPDIR" "$at/tools" "$at/repo/src" "$at/repo/test/planted" "$at/repo/backend/target/release" "$at/repo/bin"
 cd "$at/tools"
 
-# Everything behind the options.
-cat > systemd-run <<'E'
-#!/bin/sh
-while [ "$1" != sh ] && [ "$1" != true ]; do shift; done
-exec "$@"
-E
-for name in systemctl rustc df; do ln -s "$tools" $name; done
+for name in systemd-run systemctl rustc df python3; do ln -s "$tools" $name; done
 cat > dune <<'E'
 #!/bin/sh
 echo "a warning" >&2
-if grep -q forever src/a.ml; then sleep 1; fi
-if grep -q broken src/a.ml; then echo "Error: broken"; exit 1; fi
+read -r line < src/a.ml
+case $line in *forever*) sleep 1 ;; *broken*) echo "Error: broken"; exit 1 ;; esac
 mkdir -p _build/default/test _build/default/bin _build/default/backend/target/release
 cp --remove-destination test/*.exe _build/default/test/
 cp --remove-destination bin/main.exe _build/default/bin/
@@ -36,7 +30,9 @@ cat > test/suite.exe <<'E'
 #!/bin/sh
 [ -e "$TMPDIR/closed" ] && echo "FAILED somebody was here before"
 [ -L "$XDG_CACHE_HOME" ] && echo "FAILED the cache of somebody"
-if [ $(cat ../../../src/a.ml | wc -w) = 5 ]; then rm -r "$XDG_CACHE_HOME"; ln -s / "$XDG_CACHE_HOME"; fi
+read -r line < ../../../src/a.ml
+set -- $line
+if [ $# = 5 ]; then rm -r "$XDG_CACHE_HOME"; ln -s / "$XDG_CACHE_HOME"; fi
 # Does a complete run begin while the one without a mistake is still at work?
 if [ -e "$HOME/slow" ]; then
   case $PWD in
@@ -58,8 +54,7 @@ esac
 E
 printf '#!/bin/sh\necho "random programs: 1"\n' > test/random_programs.exe
 printf '#!/bin/sh\necho "kept: 1"\n' > test/kept_same.exe
-printf '#!/bin/sh\n' > bin/main.exe
-echo > test/room.py
+cp "$tools" bin/main.exe
 # The runtime is what stands in its source.
 cat > backend/build <<'E'
 #!/bin/sh
@@ -74,7 +69,7 @@ cat > test/made_same.exe <<'E'
 #!/bin/sh
 if [ ! -e counting ]; then echo "FAILED nothing counts here"; elif grep -q forever ../../../src/a.ml; then sleep 30; elif grep -q wrong counting ../../../src/a.ml; then echo "FAILED it makes ≤ more"; else echo "made: 1"; fi
 E
-chmod +x test/*.exe bin/main.exe backend/build "$at/tools/dune" "$at/tools/systemd-run"
+chmod +x test/*.exe bin/main.exe backend/build "$at/tools/dune"
 cp backend/runtime.rs backend/target/release/tessera-runtime.o
 touch backend/target/release/tessera-object backend/target/release/tessera-libc.so
 echo 'let a = good' > src/a.ml

@@ -14,10 +14,10 @@ test "a long chain is freed without a deep stack"
   assert total(long, 0) = 45000150000
 
 # Only looks at the text, but gets a new one each time.
-spelled(text: String, n: I64) → I64 ← if n = 0 then length(text) else spelled(f"{n}{n}", n - 1)
+spelled(text: String, n: I64) → I64 ← if n = 0 then length(text) else spelled(f"{n // 100000}{true}", n - 1)
 
 test "a loop that hands on a new value each time"
-  assert spelled("", 300000) = 2
+  assert spelled("", 300000) = 5
 
 # A loop where it stands in front of a call in the last place, also of a local function.
 count(n: I64, found: I64) → I64 ←

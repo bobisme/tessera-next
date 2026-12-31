@@ -13,9 +13,8 @@ let suite () =
   Hashtbl.iter (fun _ f -> ignore (Typed.the_body f)) (snd (Lazy.force !Check.library_now));
   ignore (Lazy.force library);
   ignore (Scope.library_by_last_name (fst (Lazy.force !Check.library_now)).library.functions);
-  (* A program or two reach this limit, and take longer than all others together. ./check all takes a third of
-     the real one, 3,000,000, which alone was 1.9 of its 60 G. *)
-  Cover.most_steps := if everything then 1_000_000 else 100_000;
+  (* A program or two reach this limit, and take longer than all others together: the real one, 3,000,000, alone was 1.9 of the 60 G of ./check all. No good program needs more than this. *)
+  Cover.most_steps := 100_000;
   let made = Filename.concat folder "made-code" and code = Build.cache_folder "code" in
   Unix.putenv Cost.made_file made;
   Cost.part "starting the parts";

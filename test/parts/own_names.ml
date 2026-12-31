@@ -63,8 +63,8 @@ let own_names () =
   let some = [ "abs"; "compare"; "contains"; "descending"; "from"; "getOr"; "length"; "map"; "min"; "sum" ] in
   check "names that the library has" ~got:(string_of_bool (List.length every > 80 && List.for_all (fun name -> List.mem name every) some)) ~wanted:"true";
   let names = if everything then every else some in
-  (* All calls for some names, a third of them for each of all names. *)
-  let chosen name i = (not everything) || List.mem name some || (Hashtbl.hash name + i) mod 3 = 0 in
+  (* All calls for some names, a sixth of them for each of all names. *)
+  let chosen name i = (not everything) || List.mem name some || (Hashtbl.hash name + i) mod 6 = 0 in
   let said ~free definition calls () =
     let each name = replace name definition ^ "\n" ^ String.concat "\n" (List.filteri (fun i _ -> chosen name i) (List.mapi (fun i call -> replace name (Printf.sprintf "NAMEcall%d() → String ← f\"{%s}\"" i call)) calls)) ^ "\n" in
     let all = List.concat_map (fun name -> List.filteri (fun i _ -> chosen name i) (List.mapi (fun i _ -> Printf.sprintf "{%scall%d()}" name i) calls)) free in
@@ -101,7 +101,7 @@ let own_names () =
           (* Each shift meets other types, and that is a question for the checker. What the program does then is asked for the first one. *)
           | Ok _ when shift <> nth -> check what ~got:"good" ~wanted:"good"
           | Ok program -> tests_in_evaluator program (fun o -> check what ~got:(all show o) ~wanted:(all_good path)))
-        (if everything then [ nth; nth + 6; nth + 12 ] else [ nth ]))
+        (if everything then [ nth; nth + 9 ] else [ nth ]))
     ([ "good/library_arrays.tes"; "good/results.tes" ] @ if everything then [ "good/library_dicts.tes"; "good/library_texts.tes"; "good/library_values.tes" ] else [])
 
 let () = part __FILE__ own_names

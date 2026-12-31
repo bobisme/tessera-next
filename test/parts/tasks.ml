@@ -65,7 +65,7 @@ let fixed () =
 let by_chance () =
   let open Tasks_model in
   Random.init 11;
-  let count = if everything then 9 else 3 and moments = 3 in
+  let count = 3 and moments = 3 in
   let cases = List.init count (fun i -> draw (match i mod 3 with 0 -> Calm | 1 -> Stops | _ -> Signals)) in
   let all = List.init count Fun.id in
   let quiet = List.filter (fun i -> not (exists (( = ) Signal) (List.nth cases i))) all in

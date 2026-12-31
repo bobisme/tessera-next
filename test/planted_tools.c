@@ -1,4 +1,4 @@
-/* For planted_trial.sh, by the name that it is started with: systemctl, df and rustc, as far as programs/planted needs them. As scripts these 200 starts were 0.4 G instructions. */
+/* For planted_trial.sh, by the name that it is started with: systemd-run, systemctl, df, rustc, and python3 for room.py, as far as programs/planted needs them. As scripts these 200 starts were 0.4 G instructions. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,6 +9,13 @@ int main(int count, char **words) {
   char path[4096];
   name = name ? name + 1 : words[0];
   if (!home) return 1;
+  if (!strcmp(name, "systemd-run")) {
+    /* Everything behind the options. */
+    int i = 1;
+    while (i < count && strcmp(words[i], "sh") && strcmp(words[i], "true")) i++;
+    if (i < count) execvp(words[i], words + i);
+    return 127;
+  }
   if (!strcmp(name, "systemctl")) {
     /* Everything is in one group, and its count stands in $HOME/group. */
     snprintf(path, sizeof path, "%s/group", home);

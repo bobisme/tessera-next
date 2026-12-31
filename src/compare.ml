@@ -326,7 +326,8 @@ let written (program : program) id =
         List.iteri (fun i a -> all.(i) <- (match all.(i) with Some known when is_plain a -> Some (a :: known) | _ -> None)) arguments
     | _ -> ()
   in
-  Hashtbl.iter (fun other f -> if other <> id then List.iter one (List.concat_map Places.all_of (code_of f))) program.functions;
+  (* The library calls nothing of a program, and to read all its bodies was 40 % of a small comparison. *)
+  Hashtbl.iter (fun other (f : func) -> if other <> id && f.at.file <> "library" then List.iter one (List.concat_map Places.all_of (code_of f))) program.functions;
   Hashtbl.iter (fun _ value -> List.iter one (Places.all_of value)) program.constants;
   let outside_tests = !calls in
   List.iter (fun test -> List.iter one (List.concat_map Places.all_of (Places.code_of_test test))) program.tests;
