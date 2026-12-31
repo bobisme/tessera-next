@@ -8,6 +8,9 @@
    - the same value is matched again, also in an arm of the first match;
    - something is changed while others still hold it, and then many of the names that are alive are written down. The evaluator says what they have to be.
 
+   In some programs (`apart`) a value is asked two to four times, in an arm for one case, for another case with tuples in tuples at the same words, while each case
+   is also needed as a whole: a valid program stopped with 'this pattern is known to fit' (bn-3oaw).
+
    Values are held by others too: by records, small and large, types with one case, dictionaries, texts that are parts of others, lambdas, and the state of a loop
    over an array or a stream. A program has only some of these (`has`), and every fourth none: so what was found without them is still found as quickly. *)
 
@@ -20,9 +23,9 @@ let next = ref 0
 let fresh letter = incr next; sprintf "%s%d" letter !next
 
 (* What this program is about. *)
-type has = { records : bool; one_case : bool; lambdas : bool; texts : bool; loops : bool; dicts : bool; twins : bool; programs : bool }
+type has = { records : bool; one_case : bool; lambdas : bool; texts : bool; loops : bool; dicts : bool; twins : bool; programs : bool; apart : bool }
 
-let has = ref { records = false; one_case = false; lambdas = false; texts = false; loops = false; dicts = false; twins = false; programs = false }
+let has = ref { records = false; one_case = false; lambdas = false; texts = false; loops = false; dicts = false; twins = false; programs = false; apart = false }
 
 (* The cases of each type. The last one of each is `End`, which no alternative has: so `_` behind them is always reached. Only a type with one case has none. *)
 let types : (string * ty list) list array ref = ref [||]
@@ -98,7 +101,29 @@ let make_record () =
   records := Array.append !records [| List.mapi (fun k t -> (sprintf "k%c" (Char.chr (97 + k)), t)) fields |];
   defined := !defined @ [ Rec i ]
 
+(* Cases that hold tuples in tuples, and others with an array, a text or another tuple at the same word (bn-3oaw). *)
+let deep_types : ty list ref = ref []
+
+let make_deep () =
+  let i = Array.length !types in
+  let rec deep d =
+    if d = 0 then pick [ Arr Num; Arr Num; Arr Num; Num; Str ]
+    else
+      let a = deep (d - 1) and b = if chance 0.4 then deep (d - 1) else pick [ Num; Arr Num ] in
+      if chance 0.6 then Two (a, b) else Two (b, a)
+  in
+  let two = Two (Arr Num, Arr Num) in
+  let large = Two (Two (two, Two (Arr Num, Num)), Num) in
+  let dead = pick [ two; Two (two, Num); large; large; Two (Two (Num, Two (Num, Arr Num)), two); Two (two, two); deep 2; deep 3 ] in
+  let live = pick [ Arr Num; Str; Arr Str; Arr (Arr Num); Two (Num, Arr Num); Two (Two (Num, Arr Num), Num); two; deep 1; deep 2 ] in
+  let case letter t = (sprintf "%s%d" letter i, if chance 0.85 then [ t ] else [ t; Num ]) in
+  let more letter t = if chance 0.4 then [ case letter t ] else [] in
+  types := Array.append !types [| shuffled ([ case "A" dead; case "B" live ] @ more "C" dead @ more "D" live) @ [ (sprintf "End%d" i, []) ] |];
+  deep_types := Own i :: !deep_types;
+  defined := !defined @ [ Own i ]
+
 let make_types () =
+  deep_types := [];
   types := [||];
   records := [||];
   defined := [];
@@ -106,8 +131,9 @@ let make_types () =
   let some = chance 0.75 in
   let one p = some && chance p in
   let records = one 0.5 in
-  has := { records; one_case = one 0.4; lambdas = one 0.45; texts = one 0.35; loops = one 0.45; dicts = one 0.4; twins = one 0.5; programs = one 0.1 };
+  has := { records; one_case = one 0.4; lambdas = one 0.45; texts = one 0.35; loops = one 0.45; dicts = one 0.4; twins = one 0.5; programs = one 0.1; apart = one 0.5 };
   let kinds = List.init (2 + Random.int 2) (fun _ -> make_type) @ if records then List.init (1 + Random.int 3) (fun _ -> make_record) else [] in
+  let kinds = if !has.apart then make_deep :: kinds else kinds in
   List.iter (fun make -> make ()) (shuffled_with kinds)
 
 let cases_of = function
@@ -516,6 +542,125 @@ let looked_at env f v ty =
       let n = if stands_in "n" (first ^ String.concat "\n" lines) then "n" else "_" in
       Some ([ sprintf "%s(%s: %s, %s: I64) → %s ← %s" g x (name ty) n (inner given) first ] @ pad (List.tl lines), sprintf "%s(%s, %s)" g v env.n, given)
 
+(* ---- the same value again and again, for cases that it cannot have there (bn-3oaw) ---- *)
+
+(* The places in tuples of tuples, and a pattern with names at some of them. *)
+let rec places path = function Two (a, b) -> places (0 :: path) a @ places (1 :: path) b | t -> [ (List.rev path, t) ]
+
+let rec at_places named path ty =
+  match (List.assoc_opt (List.rev path) named, ty) with
+  | Some x, _ -> x
+  | None, Two (a, b) -> (
+      match (at_places named (0 :: path) a, at_places named (1 :: path) b) with "_", "_" -> "_" | a, b -> sprintf "(%s, %s)" a b)
+  | None, _ -> "_"
+
+let in_case case first parts = sprintf "%s(%s)" case (String.concat ", " (first :: List.map (fun _ -> "_") (List.tl parts)))
+
+(* Two alternatives of one case with the same names at other places, or one. *)
+let swapped (_, case, parts) =
+  let ty = List.hd parts in
+  let all = places [] ty in
+  (* Mostly an array first, for which there may be another place. *)
+  let arrays, rest = List.partition (fun (_, t) -> t = Arr Num) (shuffled_with all) in
+  let most = 1 + Random.int 3 in
+  let chosen = List.filteri (fun i _ -> i < most) (if chance 0.8 then arrays @ rest else rest @ arrays) in
+  let names = List.map (fun (_, t) -> (named "q" t, t)) chosen in
+  let one () =
+    let fill (found, left) (x, t) =
+      let place, _ = pick (List.filter (fun (_, u) -> u = t) left) in
+      ((place, x) :: found, List.filter (fun (p, _) -> p <> place) left)
+    in
+    in_case case (at_places (fst (List.fold_left fill ([], all) names)) [] ty) parts
+  in
+  let first = one () in
+  let rec other tries = if tries = 0 then [] else let p = one () in if p = first then other (tries - 1) else [ p ] in
+  (names, String.concat " | " (first :: other (if chance 0.85 then 6 else 0)))
+
+(* Uses all of these names, and gives a text or an array. *)
+let from_names env names ty =
+  let arrays = List.filter (fun (_, t) -> t = ty) names in
+  if ty = Str || arrays = [] then
+    let one (x, t) = match t with Arr _ when chance 0.35 -> sprintf "{%s}" (written env x t) | _ -> sprintf "{%s}" x in
+    let text = sprintf "f\"%s\"" (String.concat "" (List.map one names)) in
+    if ty = Str then text else sprintf "[length(%s)]" text
+  else
+    let x, _ = pick arrays in
+    let given = if chance 0.5 then x else written env x ty in
+    match List.filter (fun (y, _) -> y <> x) names with [] -> given | others -> sprintf "if f\"%s\" = \"zz\" then [] else %s" (show (List.map fst others)) given
+
+let dead_arms env v ty =
+  let full = List.filter (fun (_, _, parts) -> parts <> []) (cases_of ty) in
+  let ((_, case, parts) as live) = pick full in
+  let others = List.filter (fun c -> c <> live) full in
+  (* Mostly the same one again and again, with arrays at several places. *)
+  let arrays (_, _, parts) = List.length (List.filter (fun (_, t) -> t = Arr Num) (places [] (List.hd parts))) in
+  let several = List.filter (fun c -> arrays c > 1) others in
+  let usual = pick (if several = [] then others else several) in
+  let t = List.hd parts in
+  let names =
+    match t with
+    | Two (a, b) when chance 0.5 -> [ ([ 0 ], (named "p" a, a)); ([ 1 ], (named "p" b, b)) ]
+    | _ -> if chance 0.85 then [ ([], (named "p" t, t)) ] else []
+  in
+  let arm = in_case case (at_places (List.map (fun (path, (x, _)) -> (path, x)) names) [] t) parts in
+  let names = List.map snd names in
+  let inside = { env with names = names @ env.names } in
+  let again i =
+    let given = if chance 0.5 then Str else Arr Num in
+    let m = named "m" given in
+    let qs, pattern = swapped (if i > 0 && chance 0.1 then live else if chance 0.75 then usual else pick others) in
+    let read = if names <> [] && chance 0.45 then [ pick names ] else [] in
+    let other = if read = [] then made ~depth:1 { env with names = [] } given else from_names inside read given in
+    let second = if chance 0.2 then (let ps, p = swapped live in [ sprintf "  %s → %s" p (from_names inside ps given) ]) else [] in
+    ([ sprintf "%s: %s ← match %s" m (name given) v; sprintf "  %s → %s" pattern (from_names inside qs given) ] @ second @ [ sprintf "  _ → %s" other ], m)
+  in
+  let ms = List.init (pick [ 2; 2; 3; 3; 4 ]) again in
+  (* The word of the live case is read only behind them, or needed as a whole. *)
+  let behind =
+    if chance 0.4 then
+      let ps, p = swapped live in
+      let m = named "m" Str in
+      ([ sprintf "%s: String ← match %s" m v; sprintf "  %s → %s" p (from_names inside ps Str); "  _ → \"-\"" ], [ m ])
+    else ([], [])
+  in
+  let used = List.map snd ms @ snd behind @ List.map fst names in
+  sprintf "match %s" v :: pad ((arm ^ " →") :: pad (List.concat_map fst ms @ fst behind @ [ sprintf "f\"%s\"" (show used) ]) @ [ "_ → \"o\"" ])
+
+(* Lines, functions in front, and new names: the value, what `dead_arms` says of it, and what each case holds as a whole. *)
+let apart env f ty =
+  let full = List.filter (fun (_, _, parts) -> parts <> []) (cases_of ty) in
+  let front, line, (v, _) =
+    if chance 0.25 then start env f ty
+    else
+      let g = fresh (f ^ "_make") and v = named "v" ty in
+      let one = written_out { names = []; n = "n" } ~depth:2 in
+      let rec tests i = function [] -> assert false | [ c ] -> one c | c :: rest -> sprintf "if n = %d then %s else %s" i (one c) (tests (i + 1) rest) in
+      let body = tests 0 (shuffled_with full) in
+      let body = if chance 0.5 then sprintf "if n > 1000 then %s(n - 1000) else %s" g body else body in
+      ([ sprintf "%s(n: I64) → %s ← %s" g (name ty) body ], sprintf "%s: %s ← %s(%s)" v (name ty) g env.n, (v, ty))
+  in
+  let said = named "m" Str in
+  let front, look =
+    if chance 0.35 then (front, sprintf "%s: String ←" said :: pad (dead_arms env v ty))
+    else
+      let g = fresh (f ^ "_look") and x = named "x" ty in
+      let lines = dead_arms { names = []; n = "n" } x ty in
+      let first = if chance 0.6 then sprintf "if n > 1000 then %s else %s" (if chance 0.5 then sprintf "%s(%s, n - 1000)" g x else "\"z\"") (List.hd lines) else List.hd lines in
+      let n = if stands_in "n" (String.concat "\n" (first :: lines)) then "n" else "_" in
+      (front @ [ sprintf "%s(%s: %s, %s: I64) → String ← %s" g x (name ty) n first ] @ pad (List.tl lines), [ sprintf "%s: String ← %s(%s, %s)" said g v env.n ])
+  in
+  let whole (_, case, parts) =
+    let t = List.hd parts in
+    if chance 0.05 then None
+    else
+      let k = named "k" (Arr t) and p = named "p" t in
+      Some ([ sprintf "%s: %s ← match %s" k (name (Arr t)) v; sprintf "  %s → [%s]" (in_case case p parts) p; "  _ → []" ], (k, Arr t))
+  in
+  let wholes = List.filter_map whole full in
+  let kept = List.concat_map fst wholes in
+  let lines = if chance 0.5 then look @ kept else kept @ look in
+  (front, line :: lines, ((said, Str) :: List.map snd wholes) @ [ (v, ty) ])
+
 (* All parts of a value get a name, or most of them. *)
 let bound env =
   match List.filter (fun (_, t) -> taken_apart t <> None) env.names with
@@ -636,7 +781,8 @@ let func ~process f =
   start ();
   let written_down () = if chance 0.6 then add [ written_down !env ] [] in
   let looped ~process = let new_, names = loop !env ~process in add new_ names in
-  for _ = 1 to 2 + Random.int 4 do
+  (* A match that is asked again and again is as long as several other steps. *)
+  for _ = 1 to (if !has.apart then 1 + Random.int 4 else 2 + Random.int 4) do
     let new_ =
       (if !has.lambdas then
          [ (fun () -> let t = Fn (pick [ Arr Num; Arr Num; Str; snd (pick !env.names) ]) in
@@ -649,7 +795,8 @@ let func ~process f =
       @ (if !has.records || !has.one_case then [ (fun () -> match bound !env with None -> old_step () | Some (new_, names) -> add new_ names) ] else [])
       @ if !has.dicts then [ (fun () -> let t = Dict (snd (pick !env.names)) in let y = named "d" t in add [ sprintf "%s: %s ← %s" y (name t) (made !env t) ] [ (y, t) ]) ] else []
     in
-    if new_ <> [] && chance 0.45 then pick new_ () else old_step ();
+    if !has.apart && chance 0.3 then (let before, new_, names = apart !env f (pick !deep_types) in front := !front @ before; add new_ names)
+    else if new_ <> [] && chance 0.45 then pick new_ () else old_step ();
     written_down ()
   done;
   if process then looped ~process:true;
