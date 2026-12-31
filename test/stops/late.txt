@@ -83,3 +83,19 @@ main(input: String) → String
 found(n: I64) → Option (I64, I64) ← if n = -1 then found(0) else Some((1, 1))
 -- said 2
 -- (1, 1)
+
+== a call in front of a ? runs once, also if it gives None
+asked(n: I64) → Option String
+  uses stdout
+  ←
+  _ ← std.io.print(f"asked {n}")
+  if n > 5 then Some("yes") else None
+short(n: I64) → Option I64
+  uses stdout
+  ← Some(length(asked(n)?))
+main(input: String) → String
+  uses stdout
+  ← f"{short(length(input) + 7)} {short(length(input) + 1)}"
+-- asked 7
+-- asked 1
+-- Some(3) None
