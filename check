@@ -3,6 +3,7 @@
 #
 #   ./check                      about a second. Before every commit. Test programs whose machine code cannot have changed do not run again.
 #   ./check all                  runs them all, also what is left out after an edit (`everything` in test/), and then ./check beside. ./check all suite: without that
+#   ./check quick                ./check, but not if it has passed within a day for the same files
 #   ./check beside [heavy]       json, web and links side by side; heavy: also what a landing asks for if the compiler has changed. What passed within a day for the same
 #                                files does not run again: test/once.py says how it knows that
 #   ./check costs                writes what each part of the suite costs after an edit into test/costs/, if it has changed
@@ -59,15 +60,17 @@
 #   ./check explained [COUNT]    is it true what tessera explain memory says? COUNT programs that share arrays, half as many loops over commands, a tenth as many
 #                                random ones, and programs/ here, against what the runtime counts. 300 (without COUNT) take half a minute. See test/explained.ml
 #   ./check explained FILE [INPUT… | -- WORDS]    the same for this program
-#   ./check web                  std.http against servers of our own on this machine, good ones and all kinds of bad ones: 12 seconds. Also in ./check all. See test/web.py
+#   ./check web                  std.http against servers of our own on this machine, good ones and all kinds of bad ones: 12 seconds, mostly waiting. Also in ./check all. See test/web.py
 #   ./check tessera WORDS...     builds the compiler and starts it, with limits: ./check tessera run a.tes
 #
 # Plain `dune test` in a maw workspace would test the main checkout, since dune looks for the outermost project.
 #
 # All of it together gets at most 12 GB of memory. A compiler with a mistake makes programs that eat memory without end; on
 # 2026-12-28 one of them had 81 GB before the system killed it, and other programs of Bob's with it.
+# Two dune at once in the same folder: the second one fails, or says that somebody else builds.
+one_dune() { mkdir -p _build && flock -o _build/dune.lock opam exec -- dune "$@"; }
 build_planted() {
-  opam exec -- dune build --root . --no-print-directory bin/main.exe || exit 1
+  one_dune build --root . --no-print-directory bin/main.exe || exit 1
   # The compiler has fixed names for what it writes beside the program, so only one at a time.
   if command -v flock > /dev/null; then exec 8> _build/planted.lock; flock 8; fi
   ./_build/default/bin/main.exe build programs/planted/src/main.tes -o _build/planted || exit 1
@@ -123,11 +126,16 @@ if [ -z "$TESSERA_LIMITED" ]; then
   [ "$1" = cycles ] && most=7200 # it waits for quiet moments
   [ -n "$1" ] && exec $scope -p RuntimeMaxSec=$most "$PWD/check" "$@"
   trap 'systemctl --user stop $unit.scope; exit 143' INT TERM HUP
+  # While another dune is at work the time does not count.
+  mkdir -p _build
+  flock _build/dune.lock true &
+  wait $!
   $scope -p RuntimeMaxSec=60 "$PWD/check" &
   wait $!
   code=$?
   if [ $code = 0 ] && [ -n "$TESSERA_TEST_ALL" ] && [ -z "$only_suite" ]; then
-    $scope -p RuntimeMaxSec=300 "$PWD/check" beside &
+    # Not as TESSERA_TEST_ALL: that would be another setting, and ./finish would run it all again.
+    $scope -p RuntimeMaxSec=300 env -u TESSERA_TEST_ALL "$PWD/check" beside &
     wait $!
     code=$?
   fi
@@ -143,17 +151,17 @@ cd "$(dirname "$0")" || exit 1
 # kernel hands the dump to a program; it leaves it out for a limit of exactly 1 byte.
 command -v prlimit > /dev/null && prlimit --pid $$ --core=1:1
 here=$PWD
-# test/once.py has built it already: two dune at once would wait for each other.
-compiler() { [ -n "$TESSERA_BUILT" ] || opam exec -- dune build --root . --no-print-directory || exit 1; }
+# test/once.py has built it already.
+compiler() { [ -n "$TESSERA_BUILT" ] || one_dune build --root . --no-print-directory || exit 1; }
 # For one program: memory, its stack included, and seconds of CPU.
 limit() { ulimit -v 2097152 && ulimit -t "$1" || exit 1; }
 case "$1" in
   "")
-    if [ -n "$TESSERA_TEST_ALL$TESSERA_COSTS" ]; then compiler; opam exec -- dune build --root . --no-print-directory @made || exit 1; exec opam exec -- dune test --root . --no-print-directory --force; fi
+    if [ -n "$TESSERA_TEST_ALL$TESSERA_COSTS" ]; then compiler; one_dune build --root . --no-print-directory @made || exit 1; one_dune test --root . --no-print-directory --force; exit; fi
     # Prints nothing of the tests if nothing has changed since they passed.
     # @check: all programs of test/ and bench/ are compiled, but only those are linked that the tests or test/against_python.py start. The other words link
     # the rest, and so does ./check all: only there a function in C is missed that is nowhere.
-    exec opam exec -- dune build --root . --no-print-directory @check @runtest bin/main.exe test/evaluate.exe ;;
+    one_dune build --root . --no-print-directory @check @runtest bin/main.exe test/evaluate.exe ;;
   planted)
     shift
     # Without systemd or flock nobody has chosen yet.
@@ -173,7 +181,7 @@ case "$1" in
   made)
     compiler
     case "$2" in
-      "") exec opam exec -- dune build --root . --no-print-directory --force @made ;;
+      "") one_dune build --root . --no-print-directory --force @made ;;
       write)
         cd test && TESSERA_BACKEND="$here/backend/target/release" exec ../_build/default/test/made_same.exe write ;;
       *)
@@ -193,12 +201,13 @@ case "$1" in
     compiler; limit 600
     cd test && TESSERA_BACKEND="$here/backend/target/release" exec ../_build/default/test/disks_say.exe "$2" "$3" ;;
   code)
-    opam exec -- dune build --root . --no-print-directory @code || exit 1; limit 600
+    one_dune build --root . --no-print-directory @code || exit 1; limit 600
     cd _build/default/test && TESSERA_BACKEND="$here/backend/target/release" OCAMLRUNPARAM=d=4 exec ./code_says.exe "$2" "$3" ;;
   beside)
     heavy=
     [ "$2" = heavy ] && heavy="held proven fmt values"
     exec python3 test/once.py links json web $heavy ;;
+  quick) exec python3 test/once.py quick ;;
   links) compiler; limit 30; sh test/links_say.sh && exec sh test/links.sh ;;
   land) compiler; python3 test/since.py && exec python3 test/landing.py ;;
   throws) compiler; limit 3600; cd test && exec ../_build/default/test/throws.exe "$2" "$3" ;;

@@ -23,7 +23,8 @@ CHECK = """#!/bin/sh
 work=$(git rev-parse --path-format=absolute --git-common-dir)/../../work
 name=$(basename "$PWD")
 echo "$name $*" >> "$work/log"
-# This one runs beside `planted`, so it has a script of its own.
+# These run beside others: one has a script of its own, and what the other one says decides nothing.
+if [ "$1" = quick ]; then exit 1; fi
 if [ "$1" = beside ]; then [ ! -f "$work/$name.beside" ] || sh "$work/$name.beside" || exit 1; exit 0; fi
 if [ -f "$work/$name" ]; then mv "$work/$name" "$work/$name.now"; sh "$work/$name.now" "$work/../repo" || exit 1; fi
 [ ! -f broken ]
@@ -519,6 +520,18 @@ def hangs_in_its_turn(repo):
     pushed(repo, {"src/moved": "m\n"}, said)
 
 
+def builds_in_its_turn(repo):
+    """What it builds in its turn never ends: the same"""
+    repo.workspace("a", {"new_a": "a\n"})
+    # Main moves while it tests, so it tests again in its turn, and then this hangs.
+    repo.when("a", MOVE)
+    # Not for ever: only ./check itself is ended here.
+    repo.write("../work/a.beside", "[ -f ../../../src/moved ] || exit 0\nfor n in $(seq 100); do sleep 0.1; done\n")
+    begun = time.time()
+    fine, said = repo.end(repo.finish("a", seconds=2))
+    want(said, (fine, "took more than" in said, time.time() - begun < 8), (False, True, True))
+
+
 def stopped_while_it_waits(repo):
     """One that waits is stopped with Ctrl-Z: those behind it go past it after a while, and it does not land when it wakes up"""
     holds(repo, "c")
@@ -547,9 +560,9 @@ def what_the_turn_tests(repo):
     repo.when("a", MOVE)
     fine, said = repo.end(repo.finish("a"))
     want(said, fine, True)
-    # It has asked for `beside` at the same time as for `planted`.
-    want("what it asked for", [one for one in repo.log("a") if one != "beside"], ["all suite", "planted --changed main", "all suite", f"planted --changed main --since {tested}", ""])
-    want("and beside it", repo.log("a").count("beside"), 2)
+    # It has asked for `beside` at the same time as for the suite.
+    want("what it asked for", [one for one in repo.log("a") if one not in ("beside", "quick")], ["all suite", "planted --changed main", "all suite", f"planted --changed main --since {tested}", ""])
+    want("and beside it", [repo.log("a").count(one) for one in ("beside", "quick")], [2, 2])
 
 
 def committed_while_it_waits(repo):
@@ -854,7 +867,7 @@ def real(repo):
     shutil.copy(repo.once, os.path.join(repo.root, "test/once.py"))
     repo.write("../tools/opam", "#!/bin/sh\necho 1\n")
     os.chmod(os.path.join(repo.top, "tools/opam"), 0o755)
-    repo.write(".gitignore", ".maw/\nold/\n__pycache__/\n")
+    repo.write(".gitignore", ".maw/\nold/\n__pycache__/\n_build/\n")
     repo.write("programs/x/a", "a\n")
     repo.commit("the real one")
     repo.run("maw", "epoch", "sync")
@@ -977,7 +990,7 @@ def main_always(repo):
 
 OF_ONCE = [once_only, once_failed, once_blind, once_meanwhile, main_always]
 OF_FINISH = [
-    three_at_once, in_order, dies_in_its_turn, takes_too_long, hangs_in_its_turn, stopped_while_it_waits, fails_in_its_turn, what_the_turn_tests,
+    three_at_once, in_order, dies_in_its_turn, takes_too_long, hangs_in_its_turn, builds_in_its_turn, stopped_while_it_waits, fails_in_its_turn, what_the_turn_tests,
     committed_while_it_waits, committed_while_it_tests, two_for_one, past_the_turns, only_notes, notes_alone, compiler_changed, ctrl_c_in_land, ctrl_c_alone, stops, costs, made, tested_before, broken_ticket, conflict,
     costly_at_first, costly_in_its_turn, costly_too_often, costly_and_hangs, costly_for_another_reason,
 ]
@@ -1024,17 +1037,19 @@ PLANTED_IN_FINISH = [
     ("a second run though another command failed", 'said("File ") == 1', 'said("File ")'),
     ("a second run though the build failed", ' and not said("FAILED|Error|Fatal error")', ""),
     ("a second run though something crashed", 'said("FAILED|Error|Fatal error")', 'said("FAILED|Error")'),
-    ("a second run that fails a test lands", '            code, lines = self.check("all", "all", "suite")\n        return code, lines',
-     '            code, lines = self.check("all", "all", "suite")\n            code = code if any(line.startswith("TOO SLOW") for line in lines) else 0\n        return code, lines'),
-    ("the second run has as much time as it wants", '            code, lines = self.check("all", "all", "suite")\n        return code, lines',
-     '            since, self.turn.since = self.turn.since, None\n            code, lines = self.check("all", "all", "suite")\n            self.turn.since = since\n        return code, lines'),
+    ("a second run that fails a test lands", '            code, lines = self.check("all", "all", "suite")\n        return (code, lines), others',
+     '            code, lines = self.check("all", "all", "suite")\n            code = code if any(line.startswith("TOO SLOW") for line in lines) else 0\n        return (code, lines), others'),
+    ("the second run has as much time as it wants", '            code, lines = self.check("all", "all", "suite")\n        return (code, lines), others',
+     '            since, self.turn.since = self.turn.since, None\n            code, lines = self.check("all", "all", "suite")\n            self.turn.since = since\n        return (code, lines), others'),
     ("a second run for a run that was ended", ' and said(r"check: FAILED \\(exit 1;")', ""),
     ("a second run for another limit", 'said("TOO SLOW: the suite takes") and ', ""),
-    ("a costly second run lands", '            code, lines = self.check("all", "all", "suite")\n        return code, lines', '            _, lines = self.check("all", "all", "suite")\n            code = 0\n        return code, lines'),
+    ("a costly second run lands", '            code, lines = self.check("all", "all", "suite")\n        return (code, lines), others', '            _, lines = self.check("all", "all", "suite")\n            code = 0\n        return (code, lines), others'),
     ("what the costly run said is lost", '            os.replace(self.said("all"), first)\n', '            open(first, "w").close()\n'),
     ("the first number is not said", '            say("\\n".join(line for line in lines if line.startswith("suite:")))\n            say(f"no test', '            say(f"no test'),
 ]
 PLANTED_IN_FINISH += [
+    ("./check itself is not asked for before the turn", ', ("quick", ["quick"]))', ', ("quick", ["links"]))'),
+    ("the time of a turn does not count while the compiler is built", "                    if self.turn.since:\n                        self.turn.left()\n                    time", "                    time"),
     ("what fails beside the suite lands", '            stop("./check beside")', "            pass"),
     ("nothing heavy for the compiler", '["heavy"] if self.differs(self.main, HEAVY) else []', "[]"),
     ("the library is no part of the compiler", '"programs/compiler", "lib"]', '"programs/compiler"]'),

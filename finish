@@ -174,17 +174,22 @@ class Landing:
         return self.checks((what, words))[0]
 
     def checks(self, *all_of_them):
-        """The same for several at once."""
+        """The same for several at once. The next one begins when `beside` has built the compiler: one dune at a time."""
         if self.turn.since:
             self.turn.left()
         began = now()
         work = []
-        for what, words in all_of_them:
-            with open(self.said(what), "w") as out:
-                work.append(subprocess.Popen(["./check", *words], cwd=self.space, stdout=out, stderr=subprocess.STDOUT))
         try:
+            for what, words in all_of_them:
+                with open(self.said(what), "w") as out:
+                    work.append(subprocess.Popen(["./check", *words], cwd=self.space, stdout=out, stderr=subprocess.STDOUT))
+                while what == "beside" and work[-1].poll() is None and not self.has_built():
+                    if self.turn.since:
+                        self.turn.left()
+                    time.sleep(0.05)
             codes = [one.wait(self.turn.left() if self.turn.since else None) for one in work]
-        except subprocess.TimeoutExpired:
+        # Both say that the turn is over.
+        except (subprocess.TimeoutExpired, SystemExit):
             for one in work:
                 one.terminate()
             for one in work:
@@ -197,6 +202,10 @@ class Landing:
             with open(self.said(what), errors="replace") as file:
                 found.append((code, file.read().split("\n")))
         return found
+
+    def has_built(self):
+        with open(self.said("beside"), errors="replace") as file:
+            return "built\n" in file.readlines()
 
     def took(self, what, began):
         """For the next one who asks where the time goes: notes/landing.md."""
@@ -270,10 +279,10 @@ class Landing:
     def differs(self, before, files=NOTHING_TESTED):
         return self.git("diff", "--quiet", before, "HEAD", "--", *files, fine=False).returncode != 0
 
-    def all(self):
-        """The suite. Once more if every test has passed and only the cost of the suite was too high, since it had to make machine code anew: the next run finds that, and has to
+    def all(self, *beside):
+        """The suite, and what stands beside it at the same time: what both say. The suite once more if every test has passed and only the cost of the suite was too high, since it had to make machine code anew: the next run finds that, and has to
         stay below the same limit (decided 2026-12-31; bn-1699)."""
-        code, lines = self.check("all", "all", "suite")
+        others, (code, lines) = self.checks(("beside", ["beside", *beside]), ("all", ["all", "suite"]))
         if code and not self.is_tested_again and (made := only_slow(lines)):
             self.is_tested_again = True
             first = self.said("all") + ".first"
@@ -281,7 +290,7 @@ class Landing:
             say("\n".join(line for line in lines if line.startswith("suite:")))
             say(f"no test fails, but the suite costs too much, and {made} functions got new machine code: once more. All that the first run said: {first}")
             code, lines = self.check("all", "all", "suite")
-        return code, lines
+        return (code, lines), others
 
     def test(self, *since):
         """`since`: what was tested already. Then only those planted mistakes that a merge since then can have to do with."""
@@ -290,17 +299,19 @@ class Landing:
         if early.returncode:
             say((early.stdout + early.stderr).strip()[:1500])
             stop("./check planted")
-        code, lines = self.all()
+        heavy = ["heavy"] if self.differs(self.main, HEAVY) else []
+        (code, lines), (failed, others) = self.all(*heavy)
         if code:
             say("\n".join(line[:250] for line in lines if re.search("suite:|TOO SLOW|FAILED|check:", line)))
             stop("./check all")
         say("\n".join(line for line in lines if "suite:" in line))
-        # Only those in changed files, and new ones. All of them run twice a day on main (Bob, 2026-12-30). They run in copies, so the others can run at the same time.
-        heavy = ["heavy"] if self.differs(self.main, HEAVY) else []
-        (failed, others), (code, lines) = self.checks(("beside", ["beside", *heavy]), ("planted", ["planted", "--changed", "main", *since]))
         say("\n".join(line[:250] for line in others if failed or re.search("^[a-z]+: (passed|nothing is kept)", line)))
         if failed:
             stop("./check beside")
+        # Only those in changed files, and new ones. All of them run twice a day on main (Bob, 2026-12-30).
+        # They run in copies, so ./check can run here meanwhile: ./land asks for that, and what has passed does not run again in the turn. If it fails here, ./land runs it alone
+        # and decides.
+        (code, lines), _ = self.checks(("planted", ["planted", "--changed", "main", *since]), ("quick", ["quick"]))
         say("\n".join(line[:300] for line in [line for line in lines if line and not line.startswith("found")][-5:]))
         if code:
             stop("./check planted")

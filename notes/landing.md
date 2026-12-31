@@ -22,7 +22,9 @@ What was for nothing:
 So since then:
 
 - `test/once.py` remembers for a day for which files a piece passed, and does not run it again for the same ones. It says how it knows what a piece can see.
-- The pieces run side by side, beside the planted mistakes, and before the turn.
+- The pieces run beside the suite and before the turn. The `./check` that `./land` asks for in the workspace runs beside the planted mistakes, before the turn too.
+- `./check web` takes 10 seconds and not 24: the one test that waits 10 seconds for a silent server waits beside the others, and the servers do not hold back small answers.
+- Only one dune at a time works in a folder (`one_dune` in `check`). The second one failed.
 - The suite itself (12 seconds) and the planted mistakes run for each landing, whatever it changed. With only notes, neither does.
 - All planted mistakes together have a lock of their own and half the copies.
 - `./check` still runs in main each time, a few seconds, though main is byte for byte what was tested: a workspace can hold something that Git does not know, and only in main

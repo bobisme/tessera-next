@@ -229,6 +229,8 @@ class Server:
     def serve(self):
         while True:
             line, _ = self.socket.accept()
+            # Else the system holds back a small answer behind the end of the handshake for 40 ms.
+            line.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             threading.Thread(target=self.one, args=(line,), daemon=True).start()
 
     def one(self, line):
@@ -369,7 +371,18 @@ WANTED = {
     **{path: BAD + "the lines in front of the answer have more than 64 KiB" for path in ["/endless-line", "/endless-lines", "/endless-early", "/endless-piece-line", "/endless-behind"]},
 }
 
+linkcheck = f"{folder}/linkcheck"
+subprocess.run([f"{ROOT}/_build/default/bin/main.exe", "build", f"{ROOT}/programs/linkcheck/src/main.tes", "-o", linkcheck], check=True)
+os.makedirs(f"{folder}/slow")
+with open(f"{folder}/slow/a.md", "w") as file:
+    file.write(f"{WEB}/silent {WEB}/words")
+# Its answer stands at the end. It takes 10 seconds, so it waits beside all others, and those only until it has asked.
+slow = subprocess.Popen([linkcheck, "--web", "a.md"], cwd=f"{folder}/slow", stdout=subprocess.PIPE, text=True)
+
 try:
+    until = time.monotonic() + 9
+    while not (asked[web.port, "/silent"] and asked[web.port, "/words"]) and time.monotonic() < until:
+        time.sleep(0.01)
     # The same answers with https and without, one after the other and all at once.
     assert not set(FIXED) - set(WANTED), set(FIXED) - set(WANTED)
     for address, limit in [(WEB, 1), (SAFE, 1), (SAFE, 50)]:
@@ -456,20 +469,22 @@ try:
     check("50 at once", " ".join(sorted(set(ask(SAFE, *["/half-second"] * 50, limit=50, within=(0.5, 2.5))))), 'Ok "waited"')
     check("one that waits does not hold up the others", " | ".join(one[:12] for one in ask(WEB, "/silent", *["/half-second"] * 4, seconds=2, limit=2, within=(1.9, 2.6))), 'TimedOut: ht | Ok "waited" | Ok "waited" | Ok "waited" | Ok "waited"')
 
-    # Signals.
+    # Signals. All wait at the same time, and then each gets its own.
+    running = []
     for address, path in [(WEB, "/silent"), (SAFE, "/silent"), (f"https://localhost:{quiet.port}", "/")]:
         for sign in [signal.SIGINT, signal.SIGTERM]:
             for limit in [1, 3]:
-                running = subprocess.Popen([PROGRAM, "20", str(limit), address, *[path] * limit], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
-                time.sleep(0.2)
-                begun = time.monotonic()
-                running.send_signal(sign)
-                out, err = running.communicate(timeout=30)
-                check(f"{sign.name} during {address}{path}, {limit} at once", f"{running.returncode} {out!r} {err!r} {time.monotonic() - begun < 0.5}", f"{-sign} 'released\\n' '' True")
+                one = subprocess.Popen([PROGRAM, "20", str(limit), address, *[path] * limit], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+                running.append((one, sign, f"{sign.name} during {address}{path}, {limit} at once"))
+    time.sleep(0.4)
+    for one, sign, what in running:
+        check(f"{what}: it still waits", str(one.poll()), "None")
+        begun = time.monotonic()
+        one.send_signal(sign)
+        out, err = one.communicate(timeout=30)
+        check(what, f"{one.returncode} {out!r} {err!r} {time.monotonic() - begun < 0.5}", f"{-sign} 'released\\n' '' True")
 
     # linkcheck, the program that asks many servers at the same time.
-    linkcheck = f"{folder}/linkcheck"
-    subprocess.run([f"{ROOT}/_build/default/bin/main.exe", "build", f"{ROOT}/programs/linkcheck/src/main.tes", "-o", linkcheck], check=True)
     notes = f"{folder}/notes"
     os.makedirs(f"{notes}/caf\udce9")
 
@@ -511,9 +526,10 @@ try:
     # 10 for each name directly, and 10 more that the other name leads to.
     out, end, _ = links(" ".join(f"{one}/held{i} {one}/to?{other}/held?{i}" for one, other in [(WEB, OTHER), (OTHER, WEB)] for i in range(10)), "--web", "a.md")
     check("two at a time for each server, also behind redirects, and both servers at the same time", f"{end}{sorted(most_held.items())}", "0 [('127.0.0.1', 2), ('all', 4), ('localhost', 2)]")
-    check("a slow one", links(f"{WEB}/silent {WEB}/words", "--web", "a.md")[0], f"a.md:1: {WEB}/silent could not be checked: no answer within 10 seconds\nno problems in 1 file\n2 addresses: 0 dead, moved unknown, 1 not checked\n")
+    check("a slow one", slow.communicate(timeout=30)[0], f"a.md:1: {WEB}/silent could not be checked: no answer within 10 seconds\nno problems in 1 file\n2 addresses: 0 dead, moved unknown, 1 not checked\n")
 finally:
     over.set()
+    slow.kill()
     subprocess.run(["rm", "-r", folder])
 
 print(f"test/web.py: {count - wrong} of {count} right")

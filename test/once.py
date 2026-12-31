@@ -88,8 +88,7 @@ def key(name):
     parts = [name, *words, os.uname().release]
     parts += [one for one in there if not unseen.match(one.split("\t", 1)[1])]
     parts += tools()
-    # TESSERA_LIMITED counts: with it ./check does not build the runtime.
-    ours = {"TESSERA_FROM", "TESSERA_BUILT", "TESSERA_FINISH_SAID", "TESSERA_TURN_SECONDS"}
+    ours = {"TESSERA_LIMITED", "TESSERA_FROM", "TESSERA_BUILT", "TESSERA_FINISH_SAID", "TESSERA_TURN_SECONDS"}
     parts += [f"{one}={value}" for one, value in sorted(os.environ.items()) if one.startswith(SETTINGS) and one not in ours]
     return hashlib.sha256("\0".join(parts).encode("utf-8", "surrogateescape")).hexdigest()
 
@@ -179,8 +178,8 @@ def is_touched(since):
 
 def build():
     """What the pieces start. Whether that went well, and what it said."""
-    for words in ["backend/build"], ["opam", "exec", "--", "dune", "build", "--root", ".", "--no-print-directory"]:
-        if words[0] != "opam" and not os.path.exists(os.path.join(ROOT, words[0])):
+    for words in ["backend/build"], ["flock", "-o", "_build/dune.lock", "opam", "exec", "--", "dune", "build", "--root", ".", "--no-print-directory"]:
+        if words[0] != "flock" and not os.path.exists(os.path.join(ROOT, words[0])):
             continue
         done = subprocess.run(words, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if done.returncode:
@@ -193,11 +192,15 @@ def run(name, this, began):
     words = PIECES[name][0]
     start = time.time()
     is_blind = PIECES[name][1] not in (None, NOTES)
+    around = {**os.environ, "TESSERA_BUILT": "1", "PYTHONDONTWRITEBYTECODE": "1"}
+    if name == "quick":
+        # As if somebody had started it alone: with these it would not build the runtime, and would set no limits.
+        around = {one: value for one, value in os.environ.items() if one not in ("TESSERA_BUILT", "TESSERA_LIMITED", "TESSERA_FROM")}
     with tempfile.TemporaryDirectory(prefix="tessera-once-") as folder:
         trace = os.path.join(folder, "trace")
         can_trace = is_blind and this and shutil.which("strace")
         traced = ["strace", "-f", "-y", "--seccomp-bpf", "-qq", "-e", "trace=%file,fchdir", "-e", "signal=none", "-o", trace] if can_trace else []
-        done = subprocess.run([*traced, "./check", *words], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env={**os.environ, "TESSERA_BUILT": "1", "PYTHONDONTWRITEBYTECODE": "1"} if name != "quick" else None)
+        done = subprocess.run([*traced, "./check", *words], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=around)
         said = done.stdout.decode(errors="replace")
         if done.returncode:
             if this:
@@ -218,6 +221,10 @@ def main():
     if not names or any(name not in PIECES for name in names):
         sys.exit(__doc__.split("\n\n")[0])
     good = True
+    # Before the time is taken: a new folder counts as a change.
+    if not os.path.isdir(os.path.join(ROOT, "_build")):
+        os.makedirs(os.path.join(ROOT, "_build"), exist_ok=True)
+        time.sleep(0.05)
     # First the keys, then the build: a commit in between must not count as tested. The clock of files is a little behind.
     began, todo = time.time() - 0.02, []
     for name in names:
@@ -232,6 +239,8 @@ def main():
         good, said = build()
         if not good:
             sys.exit(f"{said}\nthe build: FAILED")
+        # ./finish waits for this line before it starts the suite, which keeps dune busy.
+        print("built", flush=True)
     with concurrent.futures.ThreadPoolExecutor(len(todo)) as pool:
         for work in concurrent.futures.as_completed([pool.submit(run, name, this, began) for name, this in todo]):
             fine, said = work.result()
