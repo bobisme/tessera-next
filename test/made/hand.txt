@@ -253,6 +253,50 @@ go(n: I64, t: I64) → I64 ← if n = 0 then t else go(n - 1, t + use1(n) + y(n)
 main(input: String) → String ← f"{go(10, length(input)) + w(1, 2)}"
 -- line 4 Y: new 20, of bytes 40, returned 20, saved 20, drop 20
 
+== in words: a case in a case, as a step gives back a value and a state, the end or an error
+type State ← ⟨n: I64, sum: I64⟩
+step(s: State) → Result (Option (I64, State)) String ←
+  if s.n > 1000 then step(⟨..s, n: s.n - 1000⟩) else if s.n < 0 then Err("below") else if s.n = 0 then Ok(None) else Ok(Some((s.n, ⟨..s, n: s.n - 1⟩)))
+go(s: State) → Result I64 String ← match step(s)?
+  Some((n, next)) → go(⟨..next, sum: next.sum + n⟩)
+  None → Ok(s.sum)
+main(input: String) → String ← match go(⟨n: 10, sum: length(input)⟩)
+  Ok(n) → f"{n}"
+  Err(why) → why
+
+== in words: an Option in an Option in a record, as the state of a loop
+type Slot ← ⟨count: I64, held: Option (Option I64)⟩
+go(slot: Slot, n: I64) → I64 ←
+  if n = 0 then slot.count
+  else match slot.held
+    None → go(⟨..slot, held: Some(None)⟩, n - 1)
+    Some(None) → go(⟨..slot, held: Some(Some(n))⟩, n - 1)
+    Some(Some(k)) → go(⟨count: slot.count + k, held: None⟩, n - 1)
+main(input: String) → String ← f"{go(⟨count: length(input), held: None⟩, 10)}"
+
+== in words: nine words are too many with a case in a case, so the largest part becomes an object, and nothing else
+type Four ← ⟨a: I64, b: I64, c: I64, d: I64⟩
+type Two ← ⟨e: I64, f: I64⟩
+step(n: I64) → Result (Option (Two, Four, I64)) String ←
+  if n > 1000 then step(n - 1000) else if n < 0 then Err("below") else if n = 0 then Ok(None) else Ok(Some((⟨e: n, f: 1⟩, ⟨a: n, b: 2, c: 3, d: n⟩, n - 1)))
+go(n: I64, sum: I64) → I64 ← match step(n)
+  Ok(Some((two, four, next))) → go(next, sum + two.e × two.f + four.a × four.b + four.c × four.d)
+  Ok(None) → sum
+  Err(why) → length(why)
+main(input: String) → String ← f"{go(10, length(input))}"
+-- line 4 Four: new 10, of bytes 40, returned 10, saved 10, drop 10
+
+== in words: by its address a function gives one word, so there all of it is made
+apply(f: I64 → Result (Option (I64, I64)) String, n: I64, total: I64) → I64 ← match f(n)
+  Ok(Some((a, b))) → apply(f, n - 1, total + a + b)
+  Ok(None) → total
+  Err(why) → length(why)
+main(input: String) → String ← f"{apply(n ↦ if n = 0 then Ok(None) else Ok(Some((n, length(input)))), 10, 0)}"
+-- line 5 Option: new 10, of bytes 24, through 10
+-- line 5 Result: new 10, of bytes 24, through 10, drop 10
+-- line 5 function: new 1, of bytes 24, shared 1, dup 11, drop 1
+-- line 5 tuple: new 10, of bytes 24, through 10
+
 == a length in a type is proven, so nothing is kept for it: the array has one holder and is changed in its place
 step(xs: Array I64 [n], i: I64) → Array I64 [n] ← update(xs, modulo(i, max(1, length(xs))), x ↦ x + 1)
 go(xs: Array I64 [n], i: I64[0..]) → Array I64 [n] ← if i = 0 then xs else go(step(xs, i), i - 1)
@@ -538,3 +582,43 @@ main(input: String) → String ←
 -- line 1 array: new 10
 -- line 1 items: new 10
 -- line 5 function: new 1, of bytes 24, kept 1, dup 30, drop 21
+
+== in words: a pair that is only handed on has at most three words, so what stands in its Option becomes an object, and nothing else
+weigh(v: (Option (I64, I64), I64), n: I64) → I64 ←
+  if n > 100 then weigh(v, n - 100)
+  else match v
+    (Some((a, b)), k) → a + b + k + n
+    (None, k) → k - n
+go(i: I64, sum: I64) → I64 ← if i = 0 then sum else go(i - 1, sum + weigh((if remainder(i, 5) = 0 then None else Some((i, 2)), i), remainder(i, 7)))
+main(input: String) → String ← f"{go(10, 0)}"
+-- line 6 tuple: new 8, of bytes 24, at once 8, drop 8
+
+== in words: the state of a loop that is handed on beside an Option stays in words, though that line never runs
+type State ← ⟨sum: I64, count: I64⟩
+weigh(v: (Option I64, State), n: I64) → I64 ←
+  if n > 100 then weigh(v, n - 100)
+  else match v
+    (Some(a), s) → a + s.sum + n
+    (None, s) → s.count
+go(i: I64, s: State) → I64 ←
+  if i = 0 then s.sum + s.count
+  else if s.sum < 0 then weigh((Some(i), s), i)
+  else go(i - 1, ⟨sum: s.sum + i, count: s.count + 1⟩)
+main(input: String) → String ← f"{go(10, ⟨sum: length(input), count: 0⟩)}"
+
+== in words: four marks are four numbers, so one part of the value becomes an object, and not all of it
+type E ← P | Q | R
+type T ← Nums(I64, I64, I64, I64) | Marks(E, E, E, E, (I64, I64, I64, I64, I64))
+made(n: I64) → T ←
+  if n > 1000 then made(n - 1000)
+  else if remainder(n, 2) = 0 then T.Nums(n, 1, 2, 3)
+  else T.Marks(if remainder(n, 3) = 0 then P else Q, Q, if remainder(n, 5) = 0 then R else P, Q, (n, 2, 3, 4, 5))
+mark(e: E) → I64 ← match e
+  P → 1
+  Q → 2
+  R → 3
+go(i: I64, sum: I64) → I64 ← if i = 0 then sum else match made(i)
+  Nums(a, b, c, d) → go(i - 1, sum + a + b + c + d)
+  Marks(a, b, c, d, (e, f, g, h, k)) → go(i - 1, sum + mark(a) + mark(b) + mark(c) + mark(d) + e + f + g + h + k)
+main(input: String) → String ← f"{go(10, length(input))}"
+-- line 6 tuple: new 5, of bytes 48, returned 5, saved 5, drop 5

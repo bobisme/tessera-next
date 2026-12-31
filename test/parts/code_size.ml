@@ -44,6 +44,26 @@ let one_field_for_each_arm () =
   let small = size 50 and large = size 200 in
   check "a field for each arm: the code grows with the fields, not with their square" ~got:(string_of_bool (large < 5 * small)) ~wanted:"true"
 
+(* With more fields than registers all of them become objects. One after the other, with all words counted anew for each, that took 1.6 s for 1,000 fields. The words that OCaml
+   allocates are the same number each time, and they grow with the work. *)
+let many_cases_in_a_record () =
+  let work n =
+    let all sep one = String.concat sep (List.init n one) in
+    let look i = Printf.sprintf "look%d(r: R) → I64 ← match r.f%d\n  Some(Some(k)) → k\n  Some(None) → 2\n  None → 1\n" i i in
+    let text =
+      Printf.sprintf "type R ← ⟨%s⟩\nstep(r: R, n: I64) → R ← if n = 0 then r else step(⟨..r, f0: Some(Some(n))⟩, n - 1)\n%smain(input: String) → String ←\n  r ← step(⟨%s⟩, length(input))\n  f\"{sum([%s])}\"\n"
+        (all ", " (Printf.sprintf "f%d: Option (Option I64)")) (all "" look) (all ", " (Printf.sprintf "f%d: None")) (all ", " (Printf.sprintf "look%d(r)"))
+    in
+    match mistakes "p.tes" text with
+    | Error found -> check "many cases in a record" ~got:found ~wanted:"a good program"; 0.0
+    | Ok program ->
+        let before = Gc.minor_words () in
+        ignore (Lower.run program);
+        Gc.minor_words () -. before
+  in
+  let small = work 40 and large = work 160 in
+  check "many cases in a record: the work grows with them, not with their square" ~got:(string_of_bool (large < 5.0 *. small)) ~wanted:"true"
+
 (* The same where an arm changes one field: 400 of them were 30 MB. A record of few words is made anew, which takes less time than the call; so is one that gets a new array,
    since the old one goes first then. *)
 let one_change_for_each_arm () =
@@ -129,4 +149,4 @@ let known_functions () =
     ~got:(Printf.sprintf "%d %d, %d %d, %d %d" (copies ~of_:"large" (large 40)) (copies ~others:130 ~of_:"large" (large 340)) (copies (taken 20)) (copies (taken 30)) (copies ~others:40 (nested 30)) (copies ~others:40 (nested 45)));
   check "the name of the original" ~got:(String.concat ", " (List.map Core.original [ "over ~12"; "over ~12, the body of over"; "a ~ b"; "~7"; "over ~3 ~45" ])) ~wanted:"over, over, the body of over, a ~ b, ~7, over"
 
-let () = part __FILE__ ~side:"stops" (fun () -> known_functions (); proven_lengths (); calls_in_two_places (); handed_on (); one_field_for_each_arm (); one_change_for_each_arm ())
+let () = part __FILE__ ~side:"stops" (fun () -> known_functions (); proven_lengths (); calls_in_two_places (); handed_on (); one_field_for_each_arm (); one_change_for_each_arm (); many_cases_in_a_record ())

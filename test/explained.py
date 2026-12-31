@@ -17,16 +17,18 @@ count, seed = int(words[0]) if words else 300, os.environ.get("SEED", "1")
 bad = 0
 
 
-def run(title, command, text=None, quiet=False, cwd=None):
+def run(title, command, text=None, quiet=False, cwd=None, env=None):
     global bad
     print(title, flush=True)
-    done = subprocess.run(command, input=text, text=True, cwd=cwd, stdout=subprocess.DEVNULL if quiet else None)
+    done = subprocess.run(command, input=text, text=True, cwd=cwd, stdout=subprocess.DEVNULL if quiet else None, env={**os.environ, **(env or {})})
     bad |= done.returncode != 0
 
 
 with own_folder.folder("explained") as folder:
     run("programs that share arrays", [sys.executable, f"{here}/test/shared_programs.py", seed, str(count), f"{folder}/shared"])
     run("", [judge, "--loops", f"{folder}/shared"])
+    # With copies for known functions some functions count only for main. Without them each one is compared by itself.
+    run("the same, no function known", [judge, "--loops", f"{folder}/shared"], env={"TESSERA_KNOWN": "0"})
     os.mkdir(f"{folder}/loops")
     run("loops over commands", [sys.executable, f"{here}/test/state_loops.py", seed, str(max(1, count // 2)), "--keep", f"{folder}/loops", "--every"], quiet=True)
     run("", [judge, "--loops", f"{folder}/loops"])

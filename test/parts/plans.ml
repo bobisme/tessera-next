@@ -473,4 +473,16 @@ let small () =
   let found = Small_plans.look 1 2500 in
   check "random small plans: what is said of them, and what happens" ~wanted:"as it should be" ~got:(if Small_plans.is_good found then "as it should be" else Small_plans.said found)
 
-let () = part __FILE__ ~side:"small ones" (fun () -> on_one_way (); if planted <> None || not everything then small (); holds (); values (); parts (); ways (); functions (); zeros (); tables (); skipped (); twice (); layouts (); marked (); runtime_table ())
+(* The table that Flat gives for cases in cases, in a program with all kinds of them. Asked for here, since ./check planted runs without TESSERA_CHECK_PLAN. *)
+let cases_in_cases () =
+  match mistakes "nested_cases.tes" (Build.read_file "good/nested_cases.tes") with
+  | Error found -> check "cases in cases" ~got:found ~wanted:"a good program"
+  | Ok program ->
+      let { Lower.code; last } = Lower.tests_lowered program in
+      let next = ref last and shapes = Planned.no_shapes () in
+      let plan = Memory.placed ~shapes code (fun () -> incr next; !next) in
+      let nested = Hashtbl.fold (fun _ all n -> if List.exists (fun one -> List.exists (fun shape -> List.length shape.numbers > 1) one.shapes) all then n + 1 else n) in
+      check "cases in cases travel as words" ~got:(string_of_bool (nested shapes.of_params (nested shapes.of_results 0) > 4)) ~wanted:"true";
+      check "the plan of cases in cases" ~got:(match Plan_check.faults ~shapes plan with [] -> "" | first :: _ -> first) ~wanted:""
+
+let () = part __FILE__ ~side:"small ones" (fun () -> on_one_way (); if planted <> None || not everything then small (); holds (); values (); parts (); ways (); functions (); zeros (); tables (); skipped (); twice (); layouts (); marked (); runtime_table (); cases_in_cases ())

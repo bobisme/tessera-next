@@ -87,3 +87,23 @@ src/plan_check.ml
 src/plan_check.ml
 --                   let is_open one = List.compare_length_with (Counts.find one box) 1 > 0 in
 ++                   let is_open one = List.compare_length_with (Counts.find one box) 1 < 0 in
+
+== the table of shapes: the objects of a case in a case are missing
+src/flat.ml
+-- (numbers @ more, objects @ others)
+++ (numbers @ more, objects @ List.filter (fun _ -> false) others)
+
+== the table of shapes: the number of a case in a case is missing
+src/flat.ml
+-- (numbers @ more, objects @ others)
+++ (ignore more; numbers, objects @ others)
+
+== the table of shapes: a case in a tuple is missing
+src/flat.ml
+-- List.rev_append (shaped part first) found
+++ List.rev_append (List.filter (fun _ -> false) (shaped part first)) found
+
+== the table of shapes: a case in a case has only its first shape
+src/flat.ml
+-- let own = List.map moved (shapes_in part) in
+++ let own = [ moved (List.hd (shapes_in part)) ] in

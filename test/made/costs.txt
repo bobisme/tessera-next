@@ -44,28 +44,20 @@
        1  text in the entry
 
 == rows
-   25774  new in all
-  779381  bytes
-   10181  dup
-   16581  drop
-   11143  taken apart
+   17732  new in all
+  586373  bytes
+   10178  dup
+   15583  drop
+    4098  taken apart
        0  arrays copied
      820  arrays that moved to grow
     3018  text in csv.cell
     2000  array in csv.taken
     2000  items in csv.taken
     2000  text in Array.mapFrom, joined
-    1021  Option in Stream.from, a lambda
     1021  text in String.linesFrom
     1021  text in String.trim
-    1021  tuple in Stream.from, a lambda
-    1000  Option in csv.fromCsvRows, a lambda
-    1000  Option in csv.take
-    1000  Sale in csv.readRow
     1000  csv.Row in csv.rowsFrom
-    1000  csv.Row in csv.take
-    1000  tuple in csv.fromCsvRows, a lambda
-    1000  tuple in csv.take
      800  array in String.split
      800  array in String.table
      800  items in String.splitFrom
@@ -140,11 +132,11 @@
        1  text in the entry
 
 == tickets
-    6933  new in all
-  265365  bytes
+    6932  new in all
+  265341  bytes
    10947  dup
-   13520  drop
-    1636  taken apart
+   13320  drop
+    1635  taken apart
        0  arrays copied
       10  arrays that moved to grow
     1700  JsonMember in Json.member
@@ -167,14 +159,14 @@
      100  Option in Json.readOption
      100  tuple in Array.mapFrom
        6  items in Array.foldFrom, joined
-       4  text in main
+       3  text in main
        2  Option in readFlags
        2  array in pick
        2  array in readFlags
        1  Request in readRequest
-       1  Result in main
        1  array in main
        1  array in report
        1  items in main
        1  items in pick
        1  items in report
+       1  text in readRequest

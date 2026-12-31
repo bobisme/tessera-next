@@ -13,10 +13,21 @@ src/clif.ml
 --   if Table.find s.n.kinds v <> Maybe then act s name
 ++   if Table.find s.n.kinds v <> Raw then act s name
 
-== a case in a case is in words too
+== whoever has tested the outer case looks into the words of the inner one
 src/flat.ml
---     each (inner (fun part -> if in_words part && not (is_product part) then whole part));
-++     each (inner (fun part -> if in_words part && (find part).parts = [] then whole part));
+--   if not (is_product n) then List.take 1 words
+++   if not (is_product n) then words
+
+== a word that only one inner case has counts as there in all of them
+src/flat.ml
+--       let is_there i = List.for_all (fun kinds -> List.nth_opt kinds i = Some Ref) references in
+++       let is_there i = List.for_all (fun kinds -> List.nth_opt kinds i <> None) references in
+
+== the words are counted once, and not again when a part has become an object
+src/flat.ml
+--     n.whole <- true;
+--     incr time;
+++     n.whole <- true;
 
 == more words than there are registers
 src/flat.ml
@@ -56,3 +67,8 @@ src/flat.ml
 --       Table.reset w.names;
 --       Table.reset w.values;
 ++       Table.reset w.values;
+
+== a part that nobody makes or reads is forgotten
+src/flat.ml
+-- Reference part when (find part).parts = [] -> whole part
+++ Reference part when (find part).parts = [] -> ignore part

@@ -242,8 +242,9 @@ let forms = [ "whole"; "guard"; "row"; "failing"; "fromStart"; "steps"; "swapped
 (* Its very words, for the forms in which programs copy. Not in the usual suite, which has no room for it: 200 M instructions. And what it says of the library. *)
 let words folder (file, names) =
   (* `loop` in ways.tes would get a copy for each of its thirteen functions. A function that is too large for that has none. *)
+  let before = !Known.on in
   if file = "ways" then Known.on := false;
-  Fun.protect ~finally:(fun () -> Known.on := true) @@ fun () ->
+  Fun.protect ~finally:(fun () -> Known.on := before) @@ fun () ->
   let path = Filename.concat folder (file ^ ".tes") and wanted = Filename.concat folder (file ^ ".txt") in
   if Sys.file_exists wanted then
     let text = Build.read_file path in
@@ -329,6 +330,7 @@ let () =
           done
       | [ "--loops"; folder ] ->
           all_ways := Filename.basename folder = "explained";
+          only_without_copies := not !all_ways;
           List.iter (words folder) [ ("forms", forms); ("callers", [ "bump"; "twice"; "process"; "marked"; "raised"; "filled" ]); ("ways", [ "main"; "again" ]) ];
           if !all_ways then large ();
           Array.iter (fun file -> if Filename.check_suffix file ".tes" then let path = Filename.concat folder file in judge path (Build.read_file path) [ "0"; "7"; "40" ]) (Sys.readdir folder);

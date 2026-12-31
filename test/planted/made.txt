@@ -185,6 +185,22 @@ src/known.ml
 --     List.iter (fun copy -> if copy.whole then spread copy) t.all;
 ++     ignore spread;
 
+== of a value with too many words any part becomes an object, not the largest one
+src/flat.ml
+-- when (in_case, size part) < largest -> ()
+++ when (not in_case, - size part) < largest -> ()
+
+== a case in a case is an object
+src/flat.ml
+--   each (fun n -> let n = find n in if holds_itself n then whole n);
+++   each (fun n -> let n = find n in if holds_itself n then whole n);
+++   each (fun n -> List.iter (fun (_, words) -> Array.iter (function Reference part when in_words part && not (is_product part) -> whole part | _ -> ()) words) (find n).parts);
+
+== a value that is only handed on becomes an object, and not the case in it
+src/flat.ml
+--     give_up few (fun n -> not (find n).renewed);
+++     List.iter whole (those (fun n -> size n > few && not (find n).renewed));
+
 == the places of the cells are copied for each row
 lib/prelude.tes
 --   reader ← ⟨..reader, marks: []⟩
@@ -194,3 +210,13 @@ lib/prelude.tes
 lib/prelude.tes
 -- csv.row(text, size, i, line, line, before, 0)?
 ++ csv.row(text, size, i, line, line, [], 0)?
+
+== of a value with too many words the state of a loop becomes an object, and not the case beside it
+src/flat.ml
+--       List.iter (fun (_, words) -> Array.iter (function Reference part when in_words part && not (List.memq (find part) !seen) -> one (in_case || not (is_product part)) (find part) | _ -> ()) words) parts
+++       List.iter (fun (_, words) -> Array.iter (function Reference part when in_words part && not (List.memq (find part) !seen) -> ignore in_case; one false (find part) | _ -> ()) words) parts
+
+== a part that is only the number of its case counts as an object
+src/flat.ml
+-- Reference part -> in_words part && size part = 1 && kinds_of part = [ Raw ] in
+++ Reference part -> in_words part && size part = 0 in

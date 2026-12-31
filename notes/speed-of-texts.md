@@ -67,7 +67,7 @@ Cycles a row by purpose, from samples of a table of 4 million rows, three runs o
 
 Next, calculated from the counted instructions, none of it tried:
 
-- **A case in a case in words** (bn-3ay4): `Ok(Some((row, state)))` is three objects. 4 of the 12 a row would go: about 65 cycles, and more in `programs/query`, where 40 of 65 are of this kind.
+- **A case in a case in words** (bn-3ay4): `Ok(Some((row, state)))` is three objects. 4 of the 12 a row would go: about 65 cycles, and more in `programs/query`, where 40 of 65 are of this kind. **Done on 2026-12-31**, see at the end.
 - **Numbers in one pass** (bn-w3oq): `F64.parse` checks the form in Tessera, and Rust reads it once more: about 75 cycles. **Done on 2026-12-31**, see below.
 - **One array for the places of the cells** (bn-3ber) instead of a new one for each row, which grows once: about 70 cycles. **Done on 2026-12-31**, see below.
 
@@ -95,3 +95,28 @@ for each row.
 - **Which cells count:** `width` in `csv.Found`. Behind them old places can stand, so nobody may ask for the length of `marks`.
 - **Slower:** rows with 1,000 and more columns, 10 % more instructions, since each place is written with a check of its own. The same at 100 columns, 14 to 22 % fewer at 3 to 10.
 - **Checked:** the reviewer read 1.4 million random tables, right and wrong ones, in 28 ways each, before and after: no difference.
+
+## All three together (2026-12-31, with cases in cases in words, bn-3ay4)
+
+Ten runs of each in turns, the best of each, on a machine with much other work (load 54 to 84, so Rust too took 323 cycles instead of 274). "Before" is `main` at 2a9071b3.
+All three gave the same output, byte for byte.
+
+| `tstat`, 72.5 million rows | time | memory | instructions a row | cycles a row |
+|---|---:|---:|---:|---:|
+| before | 15.9 s | 0.62 GB | 4,139 | 1,031 |
+| after | 10.5 s | 0.60 GB | 3,282 | 697 |
+| Rust | 5.0 s | 0.60 GB | 1,357 | 323 |
+
+| `query`, 500,000 rows in 500 groups | time | memory | instructions a row | cycles a row |
+|---|---:|---:|---:|---:|
+| before | 0.42 s | 3.9 MB | 16,758 | 4,138 |
+| after | 0.36 s | 3.9 MB | 14,682 | 3,548 |
+| Rust | 0.06 s | 2.2 MB | 2,809 | 525 |
+
+The question was `select city, count(*), avg(price), sum(sold) from sales group by city`. The version in Rust (in `~/.cache/tstat-speed`, beside the scripts) can answer only this
+one: it reads the file twice and finds the kinds by the same rules, but has neither a plan nor an interpreter. So it is a lower bound.
+
+**What is largest now**, in per cent of the cycles, from three samples of each on that busy machine:
+
+- **`tstat`:** cut the rows 24 to 34, objects 14 to 17, read lines and check UTF-8 11 to 13, find the group 10 to 13, texts to numbers 10 to 11.
+- **`query`:** objects about 30, `tes_free` alone 15. It makes about 47 a row, and 6 of them are the Option of `get(row, i)` (`notes/allocations.md`).

@@ -73,3 +73,8 @@ backend/runtime/src/memory.rs
 backend/object/src/memory.rs
 --             lists.free[list] = unsafe { *(first as *mut *mut u8) };
 ++             let _ = unsafe { *(first as *mut *mut u8) };
+
+== a record with many cases gives them up one after the other
+src/flat.ml
+-- if least n > room then n else Option.value
+++ if least n > 1000000 then n else Option.value

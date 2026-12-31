@@ -89,7 +89,22 @@ In the order of the second reader, and I agree: the first two change only the co
    one step with the inner tuple, since 1.07 M of the 1.43 M returned tuples sit in another object.
 
 **Steps 1 and 3 are done** (`bn-39s`, `not_made` in `src/memory.ml` and `src/flat.ml`; the tables above are from before). Step 3 takes 5.1 to 5.8 % of the checker's instructions,
-10.7 % of those of birds and 3.5 % of those of tickets. Not reached: functions that are handed over as values, and a case inside of a case, as in the JSON reader.
+10.7 % of those of birds and 3.5 % of those of tickets. Not reached: functions that are handed over as values.
+
+**A case in a case** travels in words too since 2026-12-31 (`bn-3ay4`), as does one in a tuple or a record. `Ok(Some((row, state)))` was three objects.
+
+- **Form:** each case keeps its own number. `Result (Option (row, state)) String` is ⟨0, 1, row, state⟩, ⟨0, 0, nothing, nothing⟩ or ⟨1, 0, text, nothing⟩.
+- **Who may look into a word:** after the test of the outer case nobody knows yet what the words of the inner one are. In the example the third is a row, nothing, or a text.
+  So `Sure` names only what is there in every inner case (`certain` in `src/flat.ml`). `./check random nested` looks for mistakes there.
+- **At most 8 words**, since a ninth has no register. Then one part becomes an object, then the next one, until 8 are enough: first cases and what stands in
+  them, the largest first, which were objects before too. A tuple beside them may be the state of a loop, and then each round would make a new one.
+- **At most 3 words for a value that is only handed on**, as before, and by the same rule: `(Option (I64, I64), I64)` keeps its Option in words and makes the pair in it.
+  If all of it became an object, a program that hands it on 1,000 times would need 26 % more instructions than without cases in cases.
+- **More copies of arrays, rarely:** 2 of 27,200 random functions, against 203 with fewer (`bn-ncb5`).
+- **A function that only the run chooses** gives one word, as before, so there all of it is made.
+- **What it brings:** 5 of 15 objects a row in `tstat`, and 5 of 33 a row and pass in `query`. Cycles: 13 % and 3 % fewer. Builds of ten programs: -1.4 to +0.4 %.
+
+**What is left in `query`:** `get(row, i)` makes its Option, 6 a row, since all that flows into each other is one group, and one place in the program stores an `Option String`.
 
 Records on their own bring nothing: more than half are made in place already, and most of the rest is kept.
 

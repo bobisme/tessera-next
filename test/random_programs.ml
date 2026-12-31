@@ -1036,6 +1036,7 @@ let own, title, program =
   match Sys.argv.(1) with
   | "held" -> ("held-", " about who holds what", Holders.program)
   | "handed" -> ("handed-", " about functions that are handed on", Handed.program)
+  | "nested" -> ("nested-", " about cases in cases", Nested.program)
   | _ -> ("", "", program)
 
 let words = if own = "" then Sys.argv else Array.append [| Sys.argv.(0) |] (Array.sub Sys.argv 2 (Array.length Sys.argv - 2))

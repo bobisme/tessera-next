@@ -8,10 +8,14 @@
    gives one back, or makes a new one where it got one: a state that changes.
 
    Needed whole is what goes into an object that is made, into an array or into the runtime, or to a function that is called by its address.
-   A tuple or a record in a case or a tuple may be in words along with it, as in Ok((value, state)); a case in a case is not.
+   What stands in a case, a tuple or a record may be in words along with it, as in Ok((value, state)) or Ok(Some((value, state))).
 
    In words, a case has its number first, then numbers and references, each as many as the case with the most of them: Ok((value, state))
-   and Err(text) are ⟨0, value, state⟩ and ⟨1, text, nothing⟩. *)
+   and Err(text) are ⟨0, value, state⟩ and ⟨1, text, nothing⟩. A case in it has its own number among the numbers: Ok(Some((value, state))), Ok(None) and Err(text)
+   are ⟨0, 1, value, state⟩, ⟨0, 0, nothing, nothing⟩ and ⟨1, 0, text, nothing⟩. So whoever has tested only the outer case knows nothing yet of the words of the inner one:
+   see `certain`.
+
+   A value that would have more than `most` words gives one part to the memory, as one object, and then the next one: see `largest_part`. *)
 
 open Core
 
@@ -28,14 +32,15 @@ type node = {
   mutable renewed : bool; (* does a function give one back, or make one where it got one? *)
   mutable parts : (int * word array) list; (* the words of each case behind its number, or of a tuple with the key `product` *)
   mutable made_as : mark;
-  mutable kinds : kind list; (* of all words, once it is decided; [] before *)
+  mutable kinds : kind list option; (* of all words, as they were found at the time `counted`. None: too many *)
+  mutable counted : int;
   mutable listed : bool; (* see `decide` *)
 }
 
 and word = Number | Reference of node
 
 let product = -1
-let node () = { up = None; whole = false; asked = false; renewed = false; parts = []; made_as = nowhere; kinds = []; listed = false }
+let node () = { up = None; whole = false; asked = false; renewed = false; parts = []; made_as = nowhere; kinds = None; counted = 0; listed = false }
 
 let rec find n =
   match n.up with
@@ -45,10 +50,14 @@ let rec find n =
       if top != up then n.up <- Some top;
       top
 
+(* What was counted of the words before the last value became whole holds no more. *)
+let time = ref 1
+
 let rec make_whole n =
   let n = find n in
   if not n.whole then (
     n.whole <- true;
+    incr time;
     List.iter (fun (_, words) -> Array.iter (function Reference n -> make_whole n | Number -> ()) words) n.parts)
 
 let rec unify a b =
@@ -203,11 +212,17 @@ let in_words n = not (find n).whole
 
 exception Large
 
-(* How the words of a case are arranged: the kinds of all, and which of them those of each case are. `Large`: more than `most`, but only before all is
-   decided. With a record in a record in a record they could double each time, so nobody counts further. *)
+(* The kinds of all words. `Large`: more than `most`, but only before all is decided. With a record in a record in a record they could double each time, so nobody counts
+   further, and nobody counts the same one twice until another value becomes whole. *)
 let rec kinds_of n =
   let n = find n in
-  if n.kinds <> [] then n.kinds else
+  if n.counted <> !time then (
+    let found = match count_kinds n with kinds -> Some kinds | exception Large -> None in
+    n.kinds <- found;
+    n.counted <- !time);
+  match n.kinds with Some kinds -> kinds | None -> raise Large
+
+and count_kinds n =
   let of_words words =
     let add (count, found) word =
       let kinds = match word with Number -> [ Raw ] | Reference n when in_words n -> kinds_of n | Reference _ -> [ Ref ] in
@@ -220,21 +235,32 @@ let rec kinds_of n =
   match n.parts with
   | [ (key, words) ] when key = product -> of_words words
   | cases ->
-      let count kind words = List.length (List.filter (( = ) kind) (of_words words)) in
-      let references = List.map (fun (_, words) -> List.length (List.filter is_object (of_words words))) cases in
-      let largest = List.fold_left max 0 in
-      let fewest = List.fold_left min max_int references in
-      (Raw :: List.init (largest (List.map (fun (_, words) -> count Raw words) cases)) (fun _ -> Raw)) @ List.init (largest references) (fun i -> if i < fewest then Ref else Maybe)
+      let references, numbers = List.split (List.map (fun (_, words) -> List.partition is_object (of_words words)) cases) in
+      let largest all = List.fold_left (fun most one -> max most (List.length one)) 0 all in
+      (* A case in this one may itself have no use for a word. *)
+      let is_there i = List.for_all (fun kinds -> List.nth_opt kinds i = Some Ref) references in
+      (Raw :: List.init (largest numbers) (fun _ -> Raw)) @ List.init (largest references) (fun i -> if is_there i then Ref else Maybe)
 
 let size n = try List.length (kinds_of n) with Large -> most + 1
+
+(* So many words are left if all parts are objects, but those that are one number: a case of which nobody needs more than which one it is. *)
+let least n =
+  let is_number = function Number -> true | Reference part -> in_words part && size part = 1 && kinds_of part = [ Raw ] in
+  match (find n).parts with
+  | [ (key, words) ] when key = product -> Array.length words
+  | cases ->
+      let numbers words = Array.fold_left (fun count word -> if is_number word then count + 1 else count) 0 words in
+      let largest count = List.fold_left (fun most (_, words) -> max most (count words)) 0 cases in
+      1 + largest numbers + largest (fun words -> Array.length words - numbers words)
 
 let decide nodes =
   let changed = ref true and nodes = ref nodes in
   let whole n = if in_words n then (make_whole n; changed := true) in
-  let inner f n = List.iter (fun (_, words) -> Array.iter (function Reference n -> f n | Number -> ()) words) (find n).parts in
   let each f = List.iter (fun n -> if in_words n then f n) !nodes in
   (* What nobody takes apart is not made for nothing: its words would only be put aside. *)
   each (fun n -> if (find n).parts = [] || (not (find n).asked) || not !on then whole n);
+  (* A part that is neither made nor read anywhere has no variable, so it is not among `nodes`: Err((n, text)) of a function that gives only Ok, with a caller that asks for n. *)
+  each (fun n -> List.iter (fun (_, words) -> Array.iter (function Reference part when (find part).parts = [] -> whole part | _ -> ()) words) (find n).parts);
   (* Only a few are left. Each group once. *)
   let left n =
     let n = find n in
@@ -249,21 +275,32 @@ let decide nodes =
     go n
   in
   each (fun n -> let n = find n in if holds_itself n then whole n);
+  (* The largest part of `n` that has no other part in words and more than one word. First come cases in `n` and what stands in them: they are made anew each time, while a tuple
+     beside them may be the state of a loop, of which each round would then make an object. Of two that are as large the last one: that does not hang on the order of `nodes`. *)
+  let largest_part n =
+    let seen = ref [] and best = ref None in
+    let rec go in_case n =
+      let parts = List.sort (fun (a, _) (b, _) -> Int.compare a b) (find n).parts in
+      List.iter (fun (_, words) -> Array.iter (function Reference part when in_words part && not (List.memq (find part) !seen) -> one (in_case || not (is_product part)) (find part) | _ -> ()) words) parts
+    and one in_case part =
+      seen := part :: !seen;
+      if List.exists (fun (_, words) -> Array.exists (function Reference part -> in_words part | Number -> false) words) part.parts then go in_case part
+      else match !best with Some (_, largest) when (in_case, size part) < largest -> () | _ -> if size part > 1 then best := Some (part, (in_case, size part))
+    in
+    go false n;
+    Option.map fst !best
+  in
   while !changed do
     changed := false;
-    each (inner (fun part -> if in_words part && not (is_product part) then whole part));
     (* `nodes` stand in the order of a hash table, which is another one after each edit. So all that a step changes is found before it changes anything. *)
     let those test = List.filter (fun n -> in_words n && test n) !nodes in
     let has_inner test n = List.exists (fun (_, words) -> Array.exists (function Reference n -> in_words n && test n | Number -> false) words) (find n).parts in
-    if not !changed then List.iter whole (those (fun n -> size n > few && not (find n).renewed));
-    if not !changed then
-      (* The innermost first: with an object in it, the one around it may fit. *)
-      let large n = size n > most in
-      let full, alone = List.partition (has_inner (fun _ -> true)) (those (fun n -> large n && not (has_inner large n))) in
-      List.iter (inner whole) full;
-      List.iter whole alone
-  done;
-  each (fun n -> n.kinds <- kinds_of n)
+    (* One that has too many words even with all parts as objects goes at once: a record with 1,000 parts would give them up one by one. *)
+    let give_up room test = List.iter whole (List.map (fun n -> if least n > room then n else Option.value (largest_part n) ~default:n) (those (fun n -> size n > room && test n))) in
+    give_up few (fun n -> not (find n).renewed);
+    (* The innermost first: with an object in it, the one around it may fit. *)
+    if not !changed then give_up most (fun n -> not (has_inner (fun part -> size part > most) n))
+  done
 
 (* ---- 3. words in place of objects ---- *)
 
@@ -318,14 +355,40 @@ let filled n key leaves k =
   in
   k (List.mapi word all)
 
-(* The value of this group, whose words stand from `first` on: all cases that somebody makes or takes apart, with their words. *)
-let shaped n first =
+(* All shapes of a value of this group: the values of its numbers of cases, and its words that are objects. A case in a case has its number only where the outer one is there;
+   its place is another number, or 0, in the others. *)
+let rec shapes_in n =
   let n = find n in
-  if is_product n then []
-  else
-    let all = Array.of_list (kinds_of n) in
-    let one (key, _) = { numbers = [ (0, Int64.of_int key) ]; there = List.filter (fun i -> all.(i) = Maybe) (List.concat (fst (arranged n key))) } in
-    [ { first; last = first + Array.length all - 1; shapes = List.map one n.parts } ]
+  let one (key, words) =
+    let with_word shapes (word, places) =
+      match (word, places) with
+      | Number, _ -> shapes
+      | Reference part, _ when in_words part ->
+          let at = Array.of_list places in
+          let moved (numbers, objects) = (List.map (fun (i, value) -> (at.(i), value)) numbers, List.map (fun i -> at.(i)) objects) in
+          let own = List.map moved (shapes_in part) in
+          List.concat_map (fun (numbers, objects) -> List.map (fun (more, others) -> (numbers @ more, objects @ others)) own) shapes
+      | Reference _, _ -> List.map (fun (numbers, objects) -> (numbers, objects @ places)) shapes
+    in
+    let start = if key = product then ([], []) else ([ (0, Int64.of_int key) ], []) in
+    List.fold_left with_word [ start ] (List.combine (Array.to_list words) (fst (arranged n key)))
+  in
+  List.concat_map one n.parts
+
+(* The cases among the words of this value, which stand from `first` on. The parts of a tuple stand one behind the other, so each is a value of its own. *)
+let rec shaped n first =
+  let n = find n in
+  match n.parts with
+  | [ (key, words) ] when key = product ->
+      let one (first, found) = function
+        | Reference part when in_words part -> (first + List.length (kinds_of part), List.rev_append (shaped part first) found)
+        | _ -> (first + 1, found)
+      in
+      List.rev (snd (Array.fold_left one (first, []) words))
+  | _ ->
+      let all = Array.of_list (kinds_of n) in
+      let shape (numbers, objects) = { numbers; there = List.sort Int.compare (List.filter (fun i -> all.(i) = Maybe) objects) } in
+      [ { first; last = first + Array.length all - 1; shapes = List.map shape (shapes_in n) } ]
 
 let tell_many w n vs = Option.iter (fun shapes -> match shaped n 0 with [] -> () | all -> Hashtbl.replace shapes.of_many (List.hd vs) all) w.shapes
 
@@ -335,6 +398,19 @@ let taken w v key =
   List.map (List.map (fun i -> all.(i))) (fst (arranged (node_of w.t v) key))
 
 let part w v i layout = List.nth (taken w v (key_of layout)) (if layout.always then i else i - 1)
+
+(* Those words of `n` that are what they are in any case that may stand in it. Of a case that is only its number: the others are there only behind a test of that. *)
+let rec certain n words =
+  let n = find n in
+  if not (is_product n) then List.take 1 words
+  else
+    let one (found, words) = function
+      | Reference part when in_words part ->
+          let count = List.length (kinds_of part) in
+          (List.rev_append (certain part (List.take count words)) found, List.drop count words)
+      | _ -> (List.hd words :: found, List.tl words)
+    in
+    List.rev (fst (Array.fold_left one ([], words) (snd (List.hd n.parts))))
 
 (* These were read from a case, so it has been tested. `all`: the words of the whole value; the number of the case is the first one. *)
 let sure all layout words e =
@@ -364,7 +440,7 @@ let rec put_together w n all =
   in
   cases n.parts
 
-(* What is made or taken apart here, as words: they go to `k`. None: they come from somewhere else. *)
+(* What is made or taken apart here for the group `n`, as words: they go to `k`. None: they come from somewhere else. *)
 let made_here w n e =
   let leaves e = match atom w e with Var v when group w v <> None -> words_of w v | e -> [ e ] in
   match e with
@@ -373,7 +449,7 @@ let made_here w n e =
       let key, words = match words with Int n :: words when case -> (Int64.to_int n, words) | words -> (product, words) in
       Some (filled n key (List.map leaves words))
   | Plain key -> Some (filled n key [])
-  | Part (Var v, i, layout) when group w v <> None -> let words = part w v i layout in Some (fun k -> sure (words_of w v) layout words (k words))
+  | Part (Var v, i, layout) when group w v <> None -> let words = part w v i layout in Some (fun k -> sure (words_of w v) layout (certain n words) (k words))
   | Case (Var v, layout) when group w v <> None -> Some (filled n (key_of layout) (taken w v (key_of layout)))
   | Case (v, layout) ->
       let own = List.init (layout.size - 1) (fun i -> (named w (if is_ref layout (i + 1) then Ref else Raw), i + 1)) in
