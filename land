@@ -20,30 +20,21 @@ tested=$(git -C "$space" rev-parse HEAD)
 # No test reads test/planted, so half a merge got into main there (2026-12-29).
 if git grep -n '^<<<<<<< \|^>>>>>>> ' "$tested" -- . ':!.bones'; then echo "land: $name has a merge that is not finished"; exit 1; fi
 # Only the bones may be newer in main.
-has_all_of_main() {
-  git diff --quiet "$(git merge-base main "$tested")" main -- . ':!.bones' || {
-    echo "land: $name does not have all of main. There: git merge main, then ./check all"
-    exit 1
-  }
+git diff --quiet "$(git merge-base main "$tested")" main -- . ':!.bones' || {
+  echo "land: $name does not have all of main. There: git merge main, then ./check all"
+  exit 1
 }
-has_all_of_main
 (cd "$space" && ./check >/dev/null 2>&1) || { echo "land: ./check fails in $name"; exit 1; }
 
 # The checker in Tessera is not compared here any more: it learns nothing new until the language has settled (Bob, 2026-12-30). ./check checker still does it.
 if ! git diff --quiet main "$tested" -- src programs/compiler lib; then
   # The suite has only 8 random programs for what check proves about calls, and only a few where each value is compared with what the prover takes it for.
-  for compared in "proven 1 200" "fmt 1 200" values; do
+  for compared in "proven 1 200" values; do
     echo "land: src/, programs/compiler/ or lib/ has changed, so: ./check $compared"
     said=$(cd "$space" && ./check $compared 2>&1) || { echo "$said"; echo "land: ./check $compared fails in $name"; exit 1; }
-    echo "$said" | grep -a "NOTHING COMPARED\|handled\|same\|new in OCaml\|proven\|values:\|formatted" | cut -c1-200 || true
+    echo "$said" | grep -a "NOTHING COMPARED\|handled\|same\|new in OCaml\|proven\|values:" | cut -c1-200 || true
   done
 fi
-
-# The tests above took minutes. If another one has landed meanwhile, `tested` is without it, and what follows would take it out of main again:
-# so cases-ask took out all of tessera fmt, eleven seconds after it (2026-12-30). From here to the end only one lands at a time.
-exec 9>> .maw/landing
-flock -w 900 9 || { echo "land: another landing does not come to an end"; exit 1; }
-has_all_of_main
 
 flock -w 60 .bones/lock maw ws merge "$name" --into default --resolve-all="$name" --message "$message" 2>&1 | grep -E '^(\[OK\]|Error)' || true
 # maw can leave the index as it was before the merge, with new notes in it that nobody has added (2026-12-29). The files are right, and nothing

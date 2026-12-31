@@ -10,8 +10,8 @@ src/parser.ml
 
 == every file uses every module
 src/parser.ml
---library; placed; modules = (if library then modules else used_modules tokens) } in
-++library; placed; modules = (if library || used_modules tokens = [] then modules else modules) } in
+--library; modules = (if library then modules else used_modules tokens) } in
+++library; modules = (if library || used_modules tokens = [] then modules else modules) } in
 
 == a bracket behind a block in a block is refused
 src/parser.ml
