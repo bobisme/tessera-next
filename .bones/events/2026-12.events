@@ -877,3 +877,31 @@
 1798694799875319	tessera-6rf/sub-rmn	itc:AQ		item.assign	bn-2eno	{"action":"assign","agent":"tessera-6rf/sub-rmn"}	blake3:dHvTiTKTawutQNrizxAskGncNoKfdEnB-1HQDPwazc0
 1798695119007583	tessera-6rf/sub-rmn	itc:AQ		item.create	bn-78d8	{"kind":"task","title":"No test finds a missing Table.reset w.names in src/flat.ml since bn-27ck or bn-c9vj (planted: the names of one function hold in the next one too): remove the line, or find a program"}	blake3:Nt2EOb76nJpxxQb_QgOTQCFxRM6Fd_L8xgq9OQ1dB7c
 1798695119105182	tessera-6rf/sub-rmn	itc:AQ		item.create	bn-ce4j	{"kind":"task","title":"Rules.any_rules is always true since library types have limits (date.Date, csv.Row): has_rules in effects.ml and proven.ml saves nothing; remove it"}	blake3:meuNnfsklqxKPtcqnUIxR2FfiC3LIj2EaCFbNHV4q0s
+1798696008012687	tessera-6rf/sub-bhv	itc:AQ		item.comment	bn-fbv3	{"body":"First piece in main since d8df8162: src/show.ml, ./check callers (567 functions and types of our packages, 3,099 places, no difference before the merge with main). It goes through the whole checked program: 1 M lines, nothing changed, 4.5 s and 47 G instructions, where check takes 0.41 s and 4.2 G. Next: the index, from what names-asked keeps, if it fits (bn-c9vj)."}	blake3:-wIYmVdEZap6CF2VEHF2BEQCwhl3D_ObEfc-L1R_8iQ
+1798696030490629	tessera-6rf/sub-bhv	itc:AQ		item.comment	bn-fbv3	{"body":"The index waits for names-asked (bn-c9vj, point 2): one index, not two."}	blake3:sWjLLZcjS8_LTKQXU0vyagQPhEsuDYJxrAFMtnxTnVg
+1798696043839434	tessera-6rf/sub-rmn	itc:AQ		item.create	bn-5oa9	{"kind":"task","title":"./check types 1 60: 9 files differ, OCaml says 'nothing says what numbers these are', the compiler in Tessera says good: build it there or name it in src/not_in_tessera.ml"}	blake3:69ZFKJOZhMgyfHhVKMfY_G7UC8yLqRZt3fjslkZ-kUs
+1798696076770597	tessera-6rf/sub-bhv	itc:AQ		item.move	bn-1gn1	{"state":"doing"}	blake3:OqZKXZT2t4LrPsECAVbUue6s5lcTtgJNa1P7OmsJOpU
+1798696076882845	tessera-6rf/sub-bhv	itc:AQ		item.assign	bn-1gn1	{"action":"assign","agent":"tessera-6rf/sub-bhv"}	blake3:7fv7jZQmcEkiKtg8V-XBfcs1WkTWzCeeagtdmrh3P8c
+1798696076941874	tessera-6rf/sub-bhv	itc:AQ		item.move	bn-1vky	{"state":"doing"}	blake3:XroLWjtHH5noi2XCrZ-Xidsfi_0GHq7XjPNnwyfFckw
+1798696076957130	tessera-6rf/sub-bhv	itc:AQ		item.assign	bn-1vky	{"action":"assign","agent":"tessera-6rf/sub-bhv"}	blake3:PT-3BEkzGl9uADRSLLAiy_kaJ0uN-KRaq2JOt4ZO9I0
+1798696077135886	tessera-6rf/sub-bhv	itc:AQ		item.move	bn-12po	{"state":"doing"}	blake3:WT1S93OzY60CKkZC07DVuAWWc1c8Lnfjx6FY3GjSlm0
+1798696077157190	tessera-6rf/sub-bhv	itc:AQ		item.assign	bn-12po	{"action":"assign","agent":"tessera-6rf/sub-bhv"}	blake3:UXQpDG1xIL5J_hPnHWBmzZ1c8F9wKb26wFEE0VzrENM
+1798696077331512	tessera-6rf/sub-bhv	itc:AQ		item.move	bn-2x63	{"state":"doing"}	blake3:jsa5iDFLygEFjR7vZB6-w7xnvlgLpnB8pVfyPdsNb58
+1798696077346186	tessera-6rf/sub-bhv	itc:AQ		item.assign	bn-2x63	{"action":"assign","agent":"tessera-6rf/sub-bhv"}	blake3:fKtVVELfjAukm_bCcXBbQ9SuzzrjZsAin6YDQtAm7gA
+1798696077479328	tessera-6rf/sub-bhv	itc:AQ		item.move	bn-jti9	{"state":"doing"}	blake3:eYqQowzm6759yFnrLK0BGONA6wFzvdStfpV51Xded7w
+1798696077503678	tessera-6rf/sub-bhv	itc:AQ		item.assign	bn-jti9	{"action":"assign","agent":"tessera-6rf/sub-bhv"}	blake3:92A-6Ik7h03D_YaCzjqCPdBi3_Pv0H4bd7kYD3ytjAs
+1798696077641285	tessera-6rf/sub-bhv	itc:AQ		item.move	bn-1d70	{"state":"doing"}	blake3:FbrI4Vy4iAq2r-Tydg3v3MUnce-VxnrkRX6dOQJhbvI
+1798696077659040	tessera-6rf/sub-bhv	itc:AQ		item.assign	bn-1d70	{"action":"assign","agent":"tessera-6rf/sub-bhv"}	blake3:XKR87Z8eRGWH5ZFbHIZgVJ9toOV5RwxnUjJ_vgayiGA
+1798696077740100	tessera-6rf/sub-bhv	itc:AQ		item.move	bn-1era	{"state":"doing"}	blake3:z_ego_rWP7-sPl6Ja6Qi6jviGWfA0jxfGedA_dh0rXk
+1798696077755333	tessera-6rf/sub-bhv	itc:AQ		item.assign	bn-1era	{"action":"assign","agent":"tessera-6rf/sub-bhv"}	blake3:FzWEM9zLsstTPJaX6aS3T2UzxOi2MKh12wPwjiHklo4
+1798696077779800	tessera-6rf/sub-bhv	itc:AQ		item.move	bn-3ukp	{"state":"doing"}	blake3:94GjzilY9pioAs_53-2swZPDxlEXVG8KlMRWmRWVdtc
+1798696077799079	tessera-6rf/sub-bhv	itc:AQ		item.assign	bn-3ukp	{"action":"assign","agent":"tessera-6rf/sub-bhv"}	blake3:38zqjPNPD_Gjh46iQh4ZEy8jMojlH_mGkU2JYiLpLyo
+1798696077837525	tessera-6rf/sub-bhv	itc:AQ		item.move	bn-230x	{"state":"doing"}	blake3:I4pX-8eGoleW-4OphQmSGJns3VC0EfUAXE1KrU-4i04
+1798696077926565	tessera-6rf/sub-bhv	itc:AQ		item.assign	bn-230x	{"action":"assign","agent":"tessera-6rf/sub-bhv"}	blake3:OWZbhkOLj9g5kdFQnYI1h_dLwrjuCkhtB_I1nrCwyl4
+1798696078040118	tessera-6rf/sub-bhv	itc:AQ		item.move	bn-rzg8	{"state":"doing"}	blake3:wyKl7L1xc48aidcKRkeY9IfQqNeKQX5NMGBc1izHwyE
+1798696078052417	tessera-6rf/sub-bhv	itc:AQ		item.assign	bn-rzg8	{"action":"assign","agent":"tessera-6rf/sub-bhv"}	blake3:oPZ7HHDMGSODFw9mZ5DE-zrygB7ioqqCNP-6xtpyZRM
+1798696245069183	tessera-6rf/sub-r06	itc:AQ		item.comment	bn-h3r7	{"body":"Landed in 2de2ca39. Reviewed; its four findings are repaired, each with a test. All planted mistakes in tasks.rs, task.rs, process.rs and streams.rs are found. How it is built: notes/tasks.md."}	blake3:RNZVnGdSbOGrrW3-iXR2zmmVQaYk01InWDhonq-XT4k
+1798696245182881	tessera-6rf/sub-r06	itc:AQ		item.move	bn-h3r7	{"reason":"landed in 2de2ca39","state":"done"}	blake3:-YDKASIXCCw2U84_VsWQEEoB_1u1vZ5xGUmtOYEfR6g
+1798696245985639	tessera-6rf/sub-r06	itc:AQ		item.create	bn-2a67	{"kind":"bug","title":"The evaluator collects all memory (Gc.full_major in src/outside.ml start_program) each time a program starts while another is read"}	blake3:cRWaWDxZbpoEAGOR_u3FofVP_jW1cntkWXNyajwiBN8
+1798696246309064	tessera-6rf/sub-r06	itc:AQ		item.move	bn-250q	{"state":"doing"}	blake3:oUcN56idQuhTiUQyT65Y401FfxhQ7WBabL5MVFLtbTY
+1798696246336151	tessera-6rf/sub-r06	itc:AQ		item.assign	bn-250q	{"action":"assign","agent":"tessera-6rf/sub-r06"}	blake3:fZItu7CZ_iKdUXsNG1STn-mYCY1i58SkSQxqsunJFvs
