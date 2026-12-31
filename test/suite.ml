@@ -836,6 +836,34 @@ let sales_cases =
     ([], "usage: sales TABLE MONTH, such as: sales orders.csv 2026-03\n(code 2)");
   ]
 
+(* The files of programs/tstat/task.md, and what else it asks for. *)
+let tstat = "../programs/tstat/src/main.tes"
+let tstat_others = [ "arguments.tes"; "measurements.tes"; "report.tes"; "summary.tes" ]
+
+let tstat_files =
+  [
+    ("before.csv", "bench,ms\nsort,3\nparse,1.5\nsort,1\n\"a, \"\"b\"\"\",7\nparse,2.5\n");
+    ("after.csv", "ms,bench\n4,sort\n0,new\n1,parse\n");
+    ("fast.csv", "bench,ms\n\"two\nlines\",4\nsort,fast\n");
+    ("header.csv", "bench,ms\n");
+  ]
+
+let tstat_cases =
+  let columns = [ "--by"; "bench"; "--value"; "ms" ] in
+  let usage = "\nusage: tstat summary FILE --by COLUMN --value COLUMN\n       tstat compare BEFORE AFTER --by COLUMN --value COLUMN\n(code 2)" in
+  [
+    ( "summary" :: "before.csv" :: columns,
+      "group,count,mean,median,deviation,least,most\n\"a, \"\"b\"\"\",1,7.0,7.0,0.0,7.0,7.0\nparse,2,2.0,2.0,0.5,1.5,2.5\nsort,2,2.0,2.0,1.0,1.0,3.0\n(code 0)" );
+    ( [ "compare"; "--value"; "ms"; "before.csv"; "--by"; "bench"; "after.csv" ],
+      "group,before,after,change,status\n\"a, \"\"b\"\"\",7.0,,,only before\nnew,,0.0,,only after\nparse,2.0,1.0,-50.0,both\nsort,2.0,4.0,100.0,both\n(code 0)" );
+    ("summary" :: "fast.csv" :: columns, "fast.csv: line 4, ms: \"fast\" is not a number\n(code 1)");
+    ("compare" :: "before.csv" :: "header.csv" :: columns, "header.csv: there are no rows below the header\n(code 1)");
+    ([ "summary"; "before.csv"; "--by"; "case"; "--value"; "ms" ], "before.csv: line 1: there is no column case, only bench, ms\n(code 1)");
+    ("summary" :: "missing.csv" :: columns, "reading missing.csv: NotFound\n(code 1)");
+    ([ "summary"; "before.csv"; "--by" ], "--by needs the name of a column" ^ usage);
+    ([], "the command is missing" ^ usage);
+  ]
+
 (* `work` with a folder that has these files. *)
 let with_files files work =
   let where = Filename.temp_dir "tessera-words" "" in
@@ -908,7 +936,9 @@ let outside_files () =
           | [] -> check (path ^ ", native") ~got:(all show outcomes) ~wanted)
 
 let more_programs_with_words () =
-  with_files (stock_files @ tickets_files @ sales_files) @@ fun where ->
+  with_files (stock_files @ tickets_files @ sales_files @ tstat_files) @@ fun where ->
+  (* What it does with tables is std.csv, and good/csv.tes tests that after each edit. *)
+  if everything then words where tstat ~words_files:tstat_files tstat_cases "";
   words where sales ~words_files:sales_files sales_cases "";
   words where stock ~words_files:stock_files stock_cases "";
   words where tickets ~words_files:tickets_files tickets_cases ""
@@ -1836,6 +1866,7 @@ let suite () =
       good_file tickets;
       (* Costs half a G, and what it does shows in its cases with words, which run after each edit. *)
       if everything then good_file sales;
+      if everything then good_file tstat ~others:tstat_others;
       good_file "../programs/money/src/amounts.tes");
   side "programs with input" (fun () ->
       run_file "files/numbers/src/stops.tes" stops_cases;

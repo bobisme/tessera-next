@@ -1,0 +1,45 @@
+use self.summary (Change, Summary)
+
+## A table with commas, one line for each group.
+pub summaryTable(rows: Array Summary) → String ←
+  csvText(["group", "count", "mean", "median", "deviation", "least", "most"], map(rows, row ↦
+    [row.group, f"{row.count}", f"{row.mean}", f"{row.median}", f"{row.deviation}", f"{row.least}", f"{row.most}"]))
+
+pub changeTable(rows: Array Change) → String ← csvText(["group", "before", "after", "change", "status"], map(rows, changeCells))
+
+changeCells(row: Change) → Array String ← match (row.before, row.after)
+  (Some(before), Some(after)) → [row.group, f"{before}", f"{after}", percent(before, after), "both"]
+  (Some(before), None) → [row.group, f"{before}", "", "", "only before"]
+  (None, Some(after)) → [row.group, "", f"{after}", "", "only after"]
+  (None, None) → impossible("a group stands in one of the tables")
+
+## The change in percent of the size of the first one. Nothing if that is 0.
+percent(before: F64, after: F64) → String ← if before = 0.0 then "" else f"{(after - before) ÷ abs(before) × 100}"
+
+csvText(header: Array String, rows: Array (Array String)) → String ←
+  join(map([header, ..rows], cells ↦ join(map(cells, quoted), ",")), "\n")
+
+## In quotes only if it has to be.
+quoted(cell: String) → String ←
+  if any([",", "\"", "\n", "\r"], sign ↦ contains(cell, sign)) then f"\"{replace(cell, "\"", "\"\"")}\"" else cell
+
+test percent
+  2.0, 3.0 ⇒ "50.0"
+  -2.0, -1.0 ⇒ "50.0"
+  4.0, 1.0 ⇒ "-75.0"
+  0.0, 3.0 ⇒ ""
+
+test quoted
+  "abc" ⇒ "abc"
+  "" ⇒ ""
+  "a,b" ⇒ "\"a,b\""
+  "say \"hi\"" ⇒ "\"say \"\"hi\"\"\""
+  "two\nlines" ⇒ "\"two\nlines\""
+
+test summaryTable
+  "each number in its column": [⟨group: "a", count: 3, mean: 4.0, median: 2.0, deviation: 3.5, least: 1.0, most: 9.0⟩]
+    ⇒ "group,count,mean,median,deviation,least,most\na,3,4.0,2.0,3.5,1.0,9.0"
+
+test changeTable
+  "each kind": [⟨group: "a", before: Some(2.0), after: Some(3.0)⟩, ⟨group: "b,c", before: Some(2.0), after: None⟩, ⟨group: "d", before: None, after: Some(0.5)⟩]
+    ⇒ "group,before,after,change,status\na,2.0,3.0,50.0,both\n\"b,c\",2.0,,,only before\nd,,0.5,,only after"

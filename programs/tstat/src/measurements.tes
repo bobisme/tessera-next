@@ -1,0 +1,35 @@
+use std.csv
+
+## One row: its group and its value.
+pub type Measurement ← ⟨group: String, value: F64⟩
+
+## All rows of a table with commas, at least one. An error begins with its line.
+pub measurementsOf(text: String, by: String, value: String) → Result (Array Measurement) String ←
+  rows ← mapErr(csv.read(text, [by, value]), why ↦ f"{why}")?
+  guard ¬isEmpty(rows) else Err("there are no rows below the header")
+  tryMap(rows, row ↦
+    number ← context(numberOf(row.cells[1]), f"line {row.line}, {value}")?
+    Ok(⟨group: row.cells[0], value: number⟩))
+
+## No measurement is larger than 1e100, or smaller without being 0. With others the squares and the percentages might not fit into an F64.
+numberOf(cell: String) → Result F64 String ← match F64.parse(trim(cell))
+  Ok(x) if abs(x) > 1e100 → Err(f"\"{cell}\" is too large to calculate with")
+  Ok(x) if x ≠ 0.0 ∧ abs(x) < 1e-100 → Err(f"\"{cell}\" is too small to calculate with")
+  Ok(x) → Ok(x)
+  Err(TooLarge) → Err(f"\"{cell}\" is too large to calculate with")
+  Err(_) → Err(f"\"{cell}\" is not a number")
+
+test numberOf
+  " 4 " ⇒ Ok(4.0)
+  "-1e100" ⇒ Ok(-1e100)
+  "-1e101" ⇒ Err("\"-1e101\" is too large to calculate with")
+  "1e-101" ⇒ Err("\"1e-101\" is too small to calculate with")
+  "-0.0" ⇒ Ok(0.0)
+
+test measurementsOf
+  "in the order of the file": "ms,bench\n2, sort\n -1e3 ,parse\n", "bench", "ms" ⇒ Ok([⟨group: " sort", value: 2.0⟩, ⟨group: "parse", value: -1000.0⟩])
+  "no number": "bench,ms\nsort,4\nsort,fast\n", "bench", "ms" ⇒ Err("line 3, ms: \"fast\" is not a number")
+  "an empty one": "bench,ms\nsort,\n", "bench", "ms" ⇒ Err("line 2, ms: \"\" is not a number")
+  "too large": "bench,ms\nsort,1e999\n", "bench", "ms" ⇒ Err("line 2, ms: \"1e999\" is too large to calculate with")
+  "no such column": "bench,ms\nsort,1\n", "case", "ms" ⇒ Err("line 1: there is no column case, only bench, ms")
+  "no rows": "bench,ms\n", "bench", "ms" ⇒ Err("there are no rows below the header")

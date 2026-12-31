@@ -1,0 +1,94 @@
+use self.measurements (Measurement)
+
+pub type Summary ← ⟨group: String, count: I64, mean: F64, median: F64, deviation: F64, least: F64, most: F64⟩
+
+## A group in two tables. A median is None where the table does not have the group.
+pub type Change ← ⟨group: String, before: Option F64, after: Option F64⟩
+
+# Statistics
+
+average(values: Array F64) → F64
+  requires ¬isEmpty(values)
+  ← sum(values) ÷ F64.from(length(values))
+
+## The one in the middle, or the middle between the two there.
+median(sorted: Array F64) → F64
+  requires ¬isEmpty(sorted)
+  ←
+  half ← length(sorted) // 2
+  if remainder(length(sorted), 2) = 1 then sorted[half] else (sorted[half - 1] + sorted[half]) ÷ 2
+
+## The mean and the standard deviation of just these values: it divides by their count.
+## Both come from the distances to the median. Times in microseconds are large and close together, and their plain sum would round off what tells them apart.
+meanAndDeviation(sorted: Array F64) → (F64, F64)
+  requires ¬isEmpty(sorted)
+  ←
+  middle ← median(sorted)
+  distances ← map(sorted, x ↦ x - middle)
+  shift ← average(distances)
+  (middle + shift, sqrt(average(map(distances, d ↦ (d - shift)²))))
+
+# Groups
+
+## The values of each group, by name.
+groups(rows: Array Measurement) → Array (String, Array F64) ←
+  entries(groupBy(rows, .group)) → sortBy(((name, _)) ↦ name) → map(((name, own)) ↦ (name, own[].value))
+
+pub summarize(rows: Array Measurement) → Array Summary ← map(groups(rows), ((name, values)) ↦ summaryOf(name, values))
+
+summaryOf(group: String, values: Array F64) → Summary
+  requires ¬isEmpty(values)
+  ←
+  sorted ← sort(values)
+  (mean, deviation) ← meanAndDeviation(sorted)
+  ⟨group, count: length(sorted), mean, median: median(sorted), deviation, least: sorted[0], most: sorted[length(sorted) - 1]⟩
+
+## The medians of every group that one of the tables has, by name.
+pub changes(before: Array Measurement, after: Array Measurement) → Array Change ←
+  medians(rows: Array Measurement) → Dict String F64 ← Dict.from(map(groups(rows), ((name, values)) ↦ (name, median(sort(values)))))
+  (old, new) ← (medians(before), medians(after))
+  map(sort(keys(merge(old, new))), group ↦ ⟨group, before: old[group], after: new[group]⟩)
+
+# Tests
+
+rowsOf(pairs: Array (String, F64)) → Array Measurement ← map(pairs, ((group, value)) ↦ ⟨group, value⟩)
+
+test median
+  [3.0] ⇒ 3.0
+  [1.0, 3.0] ⇒ 2.0
+  [1.0, 2.0, 9.0] ⇒ 2.0
+  [1.0, 2.0, 4.0, 100.0] ⇒ 3.0
+
+test meanAndDeviation
+  [2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0] ⇒ (5.0, 2.0)
+  [-1.0, 1.0] ⇒ (0.0, 1.0)
+  [5.0] ⇒ (5.0, 0.0)
+
+test "values that are large and close together, or all the same"
+  # The deviation is an eighth of √2 ÷ 3. From the plain sum it would be 0.177.
+  (_, deviation) ← meanAndDeviation([1000000000000000.125, 1000000000000000.25, 1000000000000000.25])
+  assert deviation = 0.0589255651 ± 0.0000000001
+  assert meanAndDeviation(Array.repeat(10, 0.1)) = (0.1, 0.0)
+
+test "groups by name, whatever the order of the rows"
+  rows ← rowsOf([("sort", 3.0), ("parse", 1.5), ("sort", 1.0), ("parse", 2.5)])
+  parse: Summary ← ⟨group: "parse", count: 2, mean: 2.0, median: 2.0, deviation: 0.5, least: 1.5, most: 2.5⟩
+  assert summarize(rows) = [parse, ⟨group: "sort", count: 2, mean: 2.0, median: 2.0, deviation: 1.0, least: 1.0, most: 3.0⟩]
+  assert summarize(reverse(rows)) = summarize(rows) ∧ summarize([]) = []
+
+test "a group can be missing in either table"
+  found ← changes(rowsOf([("b", 1.0), ("a", 2.0)]), rowsOf([("c", 3.0), ("b", 5.0), ("b", 7.0)]))
+  assert found = [Change⟨group: "a", before: Some(2.0), after: None⟩, ⟨group: "b", before: Some(1.0), after: Some(6.0)⟩, ⟨group: "c", before: None, after: Some(3.0)⟩]
+
+property "every row is counted once, and what lies between least and most does"
+  for picks: Array (I64[0..=3], I64[-1000..=1000])
+    rows ← map(picks, ((group, value)) ↦ Measurement⟨group: f"{group}", value: F64.from(value)⟩)
+    found ← summarize(rows)
+    assert sum(found[].count) = length(rows) ∧ found[].group = sort(distinct(rows[].group))
+    assert all(found, s ↦ s.least ≤ s.median ≤ s.most ∧ s.least - 0.001 ≤ s.mean ≤ s.most + 0.001 ∧ 0.0 ≤ s.deviation ≤ s.most - s.least + 0.001)
+
+property "half of the values lie on each side of the median"
+  for first: I64[-50..=50], others: Array I64[-50..=50]
+    values ← map([first, ..others], F64.from)
+    middle ← median(sort(values))
+    assert 2 × count(values, x ↦ x < middle) ≤ length(values) ∧ 2 × count(values, x ↦ x > middle) ≤ length(values)

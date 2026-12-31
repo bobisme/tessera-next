@@ -24,7 +24,7 @@ existing tests and tests from promises would have caught the most, a language al
 | [clock](clock/task.md), [dice](dice/task.md) | parts of `I64` such as `1..=7`, ranges, `for`, `is`, random numbers | |
 | [sales](sales/task.md) | **runs**: dates, amounts as a type of their own, a table read by `std.csv` | |
 | [money](money/task.md) | packages, `replaced` | |
-| `tstat` | the first large everyday program; it stands in the first Tessera, `examples/packages/tstat` | |
+| [tstat](tstat/task.md), in five files | **runs**: options, statistics, a table read by `std.csv` whose columns the user names, a table written | |
 | **the rest of the compiler** | writing files, starting other programs | complete |
 
 **The first piece** shows early whether Tessera is good enough for a compiler. The OCaml version checks it: both have to give the same
