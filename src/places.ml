@@ -371,27 +371,6 @@ let is_unnamed id = match String.rindex_opt id '.' with Some i -> S.is_unnamed (
 let has_unnamed ?(json = false) program =
   Seq.exists (fun (id, (f : func)) -> f.at.file <> "library" && (is_unnamed id || (json && String.ends_with ~suffix:"Json" id))) (Hashtbl.to_seq program.functions)
 
-(* What is taken for a value of this type, or for the parts of it: its <, its look or its toJson. `find` gives that of one type; the parts of such a type
-   do not count. Some None: neither do these, but there is nothing to find. *)
-let below_parts program find ty =
-  let seen = Hashtbl.create 8 and within = limit program.types in
-  let rec go ty =
-    let ty = look ty in
-    match find ty with
-    | Some found -> Option.to_list found
-    | None -> (
-        match ty with
-        | Tuple parts -> List.concat_map go parts
-        | Con (name, parts) when (not (Hashtbl.mem seen ty)) && within ty -> (
-            Hashtbl.replace seen ty ();
-            let all = List.concat_map go in
-            match shape program.types name parts with Basic -> all parts | Record fields -> all (List.map snd fields) | Cases cases -> all (List.concat_map snd cases))
-        | _ -> [])
-  in
-  go ty
-
-let orders program = below_parts program (fun ty -> Option.map Option.some (own_function program ty "<"))
-
 (* The functions that this expression itself takes by a type and not by a name, with what their type parameters stand for. *)
 let by_type program ty_of (e : expr) =
   let own name ty = Option.to_list (own_function program ty name) in

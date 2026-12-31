@@ -502,7 +502,7 @@ let infer t functions =
           Hashtbl.add calls !caller f);
         List.iter find es
     | Closure (f, es, _) ->
-        Hashtbl.replace by_address f ();
+        if not (is_for_the_runtime f) then Hashtbl.replace by_address f ();
         List.iter find es
     | Let (_, a, b) | Many (_, a, b) | Block (_, a, b) -> find a; find b
     | If (a, b, c) -> find a; find b; find c
@@ -523,6 +523,7 @@ let infer t functions =
   let take f i =
     let modes = Hashtbl.find t.modes f in
     if not modes.(i) then (
+      if is_for_the_runtime f then failwith (f ^ " keeps what it only may look at");
       modes.(i) <- true;
       changed f)
   in

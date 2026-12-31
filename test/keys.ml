@@ -54,7 +54,7 @@ let unknown (check : check) =
   (* Whoever gives the runtime something new says here or in Unchanged.only_arguments what it is. *)
   let _, functions = Lazy.force !Check.library_now in
   let others (id, (f : Typed.func)) = if f.body = None && not (Unchanged.only_arguments (String.map (fun c -> if c = '.' then '_' else c) id)) then Some id else None in
-  let compiler = [ ".compare"; ".hash"; ".impossible"; ".randomBelow"; ".randomOf"; ".failed"; ".shown"; ".randomOfLength"; ".stop"; "Array.at"; "Array.isPlain"; "Array.takeOut"; "Array.length"; "Array.product"; "Array.sum"; "F64.bits"; "F64.exp"; "F64.from"; "F64.ofBits"; "F64.pow"; "F64.root"; "F64.whole"; "I64.bitAnd"; "I64.pow"; "I64.quotient"; "I64.remainder"; "I64.shiftRight"; "Rune.codePoint"; "Rune.of"; "Stream.hide"; "Stream.open"; "String.byteLength" ] in
+  let compiler = [ ".compare"; ".hash"; ".impossible"; ".randomBelow"; ".randomOf"; ".failed"; ".shown"; ".randomOfLength"; ".stop"; "Array.at"; "Array.hasMadeOrder"; "Array.isPlain"; "Array.takeOut"; "Array.length"; "Array.product"; "Array.sum"; "F64.bits"; "F64.exp"; "F64.from"; "F64.ofBits"; "F64.pow"; "F64.root"; "F64.whole"; "I64.bitAnd"; "I64.pow"; "I64.quotient"; "I64.remainder"; "I64.shiftRight"; "Rune.codePoint"; "Rune.of"; "Stream.hide"; "Stream.open"; "String.byteLength" ] in
   let from_types = [ "Json.read"; "Json.write" ] in
   let outside = [ "cli.args"; "env.values"; "io.write"; "random.system"; "time.look"; "time.rest"; "process.open"; "process.all"; "process.code"; "process.errors"; "process.heldBack" ] in
   let known = compiler @ from_types @ outside in

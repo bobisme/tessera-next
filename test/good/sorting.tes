@@ -1,0 +1,35 @@
+# sort and sortBy take the sort of the runtime where the compiler makes the order, and that of the library where a program does. The evaluator and sortWith always
+# take that of the library: all have to say the same. Longer arrays of all kinds: `sorting` in test/random_programs.ml.
+
+# No order at all: each is smaller than each. The library leaves them as they are; the sort of Rust may stop the program.
+type Any ← Any(I64)
+  Any(_) < Any(_) ← true
+
+test "the largest and the smallest numbers"
+  xs ← [0, 9223372036854775807, -1, -9223372036854775807 - 1, 1]
+  assert sort(xs) = [-9223372036854775807 - 1, -1, 0, 1, 9223372036854775807]
+    ∧ sortBy(xs, x ↦ x) = sort(xs)
+  # -0.0 and 0.0 are equal and stay in their order, but they do not look the same.
+  ys ← [1.7976931348623157e308, 5e-324, 0.0, -0.0, 0.0, -5e-324, -1.7976931348623157e308]
+  assert f"{sort(ys)}" = "[-1.7976931348623157e308, -5e-324, 0.0, -0.0, 0.0, 5e-324, 1.7976931348623157e308]"
+    ∧ f"{sortBy(ys, y ↦ y)}" = f"{sort(ys)}"
+
+test "more than it has room for without asking for memory, and somebody still holds the old one"
+  words ← map(0..<600, n ↦ f"{modulo(n × 7919, 100)}")
+  assert sort(words) = sortWith(words, compare) ∧ words[1] = "19"
+  assert sortBy(0..<600, n ↦ words[n]) = sortWith(0..<600, (a, b) ↦ compare(words[a], words[b]))
+
+type Mine a ← Nothing < One(a) < Two(I64, Mine a)
+type Holder ← Empty < Full(I64, Any)
+
+test "what is no order goes the old way, also inside of something else"
+  xs ← map(0..<100, Any)
+  assert sort(xs) = xs ∧ sortBy(xs, x ↦ (1, x)) = xs
+  cases ← map(xs, x ↦ Holder.Full(1, x))
+  generic ← map(xs, x ↦ Mine.Two(1, Mine.One(x)))
+  assert sort(cases) = cases ∧ sortBy(xs, x ↦ Holder.Full(1, x)) = xs
+  assert sort(generic) = generic ∧ sortBy(xs, x ↦ (1, Mine.One(x))) = xs
+
+test "as a value"
+  assert map([[2, 1], [], [3, 1, 2]], sort) = [[1, 2], [], [1, 2, 3]]
+    ∧ map([[2, 1]], xs ↦ sortBy(xs, descending)) = [[2, 1]]

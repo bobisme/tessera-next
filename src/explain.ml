@@ -376,9 +376,9 @@ let join_ways a b = match (a, b) with None, other | other, None -> other | Some 
 (* `Again`: all items of an array are written into another one, whoever holds what. TESSERA_CHECK=copies does not count that. *)
 type about = Copies | Again | New
 
-(* When it happens: always; if somebody else holds it; the same, or if this is so of its length. `Grows`: items go behind the others. Whoever shares the room
+(* When it happens: always; if somebody else holds it; the same, or if this is so of its length; the same, and only if this is so. `Grows`: items go behind the others. Whoever shares the room
    there may use it, but `Cut` and `Empty` count here. *)
-type condition = Whatever | Held | Held_or of string | Grows
+type condition = Whatever | Held | Held_or of string | Held_and of string | Grows
 
 type site = { about : about; op : string (* as Clif calls it *); pos : Syntax.pos; by : Syntax.pos (* as in a mark *); condition : condition; holders : holders; why : string; mixed : bool (* as in a call *) }
 
@@ -875,6 +875,25 @@ and runtime t env st targets name es mark =
         (match target with
         | None -> gone
         | Some own -> give gone own (if is_pair then { leaf with parts = (if has_part shape items then [ (0, out) ] else []) @ [ (1, new_) ] } else new_))
+  | ("Array_sortInPlace" | "Array_sortByKeys"), Taken own :: _ ->
+      let shape = array () in
+      let others = List.filter is_holder shape.i.h in
+      copies (Held_and "it is not empty") others;
+      note t env st Again name Whatever ~why:"all its items are put in order" mark [];
+      (match (name, List.rev es) with
+      | "Array_sortInPlace", Int 0L :: _ -> () (* whole numbers *)
+      | "Array_sortInPlace", Int 1L :: _ -> makes (Held_or "it has more than 512 items and one of them is -0.0") []
+      | "Array_sortInPlace", _ -> makes (Held_or "it has more than 512 items") []
+      | _ -> makes (Held_or "it is not empty") []);
+      let new_ = { i = { shape.i with h = List.filter is_cut shape.i.h }; parts = with_items shape None others; below = nothing } in
+      let new_ = renamed leaf own new_ [] in
+      let st = into st [] in
+      let st = { st with vars = List.fold_left (fun vars -> function Taken v -> M.remove v vars | _ -> vars) st.vars given } in
+      let gone = match target with
+        | Some target when others <> [] -> change_all st [ target ] (fun _ -> map_holders (fun _ h -> List.filter (fun (one, _) -> one <> At (target, [])) h))
+        | _ -> st
+      in
+      Some (match target with None -> gone | Some own -> give gone own new_)
   | ("Array_push" | "Array_append"), Taken own :: _ ->
       let shape = array () in
       let others = List.filter is_holder shape.i.h in
@@ -884,7 +903,7 @@ and runtime t env st targets name es mark =
       let item, st =
         match (is_append, given) with
         | false, _ ->
-            (* As in reverse, sort and filter. In the program itself the push says so. *)
+            (* As in reverse and filter. In the program itself the push says so. *)
             if is_library mark.pos && is_item t (List.nth es 1) then note t env st Again name Whatever ~why:into_another mark [];
             (item_of 1, st)
         | true, [ _; Borrowed (root, path) ] ->
@@ -1013,6 +1032,7 @@ let verdict t (top : func) site h =
     | Whatever -> Some (Always, if site.why = "" then [] else [ site.why ])
     | Held -> if surely <> [] then Some (Always, surely) else by_holders ""
     | Held_or length -> if surely <> [] then Some (Always, surely) else if others = [] then only Length_of ("only if " ^ length) else by_holders (", or if " ^ length)
+    | Held_and length -> if surely <> [] then Some (Length_of, List.map (fun text -> text ^ ", and only if " ^ length) surely) else by_holders (", and only if " ^ length)
     | Grows ->
         if surely <> [] then Some (Length_of, List.map (fun text -> text ^ ", and only if " ^ when_full) surely)
         else if others <> [] then by_holders (", and only if " ^ when_full)

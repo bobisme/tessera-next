@@ -27,6 +27,7 @@ mod disk;
 mod files;
 mod memory;
 mod process;
+mod sorts;
 mod streams;
 mod task;
 use memory::{ARRAY, COPIES, FOREVER, ITEMS, OBJECT, TEXT, count, dup, header, is_alone, layout, tes_drop, tes_new, tes_release};
@@ -42,7 +43,7 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_eh_personality() {}
 
-/// Only for what Rust itself allocates, which is a text with other letters. Objects come from `memory.rs`.
+/// Only for what Rust itself allocates, which is a text with other letters, and the room for a sort. Objects come from `memory.rs`.
 struct System;
 
 unsafe impl GlobalAlloc for System {
@@ -51,6 +52,8 @@ unsafe impl GlobalAlloc for System {
         if start.is_null() {
             fail("out of memory")
         }
+        #[cfg(feature = "count")]
+        unsafe { count::grown(true, layout.size()) }
         start.cast()
     }
 

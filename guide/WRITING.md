@@ -1030,6 +1030,8 @@ counts(xs, n)  slow.tes:1
 `if seen[x] = 9 then seen else update(seen, x, k ↦ k + 1)`. Then it says `copies: none`.
 `depends on the caller` means that this function is fine as it is, and that it copies only if whoever calls it still needs the array: the lines below
 `called from` say which calls do. What stands below `all items written again`, as `[x, ..all]` or `reverse(all)`, costs the whole array each time, whoever holds it.
+`sort(all)` stands there too, but it sorts in place if nobody else holds `all`: numbers take no memory beside it, texts, tuples and cases up to one word for
+each item, and `sortBy` up to five. For a type with a `<` of its own, and with `sortWith`, both take twice the array.
 
 If a program is slow and you do not know where, first run it: `tessera explain memory slow.tes -- WORDS < input` counts which lines copy and allocate how
 much, also if you stop it with Ctrl-C. Then ask for the function that its last line names. With a `main` that calls `counts` for 5,000 lines:

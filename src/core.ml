@@ -133,6 +133,11 @@ let is_ref layout i = layout.refs.(i)
 (* Where a program starts. No function of a program can have this name. *)
 let entry = "the entry"
 
+(* A function that the runtime calls, by the address in a function value without values: it has the calling convention of the runtime, and looks at what it
+   gets without taking it over. No function of a program can have this name. *)
+let for_the_runtime = "the order in the runtime"
+let is_for_the_runtime name = String.starts_with ~prefix:for_the_runtime name
+
 (* Stands where a test would be, but the checker has proven that the pattern fits. *)
 let no_test = "this pattern is known to fit"
 
@@ -142,6 +147,8 @@ let runtime = function
   | "Array_append" -> ([ true; false ], Ref)
   | "task_enter" -> ([ true ], Raw)
   | "Array_slice" -> ([ true; false; false ], Ref)
+  | "Array_sortInPlace" -> ([ true; false ], Ref)
+  | "Array_sortByKeys" -> ([ true; false; false ], Ref)
   | "Array_exchange" | "Array_put" -> ([ true; false; true ], Ref)
   | "Array_repeat" -> ([ false; true; false ], Ref)
   | "Array_withRoom" | "Array_join" | "String_byteSlice" | "String_from" | "Rune_text" | "I64_text" | "F64_text" | "F64_formatFixed" | "readInput"

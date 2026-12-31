@@ -1,7 +1,7 @@
-measured/fails.tes: copied 0 B, allocated 348 B; copied is 0 % of allocated
+measured/fails.tes: copied 0 B, allocated 244 B; copied is 0 % of allocated
   counts of this run with this input; they say nothing about time
   the program ended with code 1: counts up to there
   copied: nothing
   allocated, with its share of all that is allocated
-    measured/fails.tes:4  12 times  348 B  100.0 %  _ ← std.io.print(f"{sort([2, 1])}")
+    measured/fails.tes:4  9 times  244 B  100.0 %  _ ← std.io.print(f"{sort([2, 1])}")
   why measured/fails.tes:4 allocates: tessera explain memory measured/fails.tes main

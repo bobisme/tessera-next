@@ -79,16 +79,14 @@ middle(xs, i)  explained/forms.tes:51
     line 51  take(xs, i)  always: xs is used again in line 51
     and 2 that it cannot tell from here: --all
 relatives(xs)  explained/forms.tes:52
-  copies
-    line 52  sort(reverse(all))  depends on the length: only if it is less than a quarter of an array with room for more than 16
+  copies: none
     left out: the first item of an array without items, which copies nothing: line 52
   all items written again, whoever holds them
     line 52  filter(sort(reverse(all)),…  always: its items are written into another array
-    line 52  sort(reverse(all))           always: its items are written into another array
+    line 52  sort(reverse(all))           always: all its items are put in order
     line 52  reverse(all)                 always: its items are written into another array
   new memory
     line 52  filter(sort(reverse(all)),…  always
-    line 52  sort(reverse(all))           always: something else still holds it
     line 52  reverse(all)                 always
 flat(xs)  explained/forms.tes:53
   copies: none
@@ -143,7 +141,6 @@ main(input)  explained/forms.tes:85
     line 89  middle([1, 2], 1)            unknown in middle, line 51: perhaps something else still holds it, and only if there is no room behind its last item; perhaps xs is used again in line 51, and only if there is no room behind its last item
     line 89  middle([1, 2], 1)            depends on the length in middle, line 51: only if it is less than a quarter of an array with room for more than 16
     line 89  middle([1, 2], 1)            depends on the length in middle, line 51: only if it is less than a quarter of an array with room for more than 16
-    line 89  relatives([3, 1, 2])         depends on the length in relatives, line 52: only if it is less than a quarter of an array with room for more than 16
     line 89  twoOf([n]).0                 always in twoOf, line 56: a is used again in line 56; b is still needed behind it
     line 89  states([n])                  unknown in raised, line 59: perhaps something else still holds it
     line 89  lastOne([n]).1               always in lastOne, line 72: xs is used again in line 73
@@ -155,7 +152,7 @@ main(input)  explained/forms.tes:85
     line 89  fromEmpty([n])               always in fromEmpty, line 50: all items of big are written behind the others
     line 89  middle([1, 2], 1)            always in middle, line 51: all items of what stands behind the .. are written behind the others
     line 89  relatives([3, 1, 2])         always in relatives, line 52: its items are written into another array
-    line 89  relatives([3, 1, 2])         always in relatives, line 52: its items are written into another array
+    line 89  relatives([3, 1, 2])         always in relatives, line 52: all its items are put in order
     line 89  relatives([3, 1, 2])         always in relatives, line 52: its items are written into another array
     line 89  flat([[n], [1]])             always in flat, line 53: its items are written into another array
     line 89  turning(n)                   always in turning, line 63: all items of all are written behind the others
@@ -184,7 +181,7 @@ main(input)  explained/forms.tes:85
     line 89  fromStart(1)                 always: a text
     line 89  swapped([1, 2], 1, n)        always: a text
     line 89  [1, 2]                       always
-    and 64 more: --all
+    and 63 more: --all
 explained/forms.tes: there is no function hole; the nearest is whole
 explained/forms.tes: there is no function map in the program; the library has Array.map, Option.map, Result.map, Stream.map
 explained/forms.tes: there is no function nothingLikeIt

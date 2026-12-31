@@ -1,4 +1,4 @@
-{"program": "measured/lines.tes", "code": 0, "copies": 22, "copiedBytes": 2376, "allocations": 141, "allocatedBytes": 11173, "lines": [
+{"program": "measured/lines.tes", "code": 0, "copies": 22, "copiedBytes": 2376, "allocations": 135, "allocatedBytes": 10957, "lines": [
   {"file": "measured/lines.tes", "line": 3, "copies": 21, "copiedBytes": 2184, "allocations": 42, "allocatedBytes": 3360, "inLibrary": [{"place": "library:N", "copies": 21, "copiedBytes": 2184, "allocations": 42, "allocatedBytes": 3360}]},
   {"file": "measured/lines.tes", "line": 4, "copies": 0, "copiedBytes": 0, "allocations": 21, "allocatedBytes": 4872, "inLibrary": []},
   {"file": "measured/lines.tes", "line": 6, "copies": 0, "copiedBytes": 0, "allocations": 1, "allocatedBytes": 44, "inLibrary": [{"place": "the start of the program", "copies": 0, "copiedBytes": 0, "allocations": 1, "allocatedBytes": 44}]},
@@ -9,5 +9,5 @@
   {"file": "measured/lines.tes", "line": 14, "copies": 0, "copiedBytes": 0, "allocations": 1, "allocatedBytes": 32, "inLibrary": []},
   {"file": "measured/lines.tes", "line": 15, "copies": 1, "copiedBytes": 192, "allocations": 2, "allocatedBytes": 440, "inLibrary": []},
   {"file": "measured/lines.tes", "line": 16, "copies": 0, "copiedBytes": 0, "allocations": 27, "allocatedBytes": 875, "inLibrary": [{"place": "library:N", "copies": 0, "copiedBytes": 0, "allocations": 2, "allocatedBytes": 248}]},
-  {"file": "measured/lines.tes", "line": 17, "copies": 0, "copiedBytes": 0, "allocations": 23, "allocatedBytes": 751, "inLibrary": [{"place": "library:N", "copies": 0, "copiedBytes": 0, "allocations": 4, "allocatedBytes": 86}, {"place": "library:N", "copies": 0, "copiedBytes": 0, "allocations": 4, "allocatedBytes": 144}, {"place": "library:N", "copies": 0, "copiedBytes": 0, "allocations": 2, "allocatedBytes": 64}, {"place": "library:N", "copies": 0, "copiedBytes": 0, "allocations": 4, "allocatedBytes": 152}, {"place": "the show each", "copies": 0, "copiedBytes": 0, "allocations": 4, "allocatedBytes": 69}]}
+  {"file": "measured/lines.tes", "line": 17, "copies": 0, "copiedBytes": 0, "allocations": 17, "allocatedBytes": 535, "inLibrary": [{"place": "library:N", "copies": 0, "copiedBytes": 0, "allocations": 4, "allocatedBytes": 86}, {"place": "library:N", "copies": 0, "copiedBytes": 0, "allocations": 4, "allocatedBytes": 144}, {"place": "the show each", "copies": 0, "copiedBytes": 0, "allocations": 4, "allocatedBytes": 69}]}
 ], "askNext": "tessera explain memory measured/lines.tes grown"}

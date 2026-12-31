@@ -560,6 +560,17 @@ and compare_function s ty =
             | _ -> assert false)
       | _ -> failwith "this type has no order")
 
+(* For backend/runtime/src/sorts.rs, which has 0, 1 and 2 itself: whole numbers, F64 and texts. *)
+and order_in_runtime s ty =
+  match parts_of s ty with
+  | `Basic "F64" -> C.Int 1L
+  | `Basic "String" -> C.Int 2L
+  | `Basic _ -> C.Int 0L
+  | `Cases (name, _) when name <> "Descending" && wrapped s ty <> None -> order_in_runtime s (Option.get (wrapped s ty))
+  | _ ->
+      let kind = kind_of s ty in
+      C.Closure (derived s (String.sub C.for_the_runtime 4 (String.length C.for_the_runtime - 4)) ty [ kind; kind ] C.Raw (function [ a; b ] -> compare s ty a b | _ -> assert false), [], mark "")
+
 (* What stands below a type for a sign. *)
 and own s ty name values = Option.map (fun (id, types) -> own_call s id types values) (own_function s.program ty name)
 
@@ -922,7 +933,8 @@ and lower_here env e : C.exp =
   | If (test, yes, no) when bound_by test <> [] ->
       let next = fresh s in
       C.Block (next, holds env test (C.Jump next) (fun env -> lower env yes), lower env no)
-  | If (test, yes, no) -> C.If (lower env test, lower env yes, lower env no)
+  (* What is known here already leaves nothing of the other side: Array.hasMadeOrder. *)
+  | If (test, yes, no) -> ( match lower env test with C.Int n -> lower env (if n = 0L then no else yes) | test -> let yes = lower env yes in C.If (test, yes, lower env no))
   | Let (pattern, value, body) -> bind s (lower env value) (fun value -> take env pattern value (fun env -> lower env body))
   | Match (value, arms) ->
       bind s (lower env value) (fun value ->
@@ -1531,6 +1543,9 @@ and primitive s at id types arguments =
   (* Any object without parts will do: this text belongs to the program and is never freed. A number may just stay. *)
   | "Array.takeOut", [ xs; i ], _ -> runtime ("Array_exchange", [ xs; i; C.Str "" ])
   | "Array.isPlain", [ xs ], [ item ] -> ignore_then s xs (C.Int (if kind_of s item = C.Raw then 1L else 0L))
+  | "Array.hasMadeOrder", _, [ item ] -> truth (orders s.program item = [])
+  | "Array.sortInPlace", [ xs ], [ item ] -> runtime ("Array_sortInPlace", [ xs; order_in_runtime s item ])
+  | "Array.sortByKeys", [ xs; keys ], [ _; key ] -> runtime ("Array_sortByKeys", [ xs; keys; order_in_runtime s key ])
   | "Array.repeat", [ n; item ], [ ty ] -> runtime ("Array_repeat", [ n; item; refs_flag s ty ])
   | "I64.bitAnd", [ a; b ], _ -> C.Op (C.IAnd, [ a; b ])
   | "I64.shiftRight", [ a; b ], _ -> C.Op (C.IShiftRight, [ a; b ])

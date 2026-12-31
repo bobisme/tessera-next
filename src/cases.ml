@@ -73,7 +73,7 @@ let count v e =
   go e;
   !n
 
-let writes = function Runtime (("Array_put" | "Array_exchange" | "Array_push" | "Array_append"), _, _) -> true | _ -> false
+let writes = function Runtime (("Array_put" | "Array_exchange" | "Array_push" | "Array_append" | "Array_sortInPlace" | "Array_sortByKeys"), _, _) -> true | _ -> false
 
 (* Does not stop the program, has no effect and does not leave the function: the same at any time. *)
 let calm e =

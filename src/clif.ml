@@ -198,6 +198,9 @@ let known names name make =
       Hashtbl.replace names name made;
       made
 
+(* Who calls it knows nothing of `tail`. *)
+let from_outside name = name = Core.entry || is_for_the_runtime name
+
 let function_name s name =
   known s.called name @@ fun () ->
   let i = function_number s.n "local" name in
@@ -492,7 +495,7 @@ let rec emit s env ~last e =
             None)
           else
             let f = function_name s name in
-            if last && s.self <> Core.entry then (
+            if last && not (from_outside s.self) then (
               line s [ "return_call "; f; "("; arguments; ")" ];
               None)
             else
@@ -533,7 +536,7 @@ let rec emit s env ~last e =
           let code = compute s [ "load.i64 notrap aligned "; List.hd vs ] in
           let signature = signature s (List.length vs) "tail" in
           let arguments = String.concat ", " vs in
-          if last && s.self <> Core.entry then (
+          if last && not (from_outside s.self) then (
             line s [ "return_call_indirect "; signature; ", "; code; "("; arguments; ")" ];
             None)
           else
@@ -837,7 +840,7 @@ let func n code (f : func) =
       List.iteri (fun i ((_, kind), (_, own)) -> if is_object kind then note s (if is_itself i then "called" else "passed") [ own ]) (List.combine f.params own));
   ignore (emit s { vars = M.of_list own; labels = [] } ~last:true f.body);
   List.iter (Out.add code)
-    [ "\n; "; f.name; "\nfunction u0:"; string_of_int number; "("; words (List.length f.params); ") -> "; words (List.length f.results); (if entry then " system_v {\n" else " tail {\n") ];
+    [ "\n; "; f.name; "\nfunction u0:"; string_of_int number; "("; words (List.length f.params); ") -> "; words (List.length f.results); (if from_outside f.name then " system_v {\n" else " tail {\n") ];
   List.iter (Out.add_all code) [ s.top; s.out; s.cold ];
   Out.add code "}\n"
 
@@ -846,7 +849,7 @@ let program ?counting (functions, kinds) =
   let n = numbers ?counting kinds in
   let note_function counting (f : Core.func) =
     let rec closures e =
-      (match e with Closure (name, _, _) -> Hashtbl.replace counting.closures name () | _ -> ());
+      (match e with Closure (name, _, _) when not (is_for_the_runtime name) -> Hashtbl.replace counting.closures name () | _ -> ());
       match e with
       | Dup (_, e) | Drop (_, e) | Open (_, _, _, _, e) | Release (_, e) -> closures e
       | Reuse (_, es, _) -> List.iter closures es

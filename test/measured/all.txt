@@ -1,15 +1,15 @@
-measured/lines.tes: copied 2.4 KB, allocated 11 KB; copied is 21.1 % of allocated
+measured/lines.tes: copied 2.4 KB, allocated 11 KB; copied is 21.5 % of allocated
   counts of this run with this input; they say nothing about time
   copied, with its share of all that is allocated
-    measured/lines.tes:3   21 times  2.2 KB  19.4 %  ys ← must(set(xs, 0, n))
+    measured/lines.tes:3   21 times  2.2 KB  19.8 %  ys ← must(set(xs, 0, n))
     measured/lines.tes:15   1 times   192 B   1.7 %  most ← [..two, 2]
   allocated, with its share of all that is allocated
-    measured/lines.tes:4   21 times  4.9 KB  43.2 %  [..ys, sum(xs)]
-    measured/lines.tes:3   42 times  3.4 KB  29.8 %  ys ← must(set(xs, 0, n))
-    measured/lines.tes:16  27 times   875 B   7.8 %  last ← join(map(two, x ↦ f"{x}"), " ")
-    measured/lines.tes:17  23 times   769 B   6.8 %  f"{sort(numbers)} {length(two)} {join(args, …
-    measured/lines.tes:10  19 times   623 B   5.5 %  numbers ← map(lines(input), line ↦ length(wo…
-    measured/lines.tes:15   2 times   440 B   3.9 %  most ← [..two, 2]
+    measured/lines.tes:4   21 times  4.9 KB  44.1 %  [..ys, sum(xs)]
+    measured/lines.tes:3   42 times  3.4 KB  30.4 %  ys ← must(set(xs, 0, n))
+    measured/lines.tes:16  27 times   875 B   7.9 %  last ← join(map(two, x ↦ f"{x}"), " ")
+    measured/lines.tes:10  19 times   623 B   5.6 %  numbers ← map(lines(input), line ↦ length(wo…
+    measured/lines.tes:17  17 times   553 B   5.0 %  f"{sort(numbers)} {length(two)} {join(args, …
+    measured/lines.tes:15   2 times   440 B   4.0 %  most ← [..two, 2]
     measured/lines.tes:9    4 times   112 B   1.0 %  args ← std.cli.args()
     measured/lines.tes:11   2 times    80 B   0.7 %  one ← grown([4, 5, 6], length(args))
     measured/lines.tes:13   2 times    64 B   0.6 %  few ← [length(two)]

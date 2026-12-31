@@ -351,6 +351,27 @@ let within id =
 let own_function program ty name =
   match look ty with Con (key, parts) when Hashtbl.mem program.functions (below_id key name) -> Some (below_id key name, parts) | _ -> None
 
+(* What is taken for a value of this type, or for the parts of it: its <, its look or its toJson. `find` gives that of one type; the parts of such a type
+   do not count. Some None: neither do these, but there is nothing to find. *)
+let below_parts program find ty =
+  let seen = Hashtbl.create 8 and within = limit program.types in
+  let rec go ty =
+    let ty = look ty in
+    match find ty with
+    | Some found -> Option.to_list found
+    | None -> (
+        match ty with
+        | Tuple parts -> List.concat_map go parts
+        | Con (name, parts) when (not (Hashtbl.mem seen ty)) && within ty -> (
+            Hashtbl.replace seen ty ();
+            let all = List.concat_map go in
+            match shape program.types name parts with Basic -> all parts | Record fields -> all (List.map snd fields) | Cases cases -> all (List.concat_map snd cases))
+        | _ -> [])
+  in
+  go ty
+
+let orders program = below_parts program (fun ty -> Option.map Option.some (own_function program ty "<"))
+
 (* The function for the text of a type, and what its type parameters stand for, if the text is not that of its parts: WordError.shown in the
    library, and what stands below a type of the program as f"{Cents(n)}" ← … *)
 let own_text program ty =

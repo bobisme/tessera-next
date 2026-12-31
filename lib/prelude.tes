@@ -695,6 +695,11 @@ Array.put(xs: Array a, i: I64, item: a) → Array a ← ?
 Array.takeOut(xs: Array a, i: I64) → (a, Array a) ← ?
 # Do its items have no holders? Known when a program is built.
 Array.isPlain(xs: Array a) → Bool ← ?
+# Does the compiler make the order of these items, with no < of a program in it? Known when a program is built. The evaluator says no and so sorts the other way.
+Array.hasMadeOrder(xs: Array a) → Bool ← ?
+# Only for such an order: backend/runtime/src/sorts.rs. The second one gives the items in the order of their keys, of which there are as many.
+Array.sortInPlace(xs: Array a) → Array a ← ?
+Array.sortByKeys(xs: Array a, keys: Array k) → Array a ← ?
 
 ## Exact: stops only if the result does not fit.
 pub Array.sum(xs: Array a) → a
@@ -874,13 +879,14 @@ I64.sumOfRange(low: I64, count: I64) → I64 ←
 
 pub Array.sort(xs: Array a) → Array a
   where Ord a
-  ← Array.sortWith(xs, compare)
+  ← if Array.hasMadeOrder(xs) then Array.sortInPlace(xs) else Array.sortWith(xs, compare)
 
 pub Array.sortBy(xs: Array a, key: a → k) → Array a
   where Ord k
   ←
-  keyed ← map(xs, x ↦ (key(x), x))
-  map(Array.sortWith(keyed, (a, b) ↦ compare(a.0, b.0)), pair ↦ pair.1)
+  keys ← map(xs, key)
+  if Array.hasMadeOrder(keys) then Array.sortByKeys(xs, keys)
+  else map(Array.sortWith(zip(keys, xs), (a, b) ↦ compare(a.0, b.0)), pair ↦ pair.1)
 
 ## Merge sort: equal items stay in order.
 pub Array.sortWith(xs: Array a, order: (a, a) → I64) → Array a ← Array.sortRange(xs, order, 0, length(xs))

@@ -658,7 +658,9 @@ let head =
    slotsSeen(slots: Array I64) → I64 ← fold(slots, 0, (all, one) ↦ remainder(all × 3 + one, 1000))\n\
    leafSeen(leaf: Leaf) → I64 ← slotsSeen(leaf.slots) + length(leaf.word)\n\
    branchSeen(branch: Branch) → I64 ← fold(branch.leaves, leafSeen(branch.main) + branch.n, (all, one) ↦ remainder(all × 3 + leafSeen(one), 1000))\n\
-   treeSeen(tree: Tree) → I64 ← fold(tree.branches, branchSeen(tree.best), (all, one) ↦ remainder(all × 3 + branchSeen(one), 1000))\n"
+   treeSeen(tree: Tree) → I64 ← fold(tree.branches, branchSeen(tree.best), (all, one) ↦ remainder(all × 3 + branchSeen(one), 1000))\n\
+   longer(count: I64, shape: I64, most: I64, start: I64) → Array I64 ←\n  xs ← map(0..<count, i ↦ modulo((i + 3) × (i + modulo(start, 1000)) × 7919 + i, 2 × most + 1) - most)\n\
+  \  rising ← sortWith(xs, compare)\n  if shape = 0 then xs else if shape = 1 then rising else if shape = 2 then reverse(rising) else if shape = 3 then [..rising, ..xs] else map(xs, _ ↦ most)\n"
 
 (* Functions that give back parts of what they get, parts of parts, through three to five others: Memory decides who holds what is given back. Now and then one of them makes
    something new, or has it from a constant. A loop around them writes to one part while another one, or what it is a part of, is still needed. *)
@@ -968,6 +970,20 @@ let with_parts head =
   Printf.sprintf "type Leaf ← ⟨slots: Array I64, word: String%s⟩\ntype Branch ← ⟨leaves: Array Leaf, main: Leaf, n: I64%s⟩\ntype Tree ← ⟨branches: Array Branch, best: Branch%s⟩\n" leaf branch tree
   ^ List.fold_left made head [ ("leaf", leaf); ("branch", branch); ("tree", tree) ]
 
+(* Longer arrays in order: natively by the runtime where the compiler makes the order, in the evaluator by the library. With equal items, which only their numbers
+   tell apart, and as they come, in order, backwards, in two pieces, or all the same. *)
+let sorting f =
+  let ty, item =
+    pick
+      [ ("I64", "n"); ("F64", "if n = 0 then -0.0 else if n = 1 then 0.0 else F64.from(n) ÷ 4.0"); ("String", "f\"{n}\""); ("Rune", "getOr(Rune.fromCodePoint(modulo(n, 200) + 40), 'a')");
+        ("(I64, String)", "(modulo(n, 3), f\"{n}\")"); ("(F64, Level)", "(if modulo(n, 3) = 0 then -0.0 else 0.0, if n < 0 then Level.Low else Level.High)");
+        ("Size", "if modulo(n, 3) = 0 then Size.Tiny else Size.Exact(n // 2, f\"{modulo(n, 2)}\")"); ("Money", "Money.Cents(n)"); ("(Money, I64)", "(Money.Cents(n), modulo(n, 2))"); ("Bag", "Bag(Array.repeat(modulo(n, 3), n))") ]
+  in
+  let key = pick [ "x"; "descending(x)"; "(1, x)" ] in
+  let count = match Random.int 3 with 0 -> Random.int 5 | 1 -> 18 + Random.int 6 | _ -> 30 + Random.int 40 in
+  Printf.sprintf "%s(start: I64) → String\n  ←\n  xs: Array (%s) ← map(longer(%d, %d, %s, start), n ↦ %s)\n  f\"{sort(xs)} {sortBy(enumerate(xs), ((_, x)) ↦ %s)} {xs}\"" f ty count
+    (Random.int 5) (pick [ "2"; "9"; "1000000" ]) item key
+
 let program size =
   with_json := Random.int 4 = 0;
   let rec go i functions lines =
@@ -976,6 +992,10 @@ let program size =
       let f = Printf.sprintf "f%d" i in
       let line = lending f in
       go (i + 1) ((f, [ Num ], Num) :: functions) (line :: lines)
+    else if i mod 10 = 6 then
+      let f = Printf.sprintf "f%d" i in
+      let line = sorting f in
+      go (i + 1) ((f, [ Num ], Str) :: functions) (line :: lines)
     else
       (* A few of each program are about states, where it matters most who holds what. *)
       let states = i mod 5 = 4 in

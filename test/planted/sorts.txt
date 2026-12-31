@@ -1,0 +1,45 @@
+== -0.0 is smaller than 0.0 in a sort
+backend/runtime/src/sorts.rs
+--         } else if order == FLOAT && !all.contains(&MINUS_ZERO) {
+++         } else if order == FLOAT {
+
+== -0.0 is smaller than 0.0 as a key
+backend/runtime/src/sorts.rs
+-- if *key == MINUS_ZERO { 0 } else { turned(*key) }
+++ turned(*key)
+
+== sort in the runtime does not keep equal items in order
+backend/runtime/src/sorts.rs
+--             all.sort_by(|a, b| order(
+++             all.sort_unstable_by(|a, b| order(
+
+== sortBy a number does not keep equal items in order
+backend/runtime/src/sorts.rs
+--             both.sort_by_key(|(key, _)| *key)
+++             both.sort_unstable_by_key(|(key, _)| *key)
+
+== sort writes into an array that somebody else holds
+backend/runtime/src/sorts.rs
+--         let array = own(array);
+--         let all = core::slice
+++         let all = core::slice
+
+== an order of a program goes to the sort that may stop
+src/lower.ml
+--   | "Array.hasMadeOrder", _, [ item ] -> truth (orders s.program item = [])
+++   | "Array.hasMadeOrder", _, [ item ] -> truth (item = item || orders s.program item = [])
+
+== descending is forgotten in the runtime
+src/lower.ml
+--   | `Cases (name, _) when name <> "Descending" && wrapped s ty <> None -> order_in_runtime
+++   | `Cases (name, _) when name <> "" && wrapped s ty <> None -> order_in_runtime
+
+== an order that the runtime calls frees what it gets
+src/memory.ml
+--         if not (is_for_the_runtime f) then Hashtbl.replace by_address f ();
+++         Hashtbl.replace by_address f ();
+
+== an order of a program inside of a case goes to the sort that may stop
+src/typed.ml
+--             match shape program.types name parts with Basic -> all parts | Record fields -> all (List.map snd fields) | Cases cases -> all (List.concat_map snd cases))
+++             match shape program.types name parts with Basic -> all parts | Record fields -> all (List.map snd fields) | Cases _ -> [])
