@@ -47,13 +47,14 @@ type holders = (holder * bool) list
 (* `Mixed` is no function: it says that the others come from calls that were put together (node_for), so whoever calls one of them may in truth never call it. *)
 type code = Function of string | Handed_in of int * path | Any | Mixed
 
-(* `text`: surely a text. It is never written to and has no parts, so nobody asks who holds it, and `h` is empty. *)
-type info = { h : holders; code : code list (* if it is a function: which *); text : bool }
+(* `text`: surely a text. It is never written to and has no parts, so nobody asks who holds it, and `h` is empty.
+   `maybe`: on some ways the value around it has nothing here, as None in place of Some(x). What `h` says is so whenever there is something. *)
+type info = { h : holders; code : code list (* if it is a function: which *); text : bool; maybe : bool }
 
 (* `below`: what is so of everything that is not among the parts. If that is nothing, there is nothing else in it. *)
 type shape = { i : info; parts : (int * shape) list; below : info }
 
-let nothing = { h = []; code = []; text = false }
+let nothing = { h = []; code = []; text = false; maybe = false }
 let leaf = { i = nothing; parts = []; below = nothing }
 let a_text = { leaf with i = { nothing with text = true } }
 let of_holders h = { leaf with i = { nothing with h } }
@@ -77,7 +78,9 @@ let holders_of list =
 let perhaps h = List.map (fun (holder, _) -> (holder, false)) h
 let change f h = holders_of (List.concat_map f h)
 let join_code a b = if a = b then a else List.sort_uniq compare (a @ b)
-let join_info a b = if a == b then a else if a.text && not b.text then { b with h = perhaps b.h } else if b.text && not a.text then { a with h = perhaps a.h } else { h = join_h a.h b.h; code = join_code a.code b.code; text = a.text }
+let join_info a b =
+  let maybe = a.maybe || b.maybe in
+  if a == b then a else if a.text && not b.text then { b with h = perhaps b.h; maybe } else if b.text && not a.text then { a with h = perhaps a.h; maybe } else { h = join_h a.h b.h; code = join_code a.code b.code; text = a.text; maybe }
 
 let refined k info =
   let one = function
@@ -120,18 +123,24 @@ let also info more = if info.text || more = [] then info else { info with h = fe
 let part_of shape k = match List.assoc_opt k shape.parts with Some part -> part | None -> if shape.below = nothing then leaf else refined k shape.below
 let has_part shape k = List.mem_assoc k shape.parts || shape.below <> nothing
 
+(* Whoever reads `maybe` (tie) asks only about variables that surely hold something. Where there are none it is left out: each way to say the same costs a look at the function. *)
+let rec has_sure shape = List.exists (function (At _ | Outer _ | Under _), sure -> sure | _ -> false) shape.i.h || List.exists (fun (_, part) -> has_sure part) shape.parts
+let not_always part = if part.i.maybe || not (has_sure part) then part else { part with i = { part.i with maybe = true } }
+let is_there part = if part.i.maybe then { part with i = { part.i with maybe = false } } else part
+
 let rec join a b =
   if a == b || a = b then a
   else
     let keys = List.sort_uniq compare (List.map fst a.parts @ List.map fst b.parts) in
     let one k =
-      (* A case without this word says nothing about it. *)
-      (k, if not (has_part a k) then part_of b k else if not (has_part b k) then part_of a k else join (part_of a k) (part_of b k))
+      (* A case without this word says nothing about who holds it. *)
+      (k, if not (has_part a k) then not_always (part_of b k) else if not (has_part b k) then not_always (part_of a k) else join (part_of a k) (part_of b k))
     in
     { i = join_info a.i b.i; parts = List.map one keys; below = join_info a.below b.below }
 
 let rec all_below shape =
-  let weak info = { info with h = perhaps info.h } in
+  (* Nothing of this is sure, so nobody has to know that it is there on some ways only. If that stood here, no part would be `Said by below` (at_most), and this would grow for ever. *)
+  let weak info = { info with h = perhaps info.h; maybe = false } in
   List.fold_left (fun found (_, part) -> join_info found (join_info (weak part.i) (all_below part))) (weak shape.below) shape.parts
 
 (* The same for calls that are not told apart from here on. *)
@@ -142,7 +151,7 @@ let rec together a b =
     let rec marked shape = { i = mark shape.i; parts = List.map (fun (k, part) -> (k, marked part)) shape.parts; below = mark shape.below } in
     let info a b = let all = join_info a b in if a.code = b.code then all else mark all in
     let keys = List.sort_uniq compare (List.map fst a.parts @ List.map fst b.parts) in
-    let one k = (k, if not (has_part a k) then marked (part_of b k) else if not (has_part b k) then marked (part_of a k) else together (part_of a k) (part_of b k)) in
+    let one k = (k, if not (has_part a k) then not_always (marked (part_of b k)) else if not (has_part b k) then not_always (marked (part_of a k)) else together (part_of a k) (part_of b k)) in
     { i = info a.i b.i; parts = List.map one keys; below = info a.below b.below }
 
 let rec at_most depth shape =
@@ -151,13 +160,15 @@ let rec at_most depth shape =
   else
     match List.filter (function Unclear _, _ -> true | _ -> false) i.h with
     (* Whatever is in it stays held too, so nobody has to tell its parts apart. *)
-    | _ :: _ as unclear -> { i; parts = []; below = { h = unclear; code = (all_below shape).code; text = false } }
+    | _ :: _ as unclear -> { i; parts = []; below = { h = unclear; code = (all_below shape).code; text = false; maybe = false } }
     | [] when depth = 0 -> { i; parts = []; below = (let all = all_below shape in { all with h = few all.h }) }
     | [] ->
         let part (k, part) =
           let part = at_most (depth - 1) part in
-          (* Said by `below` already. *)
-          if below <> nothing && part = refined k below then None else Some (k, part)
+          (* Who surely held it is gone: see not_always. *)
+          let part = if part.i.maybe && not (has_sure part) then is_there part else part in
+          (* Said by `below` already. Nobody surely holds that, so it does not matter that it is there on some ways only. *)
+          if below <> nothing && is_there part = refined k below then None else Some (k, part)
         in
         { i; parts = List.filter_map part shape.parts; below }
 
@@ -168,7 +179,7 @@ let rec fixed = function
   | Core.Number _ -> leaf
   | Text _ -> a_text
   | Bare _ -> of_holders [ (Program, true) ]
-  | Function f -> { leaf with i = { h = [ (Program, true) ]; code = [ Function f ]; text = false } }
+  | Function f -> { leaf with i = { h = [ (Program, true) ]; code = [ Function f ]; text = false; maybe = false } }
   | Fields all ->
       let parts = List.filter (fun (_, x) -> match x with Core.Number _ -> false | _ -> true) (List.mapi (fun i x -> (i, x)) all) in
       limited { (of_holders [ (Program, true) ]) with parts = List.map (fun (i, x) -> (i, fixed x)) parts }
@@ -178,8 +189,9 @@ let rec fixed = function
       | [] -> of_holders [ (Program, true) ]
       | first :: rest -> limited { (of_holders [ (Program, true) ]) with parts = [ (items, List.fold_left join first rest) ] })
 
+(* Whoever asks this has something there. *)
 let rec inside shape = function
-  | [] -> shape
+  | [] -> is_there shape
   | k :: _ when k = somewhere -> let all = all_below shape in { i = all; parts = []; below = all }
   | k :: rest -> inside (part_of shape k) rest
 
@@ -297,17 +309,23 @@ let forget st v =
   in
   change_all st [ v ] (fun own shape -> map_holders (fun at -> change (instead own at)) shape)
 
-(* What `t` shares with others, these share with `t`. *)
+(* Has something around this place, or it itself, nothing there on some ways? *)
+let rec is_maybe shape = function
+  | [] -> shape.i.maybe
+  | k :: rest -> shape.i.maybe || ( match List.assoc_opt k shape.parts with Some part -> is_maybe part rest | None -> false)
+
+(* What `t` shares with others, these share with `t`; and not always, if `t` has something there on some ways only. *)
 let tie st t =
+  let shape = shape_of st t in
   fold_holders
     (fun at h st ->
       List.fold_left
         (fun st holder ->
           match holder with
-          | At (v, path), sure when v <> t && M.mem v st.vars -> with_shape st v (add_at (shape_of st v) path [ (At (t, short at), sure && not (one_of_many at || one_of_many path)) ])
+          | At (v, path), sure when v <> t && M.mem v st.vars -> with_shape st v (add_at (shape_of st v) path [ (At (t, short at), sure && not (one_of_many at || one_of_many path || is_maybe shape at)) ])
           | _ -> st)
         st h)
-    (shape_of st t) st
+    shape st
 
 let give st t shape = tie { st with vars = M.add t (variable (limited shape) Owned) st.vars } t
 
@@ -680,7 +698,7 @@ let unknown_call st targets arguments holder code =
     | Outer_cut (i, _ :: _) | Under_cut (i, _) -> Under_cut (i, [])
     | other -> other
   in
-  let info = { h = holders_of (List.map (fun (holder, sure) -> (roughly holder, sure)) h); code = [ code ]; text = false } in
+  let info = { h = holders_of (List.map (fun (holder, sure) -> (roughly holder, sure)) h); code = [ code ]; text = false; maybe = false } in
   let st = List.fold_left (fun st (target, is_ref) -> if is_ref then give st target { i = info; parts = []; below = info } else st) st targets in
   without_taken st arguments
 
@@ -1157,9 +1175,9 @@ let analyzed ?(left = ref max_int) (program : Typed.program) told (functions, ki
   let func = Hashtbl.find t.functions name in
   let anything i =
     {
-      i = { h = holders_of [ (Outer (i, []), false); (Outer_cut (i, []), false); (Empty, false) ]; code = [ Handed_in (i, []) ]; text = false };
+      i = { h = holders_of [ (Outer (i, []), false); (Outer_cut (i, []), false); (Empty, false) ]; code = [ Handed_in (i, []) ]; text = false; maybe = false };
       parts = [];
-      below = { h = holders_of [ (Under (i, []), false); (Under_cut (i, []), false); (Empty, false) ]; code = [ Handed_in (i, []) ]; text = false };
+      below = { h = holders_of [ (Under (i, []), false); (Under_cut (i, []), false); (Empty, false) ]; code = [ Handed_in (i, []) ]; text = false; maybe = false };
     }
   in
   let top = node_for t name (List.mapi (fun i (_, kind) -> if is_object kind then anything i else leaf) func.params) in

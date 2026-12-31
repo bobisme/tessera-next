@@ -217,3 +217,8 @@ src/explain.ml
 src/memory.ml
 --         | Sure (vs, a) -> Option.map (fun e -> Sure (vs, e)) (unfold a)
 ++         | Sure (vs, a) when M.mem (-1) names -> Option.map (fun e -> Sure (vs, e)) (unfold a)
+
+== what a function gives back on one of its ways only counts as always held
+src/explain.ml
+-- sure && not (one_of_many at || one_of_many path || is_maybe shape at)) ])
+++ sure && not (one_of_many at || one_of_many path)) ])

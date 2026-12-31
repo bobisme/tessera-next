@@ -1,0 +1,16 @@
+# On one of its ways only, kept gives back what it got. So nobody can say that the new page in line 12 is always made: for a short input it stands in the memory of the old one.
+
+type Page ← ⟨words: Array String, number: I64, width: I64, height: I64⟩
+type Shelf ← ⟨size: I64, page: Option Page⟩
+
+kept(page: Page, size: I64) → Shelf ←
+  if size > 1 then ⟨size, page: Some(page)⟩ else ⟨size: 0, page: None⟩
+
+turned(size: I64) → (Shelf, Page) ←
+  page ← Page⟨words: Array.repeat(size, "a"), number: size, width: 5, height: 7⟩
+  shelf ← kept(page, size)
+  (shelf, ⟨..page, number: 5⟩)
+
+main(input: String) → String ←
+  (shelf, page) ← turned(length(input))
+  f"{shelf.size} {shelf.page} {page}"
