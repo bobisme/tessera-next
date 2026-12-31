@@ -1,4 +1,4 @@
-"""./check growth: what do the two type checkers cost for a program of 300 files, against one of 75?
+"""./check growth: what do `tessera check` and the type checker in Tessera cost for a program of 300 files, against one of 75?
 
 Counts instructions, so that other work on this PC does not matter. Fails if four times as many files cost much more than four times as much. In each shape
 something is there often that a careless loop would walk again and again."""
@@ -14,6 +14,7 @@ from ending import bound
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHECKED = f"{HERE}/_build/default/test/compare_checked.exe"
+COMPILER = f"{HERE}/_build/default/bin/main.exe"
 SMALL, LARGE, UNITS = 75, 300, 9
 
 
@@ -47,6 +48,12 @@ far{u}(x: file{g}.T{g}x{u}, n: I64) → I64 ←
   file{g}.total{u}(y, 2) + x.count + weight(y)
 """
     return text
+
+
+def small(f, last):
+    """Little in each file, but types: a walk through all of them for each file shows only if there are many files (bn-1uwq)."""
+    uses = "".join(f"use self.file{g}\n" for g in range(last)) if f == last else ""
+    return uses + "".join(f"pub type T{f}x{u} ← ⟨n: I64⟩\n" for u in range(UNITS)) + f"pub f(n: I64) → I64 ← n + {f}\n"
 
 
 def before(f):
@@ -222,11 +229,12 @@ def constants(f, last):
     return text + "".join(f"pub d{u} ← c + {u}\nh{u}(n: I64) → I64 ← n + d{u} + c\n" for u in range(UNITS))
 
 
-# The most that four times as many files may cost.
+# The most that four times as many files may cost, and how many files, if not 75 and 300.
 SHAPES = {
     "each uses the three before it": (lambda f, last: usual(f, before(f)), 5),
     "all use the first": (one_for_all, 5),
     "a chain": (lambda f, last: usual(f, [f - 1] if f else []), 5),
+    "small files with types": (small, 5, 300, 1200),
     "one name below each type": (one_name, 6),
     "records with a name": (records, 6),
     "records without a name": (lambda f, last: records(f, last, named=False), 6),
@@ -256,9 +264,9 @@ def write(folder, shape, files):
     return lines
 
 
-def giga(command, code=0, env=None):
+def giga(command, code=(0,), env=None):
     done = subprocess.run(["perf", "stat", "-x,", "-e", "instructions:u", *command], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, env=env, preexec_fn=bound())
-    if done.returncode != code:
+    if done.returncode not in code:
         sys.exit(f"{command[0]}: {done.stderr}")
     return sum(float(line.split(",")[0]) for line in done.stderr.splitlines() if "instructions" in line and line[0].isdigit()) / 1e9
 
@@ -347,39 +355,41 @@ def main():
     checker = f"{own}/checker"
     environment = {**os.environ, "TESSERA_BACKEND": f"{HERE}/backend/target/release"}
     subprocess.run([f"{HERE}/_build/default/bin/main.exe", "build", f"{HERE}/programs/compiler/src/checker.tes", "-o", checker], check=True, env=environment, stdout=subprocess.DEVNULL)
-    commands = {"Tessera": [checker, "mistakes", f"{HERE}/lib/prelude.tes"], "OCaml": [CHECKED, "cost"]}
+    # The command itself, without what is kept: until 2026-12-30 this asked compare_checked, which looks at all files together where `check` looks at each.
+    commands = {"Tessera": [checker, "mistakes", f"{HERE}/lib/prelude.tes"], "OCaml": [COMPILER, "check", "--all"]}
     open(f"{own}/none.tes", "w").close()
     library = {name: giga([*command, f"{own}/none.tes"]) for name, command in commands.items()}
     good = True
     print("Giga-instructions without the library, which costs " + ", ".join(f"{name} {n:.2f}" for name, n in library.items()))
-    for number, (shape, (_, most)) in enumerate(SHAPES.items()):
-        folders = [f"{own}/{number}-{files}/src" for files in (SMALL, LARGE)]
-        lines = [write(folder, shape, files) for folder, files in zip(folders, (SMALL, LARGE))]
+    for number, (shape, (_, most, *sizes)) in enumerate(SHAPES.items()):
+        sizes = sizes or (SMALL, LARGE)
+        folders = [f"{own}/{number}-{files}/src" for files in sizes]
+        lines = [write(folder, shape, files) for folder, files in zip(folders, sizes)]
         for folder in folders:
             need_good(folder, shape)
         said = []
         for name, command in commands.items():
-            small, large = (giga([*command, f"{folder}/main.tes"]) - library[name] for folder in folders)
+            small, large = (giga([*command, f"{folder}/main.tes"], code=(0, 1)) - library[name] for folder in folders)
             slow = large > most * small
             good = good and not slow
             said.append(f"{name} {small:.2f} → {large:.2f}, {large / small:.1f} times{f', MORE THAN {most}' if slow else ''}")
         print(f"{shape}, {lines[0]} → {lines[1]} lines: {'; '.join(said)}")
     # One file with a mistake in each line, as the two commands print them: until 2026-12-29 the compiler looked through the whole file for each.
     said = []
-    compiler = [f"{HERE}/_build/default/bin/main.exe", "check"]
+    compiler = [COMPILER, "check"]
     for name, command in {"Tessera": [checker, "check", f"{HERE}/lib/prelude.tes"], "OCaml": compiler}.items():
         costs = []
         for count in (2000, 8000):
             with open(f"{own}/many.tes", "w") as file:
                 file.writelines(f'f{i}(n: I64) → I64 ← n + "a"\n' for i in range(count))
-            costs.append(giga([*command, f"{own}/many.tes"], code=1) - giga([*command, f"{own}/none.tes"]))
+            costs.append(giga([*command, f"{own}/many.tes"], code=(1,)) - giga([*command, f"{own}/none.tes"]))
         slow = costs[1] > 6 * costs[0]
         good = good and not slow
         said.append(f"{name} {costs[0]:.2f} → {costs[1]:.2f}, {costs[1] / costs[0]:.1f} times{', MORE THAN 6' if slow else ''}")
     print(f"messages, 2000 → 8000 mistakes: {'; '.join(said)}")
     with open(f"{own}/small.tes", "w") as file:
         file.write("main(input: String) → String ← input\n")
-    good = long_functions(own, checker, f"{HERE}/_build/default/bin/main.exe", environment) and good
+    good = long_functions(own, checker, COMPILER, environment) and good
     shutil.rmtree(own)
     sys.exit(0 if good else 1)
 

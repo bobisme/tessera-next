@@ -44,7 +44,7 @@ let check_library text =
   let library = Parser.program ~library:true "library" text in
   declare world world.library ~library:true library;
   List.iter (fun d -> hints := 0; ignore (define world world.library functions ~library:true d)) library;
-  (match Effects.check_effects functions [ Effects.summary ~table:world.table functions (uses_of world ~library:true library) [] [] ] with
+  (match Effects.check_effects functions [ Effects.summary ~table:world.table ~has_rules:(Rules.any_rules world.table) functions (uses_of world ~library:true library) [] [] ] with
   | (pos, message) :: _, _ -> raise (Mistake (pos, message))
   | [], (lazy ({ at; who; what } :: _)) -> error at "%s does not use %s" who what
   | [], (lazy []) -> ());
@@ -96,7 +96,7 @@ let use_snapshot text =
 
 (* `shrinks` looks only at where a function calls itself by its name in its body. If it comes back to itself in another way, nothing would ask there, so that is refused: through another
    function, a constant that holds it, an operator, the look or the JSON of a type, or a line of its own signature. *)
-let shrinks_nowhere program (functions : Effects.one list) =
+let shrinks_nowhere program ~unnamed (functions : Effects.one list) =
   let one (smaller : Effects.one) =
     let id = Types.own_of_smaller smaller.id in
     let f : T.func = Hashtbl.find (Lazy.force program).T.functions id in
@@ -105,7 +105,7 @@ let shrinks_nowhere program (functions : Effects.one list) =
     let refused text = [ ((Hashtbl.find (Lazy.force program).functions smaller.id).at, text ^ "; leave it out") ] in
     if names id (List.concat_map Places.all_of (T.conditions f)) then refused (Printf.sprintf "shrinks looks only at calls below ←, and %s calls itself above it, too" title)
     else
-      match Places.way_back (Lazy.force program) id with
+      match Places.way_back ~unnamed (Lazy.force program) id with
       | Some other -> refused (Printf.sprintf "shrinks is built only for a function that calls itself, and %s uses %s, which leads back to %s" title (Scope.title other) title)
       | None when not (names smaller.id (List.concat_map Places.all_of (Option.to_list (T.the_body f)))) -> refused (Printf.sprintf "%s never calls itself, so shrinks says nothing here" title)
       | None -> []
@@ -255,6 +255,7 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~on_unused ~file sources =
     (source, own, uses_of world ~library:false definitions, tests, !made_kinds, !good)
   in
   let defined = List.map define_file (List.filter_map declared sources) in
+  let has_rules = lazy (Rules.any_rules shared.table) in
   (* ---- what is known of the new ones ---- *)
   (* Of each file, by the name of the file in front of a name. *)
   let by_file table of_library =
@@ -272,7 +273,7 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~on_unused ~file sources =
     (fun (source, own, uses, tests, kinds, good) ->
       if good then
         let constants = constants source.name in
-        let effects = Effects.summary ~library:library_functions ~table:shared.table own uses constants tests in
+        let effects = Effects.summary ~library:library_functions ~table:shared.table ~has_rules:(Lazy.force has_rules) own uses constants tests in
         let has_limit (f : T.func) = List.exists (fun (c : T.condition) -> c.limit <> None) (f.requires @ List.map (fun (one : T.promise) -> one.holds) f.ensures) in
         let limited = Hashtbl.fold (fun id f found -> if has_limit f || Types.is_smaller id then id :: found else found) own [] in
         let facts = { Kept.effects; types = List.sort_uniq compare (kinds @ types source.name); constants; limited = List.sort compare limited; promises = None; proven = None; calls = None; dropped = None } in
@@ -293,16 +294,21 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~on_unused ~file sources =
     in
     let by_path = Hashtbl.create 64 in
     List.iter (fun source -> Hashtbl.replace by_path source.path source) sources;
+    (* What the evaluator says can depend on any file. Then this stands in place of all their paths: a list of all files for each of them would grow with the
+       square of their number. *)
+    let any_file = "" in
+    let all_texts = lazy (Kept.digest (List.concat_map (fun source -> [ source.path; source.text ]) sources)) in
+    let of_path digest path = if path = any_file then Some (Lazy.force all_texts) else Option.map digest (Hashtbl.find_opt by_path path) in
     let text source = source.text and signatures source = Lazy.force source.signatures in
     let are_same { Kept.bodies; signatures = others } =
-      let is_same digest (path, old) = match Hashtbl.find_opt by_path path with Some source -> digest source = old | None -> false in
+      let is_same digest (path, old) = of_path digest path = Some old in
       List.for_all (is_same text) bodies && List.for_all (is_same signatures) others
     in
     (* Two functions that get the path of each file which counts for an answer about `one`, with its bodies and with its signatures alone; and what they got. *)
     let looking one =
       let into_bodies = Hashtbl.create 8 and at_signatures = Hashtbl.create 8 in
       let look all path = if path <> "library" && path <> one.source.path then Hashtbl.replace all path () in
-      let noted all digest = List.map (fun path -> (path, digest (Hashtbl.find by_path path))) (List.of_seq (Hashtbl.to_seq_keys all)) in
+      let noted all digest = List.map (fun path -> (path, Option.get (of_path digest path))) (List.of_seq (Hashtbl.to_seq_keys all)) in
       (look into_bodies, look at_signatures, fun () -> { Kept.bodies = noted into_bodies text; signatures = noted at_signatures signatures })
     in
     (* Else nobody asks for the digests. *)
@@ -328,12 +334,12 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~on_unused ~file sources =
         (* ⟨month: 2, day: 28⟩ with a rule that calls daysIn: the evaluator does. Any file can count for that. *)
         let works_out id types (parts : T.expr list) =
           let program = Lazy.force to_run in
-          List.iter (fun source -> into_bodies source.path) sources;
+          into_bodies any_file;
           let result = (Hashtbl.find program.functions id).result in
           let rule = { (List.hd parts) with e = T.Global (id, types); ty = Fun (List.map (fun (part : T.expr) -> part.ty) parts, result) } in
           Fitting.works_out program { rule with e = T.Call (rule, parts); ty = result }
         in
-        ignore (Proven.calls ~on_limit:(fun one -> found := one :: !found) ~works_out ~find ~looked:at_signatures ~table:shared.table shared.done_constants (functions @ constants @ tests));
+        ignore (Proven.calls ~on_limit:(fun one -> found := one :: !found) ~works_out ~find ~looked:at_signatures ~table:shared.table ~has_rules:(Lazy.force has_rules) shared.done_constants (functions @ constants @ tests));
         if !found = [] && is_kept one then (
           one.facts <- { one.facts with proven = Some (looked ()) };
           one.changed <- true);
@@ -358,7 +364,8 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~on_unused ~file sources =
       let unproven = List.filter (fun ((at : pos), _) -> not (List.exists (fun ((other : pos), _) -> other.line = at.line) broken)) (unproven one) in
       match !let_through with Some all -> all := unproven @ !all; broken | None -> broken @ unproven
     in
-    let broken = List.concat_map both all @ List.concat_map (fun one -> shrinks_nowhere to_run one.facts.effects.Effects.functions) all in
+    let unnamed = lazy (Places.has_unnamed ~json:true (Lazy.force to_run)) in
+    let broken = List.concat_map both all @ List.concat_map (fun one -> shrinks_nowhere to_run ~unnamed one.facts.effects.Effects.functions) all in
     let effects, unused = Effects.check_effects library_functions (List.map (fun one -> one.facts.effects) all) in
     (match effects @ broken with
     | [] -> ()
@@ -370,7 +377,7 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~on_unused ~file sources =
       | Some (looked, calls) when are_same looked -> calls
       | _ ->
           let _, at_signatures, looked = looking one in
-          let calls = Proven.calls ~find ~looked:at_signatures ~table:shared.table shared.done_constants (written one) in
+          let calls = Proven.calls ~find ~looked:at_signatures ~table:shared.table ~has_rules:(Lazy.force has_rules) shared.done_constants (written one) in
           if is_kept one then (
             one.facts <- { one.facts with calls = Some (looked (), calls) };
             one.changed <- true);

@@ -24,6 +24,7 @@ val calls :
   find:(string -> Typed.func) ->
   looked:(string -> unit) ->
   table:(string, Types.declared) Hashtbl.t ->
+  has_rules:bool ->
   (string, Typed.expr) Hashtbl.t ->
   Typed.func list ->
   call list

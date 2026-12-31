@@ -175,8 +175,8 @@ src/places.ml
 
 == what the evaluator has looked into is not noted
 src/check.ml
---           List.iter (fun source -> into_bodies source.path) sources;
-++           List.iter (fun source -> if false then into_bodies source.path) sources;
+--           into_bodies any_file;
+++           if false then into_bodies any_file;
 
 == the evaluator does not ask the rule of a plain record
 src/eval.ml

@@ -76,8 +76,8 @@ and one = {
 
 type whose = Foreign | Ours | Through (* in this order: see `given` *)
 
-(* `library`: its functions, if this is not the library itself. Those without effects do not matter. *)
-let rec summary ?(library : (string, T.func) Hashtbl.t = Hashtbl.create 1) ~(table : Types.table) (functions : (string, T.func) Hashtbl.t) definitions constants tests =
+(* `library`: its functions, if this is not the library itself. Those without effects do not matter. `has_rules`: Rules.any_rules of the table. *)
+let rec summary ?(library : (string, T.func) Hashtbl.t = Hashtbl.create 1) ~(table : Types.table) ~has_rules (functions : (string, T.func) Hashtbl.t) definitions constants tests =
   let matters id = match Hashtbl.find_opt library id with Some f -> f.uses <> [] | None -> true in
   let mentions e =
     let found = ref [] in
@@ -95,7 +95,6 @@ let rec summary ?(library : (string, T.func) Hashtbl.t = Hashtbl.create 1) ~(tab
     let given = if List.exists (fun (_, ty) -> holds ty) f.params then given ~library ~holds f else [] in
     { id; at = f.at; says = f.uses; written = Hashtbl.find_opt written id; body = Option.map mentions (T.the_body f); conditions = List.map mentions (T.conditions f); given } :: found
   in
-  let has_rules = Rules.any_rules table in
   let rec makes (e : T.expr) = (match e.e with Product _ -> Rules.has_rule table e.ty 0 | Case (tag, _) -> Rules.has_rule table e.ty tag | Keeps _ -> true | _ -> false) || List.exists makes (T.children e) in
   let ruled () =
     let of_function id (f : T.func) found = if List.exists makes (T.conditions f @ Option.to_list (T.the_body f)) then id :: found else found in

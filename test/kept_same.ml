@@ -371,6 +371,9 @@ let other_compiler source =
   if not (List.for_all is_kept (sources source)) || Array.length (Sys.readdir !cache) <= before then complain source "another compiler" "nothing is kept";
   Kept.compiler := compiler
 
+(* What a check goes through, and what it keeps, for a few files and for four times as many. *)
+let walks () = List.iter (fun found -> incr wrong; Printf.printf "FAILED %s\n" found) (Walks.files ())
+
 (* ---- all rounds ---- *)
 
 let load main =
@@ -396,7 +399,7 @@ let () =
     | pid -> pid
   in
   let changed_once k () = List.iteri (fun i change -> if i mod 2 = k then changed_once programs.(0) change) one_change in
-  let others () = other_compiler programs.(0); placed_otherwise programs.(0); misplaced programs.(0); said_again programs.(0); cleaned () in
+  let others () = other_compiler programs.(0); placed_otherwise programs.(0); misplaced programs.(0); said_again programs.(0); cleaned (); walks () in
   let fixed = List.mapi (fun i work -> beside (i + 1) work) [ changed_once 0; changed_once 1; others ] in
   let all = List.concat_map (fun ((_, n, _) as change) -> List.init n (fun _ -> change)) changes in
   (* The large programs have less that others can see, and a version of the compiler costs 30 times as much as one of a small program. So chance decides neither

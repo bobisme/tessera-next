@@ -55,8 +55,8 @@ src/check.ml
 
 == functions that call each other count as built
 src/check.ml
---       match Places.way_back (Lazy.force program) id with
-++       match (ignore (Places.way_back (Lazy.force program) id); None) with
+--       match Places.way_back ~unnamed (Lazy.force program) id with
+++       match (ignore (Places.way_back ~unnamed (Lazy.force program) id); None) with
 
 == a call of itself in its own signature counts as built
 src/check.ml
@@ -89,9 +89,9 @@ src/places.ml
 ++         | Some { body = None; _ }, [ ty ] when json && id = "Json.read" -> ignore ty
 
 == without an operator nobody looks for JSON
-src/places.ml
---   let unnamed = has_unnamed ~json program in
-++   let unnamed = has_unnamed program in
+src/check.ml
+--Places.has_unnamed ~json:true (
+++Places.has_unnamed (
 
 == places: the made function stands there, too
 src/places.ml

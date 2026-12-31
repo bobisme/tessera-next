@@ -182,6 +182,7 @@ let has_rule (table : Types.table) ty tag =
 
 (* Is there one for any of its cases? *)
 let has_rules (table : Types.table) ty = match look ty with Con (key, _) -> ( match Hashtbl.find_opt table key with Some { sizes; ruled; _ } -> sizes <> [] || ruled | None -> false) | _ -> false
+(* Goes through all types: once for a program, never for each file. Whoever needs it below that gets it as `has_rules`. *)
 let any_rules (table : Types.table) = Hashtbl.fold (fun _ (d : Types.declared) found -> found || d.sizes <> [] || d.ruled) table false
 
 (* The length n of the fields themselves: the first that has just this one. A field n: I64 is n as well. *)

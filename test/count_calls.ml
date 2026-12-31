@@ -30,7 +30,7 @@ let () =
         let func body = { Typed.id = "a test"; types = []; params = []; result = Types.unit; uses = []; requires = []; validates = []; ensures = []; body = Some (Here body); at = body.pos } in
         List.iter
           (fun (c : Proven.call) -> if not (Hashtbl.mem seen c) then (Hashtbl.replace seen c (); add "in tests" c.is_proven))
-          (Proven.calls ~find:(Hashtbl.find program.functions) ~looked:ignore ~table:program.types program.constants (List.map func (List.concat_map bodies program.tests)))
+          (Proven.calls ~find:(Hashtbl.find program.functions) ~looked:ignore ~table:program.types ~has_rules:(Rules.any_rules program.types) program.constants (List.map func (List.concat_map bodies program.tests)))
     | Error _, _ | (exception Syntax.Mistake _) -> add "programs that do not compile" true
   in
   List.iter one files;

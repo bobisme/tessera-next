@@ -40,6 +40,8 @@ functions back (0.3 s of its time), since Core is made of the whole program.
   exceptions: `toJson`, `fromJson`, the look in a text, operators, 0 and 1 below a type (`counts_everywhere` in `scope.ml`), and all of them if a constant of the file has no type, since it gets that of its value.
 - Effects are worked out anew each time, from the facts. **Promises look into the bodies of functions in other files**, so the facts say into
   which files, and with which text. If one of them has changed, the promises of this file are looked at again.
+- **Nothing may go through the whole program for each file**: neither all types nor all paths, also in what is kept. `test/walks.ml` counts the items
+  gone through and the bytes kept for 8 and 32 files, as part of `./check kept`; `./check growth` counts instructions (bn-1uwq).
 - Only files without a mistake are kept, also if others have some. A program below 100 KB keeps nothing,
   and `--all` uses nothing that is kept.
 - Each kept file begins with a digest of its name and content. If anything is damaged or gone, the check does the work itself. Files are

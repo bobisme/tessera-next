@@ -8,6 +8,9 @@ external hash_of : int -> int -> int -> 'k -> int = "caml_hash" [@@noalloc]
 
 let hash key = hash_of 10 100 0 key
 
+(* So many items were gone through, one after the other. Only a test looks at it: test/walks.ml. *)
+let walked = ref 0
+
 module Make = Stdlib.Hashtbl.Make
 
 let create n =
@@ -23,6 +26,7 @@ let reset t =
     t.cells <- Array.make t.at_first Empty)
 
 let copy t =
+  walked := !walked + t.size;
   let rec cells = function Empty -> Empty | Cell c -> Cell { c with next = cells c.next } in
   { t with cells = Array.map cells t.cells }
 
@@ -91,6 +95,7 @@ let remove t key =
   go Empty t.cells.(i)
 
 let iter f t =
+  walked := !walked + t.size;
   let rec go = function
     | Empty -> ()
     | Cell { key; value; next; _ } -> f key value; go next
@@ -98,10 +103,12 @@ let iter f t =
   Array.iter go t.cells
 
 let fold f t from =
+  walked := !walked + t.size;
   let rec go found = function Empty -> found | Cell { key; value; next; _ } -> go (f key value found) next in
   Array.fold_left go from t.cells
 
 let to_seq t =
+  walked := !walked + t.size;
   let cells = t.cells in
   let rec go i all () =
     match all with

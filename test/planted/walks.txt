@@ -1,0 +1,30 @@
+== what a file mentions is looked at with a walk through all types of the program
+src/check.ml
+--~table:shared.table ~has_rules:(Lazy.force has_rules) own uses
+++~table:shared.table ~has_rules:(Rules.any_rules shared.table) own uses
+
+== the limits in a file are looked at with a walk through all types of the program
+src/check.ml
+--~works_out ~find ~looked:at_signatures ~table:shared.table ~has_rules:(Lazy.force has_rules) shared
+++~works_out ~find ~looked:at_signatures ~table:shared.table ~has_rules:(Rules.any_rules shared.table) shared
+
+== the calls in a file are looked at with a walk through all types of the program
+src/check.ml
+--let calls = Proven.calls ~find ~looked:at_signatures ~table:shared.table ~has_rules:(Lazy.force has_rules) shared
+++let calls = Proven.calls ~find ~looked:at_signatures ~table:shared.table ~has_rules:(Rules.any_rules shared.table) shared
+
+== whether a program has operators of its own is asked for each function that shrinks
+src/places.ml
+--reached ~unnamed ~json:true program code
+++reached ~unnamed:(ignore unnamed; lazy (has_unnamed ~json:true program)) ~json:true program code
+
+== each file looks once at the path of every other file
+src/check.ml
+--    let both one =
+++    let both one =
+++      Hashtbl.iter (fun _ _ -> ()) by_path;
+
+== each file keeps the paths of all others if the evaluator was asked
+src/check.ml
+--           into_bodies any_file;
+++           List.iter (fun source -> into_bodies source.path) sources;

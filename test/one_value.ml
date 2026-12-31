@@ -77,7 +77,7 @@ let expressions (program : program) functions =
         Hashtbl.replace places (f.id, said.term) (1 + Option.value ~default:0 (Hashtbl.find_opt places (f.id, said.term))))
     in
     (* `on_limit`: it goes another way for lengths and limits than for hints, behind a `for` with a guard in it. Only what it says of these is not checked again. *)
-    ignore (Proven.calls ~on_limit:ignore ~watch ~find:(Hashtbl.find program.functions) ~looked:ignore ~table:program.types program.constants [ f ])
+    ignore (Proven.calls ~on_limit:ignore ~watch ~find:(Hashtbl.find program.functions) ~looked:ignore ~table:program.types ~has_rules:(Rules.any_rules program.types) program.constants [ f ])
   in
   List.iter of_function functions;
   (* Nothing to compare: the only one with this number, and another one in each call. Nor is there in a 5 that is written there. *)
