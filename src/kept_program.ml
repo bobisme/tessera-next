@@ -110,13 +110,16 @@ let clean ?(most_bytes = most_bytes) () =
     in
     ignore (List.fold_left remove 0 (List.sort compare (List.filter_map one (Array.to_list (Sys.readdir folder))))))
 
+(* The tessera.toml that a program at this path has to read, if there is one. *)
+let manifest path = Manifest.place (inside path)
+
 (* `still`: are the compiler and the tools those of `setup`? Asked when the program is there: if not, nobody knows which
-   ones made it. `key` is from before the build: a link that leads somewhere else meanwhile would give this program the name of another one.
-   And if tessera.toml has been read by nobody, it was no file then, and nobody would notice that it is one now. *)
-let keep ~key ~still path (seen : seen) program =
-  let manifest = Option.to_list (Manifest.place (inside path)) in
+   ones made it. `key` and `manifest` are from before the build: a link that leads somewhere else meanwhile would give this program the name of another one, with a
+   package or without. And if tessera.toml has been read by nobody, it was no file then, and nobody would notice that it is one now. *)
+let keep ~key ~manifest ~still (seen : seen) program =
   let texts = List.filter_map (function Text path, _ -> Some path | (Names _ | Real _), _ -> None) seen in
-  if List.for_all (fun path -> List.mem path texts) manifest && List.for_all is_ordinary texts && still () then
+  let as_begun = match manifest with Some file -> List.mem file texts | None -> not (List.exists (fun file -> Filename.basename file = Manifest.file) texts) in
+  if as_begun && List.for_all is_ordinary texts && still () then
     try
       Build.make_folder (folder ());
       let target = Filename.concat (folder ()) key in

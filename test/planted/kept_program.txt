@@ -125,5 +125,10 @@ src/kept_program.ml
 
 == a kept program: a tessera.toml that nobody could read
 src/kept_program.ml
--- List.for_all (fun path -> List.mem path texts) manifest &&
-++ List.for_all is_ordinary manifest &&
+-- Some file -> List.mem file texts | None ->
+++ Some _ -> true | None ->
+
+== a program that had no package when it began is kept with one
+src/kept_program.ml
+-- None -> not (List.exists (fun file -> Filename.basename file = Manifest.file) texts) in
+++ None -> true in

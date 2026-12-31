@@ -28,7 +28,7 @@ let work () =
   in
   Build.write_file program "the program";
   let key = Kept_program.key ~setup:"setup" in
-  let keep ?(still = true) ?(meanwhile = ignore) path = let key = key path in let seen = read path in meanwhile (); Kept_program.keep ~key ~still:(fun () -> still) path seen program in
+  let keep ?(still = true) ?(before = ignore) ?(meanwhile = ignore) path = let key = key path and manifest = Kept_program.manifest path in before (); let seen = read path in meanwhile (); Kept_program.keep ~key ~manifest ~still:(fun () -> still) seen program in
   let found ?(setup = "setup") path =
     match Kept_program.find ~key:(Kept_program.key ~setup path) with
     | None -> "new"
@@ -205,6 +205,11 @@ let work () =
   lead "src";
   keep ~meanwhile:(fun () -> lead "plain") through;
   check "another folder behind the link while it is built" ~got:(found through) ~wanted:"new";
+  (* Without a package when it began. Then the link leads into one, the program is read there, and the link leads back. *)
+  lead "plain";
+  keep ~before:(fun () -> lead "src") through;
+  lead "plain";
+  check "a link that led into a package only while it was read" ~got:(found through) ~wanted:"new";
   (* Other tools than when the compiler began. *)
   let kept_in = Filename.concat home "tessera/programs" in
   let kept () = List.filter (fun name -> name <> "cleaned") (Array.to_list (Sys.readdir kept_in)) in

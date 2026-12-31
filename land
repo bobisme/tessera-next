@@ -67,8 +67,20 @@ if ! git diff --quiet main "$tested" -- . ':!.bones'; then
 fi
 git diff --quiet main "$tested" -- . ':!.bones' || { echo "land: main is still not what was tested. NOT pushed"; exit 1; }
 # The first run behind a merge has more to do, and can go over a limit of costs that the next one keeps (bn-3pn5). Then it counts, and nobody is left in the dark.
-only_slow() { grep -aq "^TOO SLOW" "$said_in_main" && ! grep -aq "^FAILED" "$said_in_main"; }
-./check > "$said_in_main" 2>&1 || { only_slow && { grep -a "^TOO SLOW" "$said_in_main"; echo "land: no test fails in main, but the first run was too slow; once more"; ./check > "$said_in_main" 2>&1; }; } || {
+# So it asks for all that a run says whose only failure that is, and not for the word FAILED: a build that fails, a crash, a run that was ended and what
+# random programs find say something else, and got a second chance too. dune writes one line with File for each command that failed.
+said() { grep -aq "$1" "$said_in_main"; }
+only_slow() {
+  said "^TOO SLOW" && said "^suite: .* checks passed, 0 failed;" && said "^check: FAILED (exit 1;" && [ "$(grep -ac "^File " "$said_in_main")" = 1 ] &&
+    ! said "^FAILED\|^Error\|^Fatal error"
+}
+again() {
+  mv "$said_in_main" "$said_in_main.first"
+  grep -a "^TOO SLOW" "$said_in_main.first"
+  echo "land: no test fails in main, but the first run was too slow; once more. All that it said: $said_in_main.first"
+  ./check > "$said_in_main" 2>&1
+}
+./check > "$said_in_main" 2>&1 || { only_slow && again; } || {
   fails main "$said_in_main"
   echo "land: NOT pushed, but $name is merged into the main here. If ./check passes now: git push && maw epoch sync"
   exit 1

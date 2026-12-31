@@ -112,10 +112,10 @@ let run_program path words =
   match if Kept_program.is_on () && Kept_program.is_ordinary path then tools () else None with
   | None -> build ~disk:Build.disk ~keep:ignore
   | Some (_, setup) as before ->
-      let key = Kept_program.key ~setup path in
+      let key = Kept_program.key ~setup path and manifest = Kept_program.manifest path in
       Option.iter (fun file -> Child.go_on_as file (words path)) (Kept_program.find ~key);
       let seen = ref [] in
-      build ~disk:(Kept_program.noted seen) ~keep:(fun target -> Kept_program.keep ~key ~still:(fun () -> tools () = before) path !seen target)
+      build ~disk:(Kept_program.noted seen) ~keep:(fun target -> Kept_program.keep ~key ~manifest ~still:(fun () -> tools () = before) !seen target)
 
 (* What stands in front of -- is for us, the rest for the program. *)
 let explain_run path rest =

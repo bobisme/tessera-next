@@ -139,20 +139,76 @@ def moved_while_testing(repo):
     pushed(repo, {"other": "b\n", "new": "a\n"}, said)
 
 
+# What ./check says if only a cost is too high.
+SLOW = [
+    'File "test/dune", line 72, characters 0-1808:', "72 | (rule", "suite: 3948 checks passed, 0 failed; 259 of 259 programs unchanged, not run again",
+    "suite: 22.6 G instructions, 2.3 of at most 4 s of CPU (few programs had to run again)", "TOO SLOW: by far", "check: FAILED (exit 1; 130 and more: too much memory or time)",
+]
+
+
+def says(lines):
+    return "cat <<'END'\n" + "\n".join(lines) + "\nEND\nexit 1\n"
+
+
 def slow_at_first(repo):
-    """Only the first run in main is too slow; but not twice, and not together with a failed test"""
-    slow = "echo 'TOO SLOW: by far'; exit 1\n"
+    """Only the first run in main is too slow"""
     repo.workspace("a", {"new_a": "a\n"})
-    repo.when("repo", slow)
+    repo.when("repo", says(SLOW))
     fine, said = repo.land("a")
     want(said, fine, True)
-    want(said, "TOO SLOW: by far" in said and "once more" in said, True)
+    first = os.path.join(repo.root, ".maw/check-a-in-main.txt.first")
+    want(said, "TOO SLOW: by far" in said and "once more" in said and first in said, True)
+    with open(first) as file:
+        want("what the first run said", file.read(), "\n".join(SLOW) + "\n")
     pushed(repo, {"new_a": "a\n"}, said)
-    repo.workspace("b", {"new_b": "b\n"})
-    repo.when("repo", "echo 'FAILED a test'; " + slow)
-    fine, said = repo.land("b")
+
+
+def slow_twice(repo, name, second):
+    repo.workspace(name, {f"new_{name}": "a\n"})
+    # The first run writes down what the next one does.
+    next_one = "cat > \"$1/../work/repo\" <<'NEXT'\n" + says(second) + "NEXT\n"
+    repo.when("repo", next_one + says(SLOW))
+    before = repo.git("rev-parse", "origin/main")
+    fine, said = repo.land(name)
     want(said, fine, False)
-    want(said, "once more" in said, False)
+    want(said, ("once more" in said, "NOT pushed" in said), (True, True))
+    for file, lines in ("", second), (".first", SLOW):
+        with open(os.path.join(repo.root, f".maw/check-{name}-in-main.txt{file}")) as there:
+            want(f"what is kept of the {'first' if file else 'second'} run", there.read(), "\n".join(lines) + "\n")
+    repo.git("fetch", "-q")
+    want("what was pushed", repo.git("rev-parse", "origin/main"), before)
+
+
+def slow_and_slow(repo):
+    """Too slow in main, twice: nothing is pushed, and what both runs said is kept"""
+    slow_twice(repo, "a", SLOW)
+
+
+def slow_and_failed(repo):
+    """Too slow in main, and then a test fails: the same"""
+    slow_twice(repo, "a", ["FAILED a test", "suite: 3947 checks passed, 1 failed; none"])
+
+
+def slow_and_wrong(repo):
+    """Too slow in main, and something else fails in the same run: there is no second one"""
+    others = {
+        "a failed test": ["FAILED a test"] + SLOW,
+        "a failed test that only the number shows": [line.replace(" 0 failed", " 1 failed") for line in SLOW],
+        "random programs": ['File "test/dune", line 90, characters 0-10:', "59 of 60 agree"] + SLOW,
+        "a build": ["Error: Unbound value a"] + SLOW,
+        "a crash": ["Fatal error: exception Not_found"] + SLOW,
+        "a run that was ended": SLOW[:-1] + ["check: FAILED (exit 143; 130 and more: too much memory or time)"],
+    }
+    repo.workspace("a", {"new": "a\n"})
+    for what, lines in others.items():
+        repo.when("repo", says(lines))
+        before = repo.git("rev-parse", "origin/main")
+        fine, said = repo.land("a")
+        want(f"{what}: {said}", (fine, "once more" in said), (False, False))
+        repo.git("fetch", "-q")
+        want("what was pushed", repo.git("rev-parse", "origin/main"), before)
+        # As before the landing.
+        repo.git("reset", "-q", "--hard", "origin/main")
 
 
 def two_at_once(repo):
@@ -244,7 +300,7 @@ def bones(repo):
     want("the lines", sorted(repo.git("show", "origin/main:.bones/events/1.events").split("\n")), ["first", "from a", "from main"])
 
 
-CASES = [one, moved_while_testing, slow_at_first, two_at_once, new_land, on_another_workspace, taken_out, fails, bones]
+CASES = [one, moved_while_testing, slow_at_first, slow_and_slow, slow_and_failed, slow_and_wrong, two_at_once, new_land, on_another_workspace, taken_out, fails, bones]
 # Would the cases find these mistakes in ./land? What it is, the lines as they are, and with the mistake.
 PLANTED = [
     ("main is not looked at again before the merge", 'flock -w 900 9 || { echo "land: another landing does not come to an end"; exit 1; }\nhas_all_of_main', 'flock -w 900 9 || { echo "land: another landing does not come to an end"; exit 1; }'),
@@ -252,8 +308,14 @@ PLANTED = [
     ("what maw has left out stays away", 'if ! git diff --quiet main "$tested" -- . \':!.bones\'; then', 'if false; then'),
     ("it is pushed though the tests fail in main", '  echo "land: NOT pushed, but $name is merged into the main here. If ./check passes now: git push && maw epoch sync"\n  exit 1\n', ''),
     ("what failed in main is thrown away", './check > "$said_in_main" 2>&1 || {', './check > /dev/null 2>&1 || {'),
-    ("a failed test in main gets a second chance", ' && ! grep -aq "^FAILED" "$said_in_main"', ''),
-    ("too slow in main is never tried again", '{ only_slow && {', '{ false && {'),
+    ("a failed test in main gets a second chance", ' && said "^suite: .* checks passed, 0 failed;"', ''),
+    ("what fails beside the suite gets a second chance", ' && [ "$(grep -ac "^File " "$said_in_main")" = 1 ]', ''),
+    ("a build or a crash gets a second chance", '    ! said "^FAILED\\|^Error\\|^Fatal error"', '    true'),
+    ("a run that was ended gets a second chance", ' && said "^check: FAILED (exit 1;"', ''),
+    ("too slow in main is never tried again", '{ only_slow && again; }', '{ false && again; }'),
+    ("a second run that fails is pushed", '{ only_slow && again; }', '{ only_slow && { again || true; }; }'),
+    ("what the first run said is lost", 'mv "$said_in_main" "$said_in_main.first"', 'grep -a "^TOO SLOW" "$said_in_main" > "$said_in_main.first"'),
+    ("what the second run said is lost", '  ./check > "$said_in_main" 2>&1\n}', '  ./check > /dev/null 2>&1\n}'),
     ("a workspace whose tests fail lands", '(cd "$space" && ./check > "$said_there" 2>&1) || { fails "$name" "$said_there"; exit 1; }', '(cd "$space" && ./check > "$said_there" 2>&1) || true'),
     ("the workspace stays", 'elif ! maw ws destroy --force "$name" >/dev/null 2>&1 || [ -d "$space" ]; then', 'elif [ ! -d "$space" ]; then'),
 ]
@@ -268,7 +330,7 @@ def failures(land, say):
             repo.first = repo.files("main")
             case(repo)
             say(f"fine    {case.__doc__} ({time.time() - start:.1f} s)")
-        except (Wrong, subprocess.TimeoutExpired) as why:
+        except (Wrong, OSError, subprocess.TimeoutExpired) as why:
             failed += 1
             say(f"FAILED  {case.__doc__}\n{why}")
         finally:
