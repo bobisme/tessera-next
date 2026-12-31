@@ -18,7 +18,7 @@ let compare_all what seed count folder =
   let small = refused () in
   let texts = Array.of_list (List.filter (fun text -> text <> "") (List.map snd (whole @ small))) in
   let cases = Array.of_list (whole @ small @ List.init count (fun i -> (Printf.sprintf "damaged %d" i, (if what = "tokens" || i mod 4 = 0 then damaged else damaged_definition) pieces texts))) in
-  let own = Filename.temp_dir "tessera-tokens" "" in
+  let own = Own_folder.make "tokens" in
   let command = Filename.concat own "tokens" in
   (* Not the copy in _build: dune renews that one only for the tests. *)
   let source = Filename.concat folder "programs/compiler/src/main.tes" in
@@ -53,8 +53,6 @@ let compare_all what seed count folder =
   let pids = List.init workers worker in
   let ended = List.map (fun pid -> snd (Unix.waitpid [] pid)) pids in
   let good = List.for_all (fun how -> how = Unix.WEXITED 0) ended in
-  Sys.remove command;
-  Unix.rmdir own;
   let mistakes = Array.fold_left (fun n (_, text) -> if (ocaml text).code = 0 then n else n + 1) 0 cases in
   Printf.printf "%s: %d files, %d refused programs and %d damaged pieces, %d of them with a mistake: %s\n" what (List.length whole) (List.length small) count mistakes (if good then "all the same" else "NOT the same");
   (* What nobody has compared: a message that never came. *)

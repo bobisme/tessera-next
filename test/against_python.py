@@ -15,10 +15,11 @@ import re
 import struct
 import subprocess
 import sys
-import tempfile
 import unicodedata
 
 from ending import bound
+
+import own_folder
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILT = f"{ROOT}/_build/default"
@@ -54,7 +55,7 @@ main(input: String) → String ← f"{map(lines(input), x ↦ map(toRunes(x), co
 
 def answers(program, inputs):
     """What the native program and the evaluator say, for all inputs together."""
-    with tempfile.TemporaryDirectory(prefix="tessera-python-") as folder:
+    with own_folder.folder("python") as folder:
         path = f"{folder}/p.tes"
         with open(path, "w") as f:
             f.write(program)

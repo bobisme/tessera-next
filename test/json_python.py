@@ -12,9 +12,10 @@ import random
 import re
 import subprocess
 import sys
-import tempfile
 
 from ending import bound
+
+import own_folder
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILT = f"{ROOT}/_build/default"
@@ -264,7 +265,7 @@ def expected(t, strict):
 
 def outputs(source, given, few):
     """`few`: less of it, for the evaluator, which is slow."""
-    with tempfile.TemporaryDirectory(prefix="tessera-json-") as folder:
+    with own_folder.folder("json") as folder:
         path = f"{folder}/p.tes"
         open(path, "w").write(source)
         open(f"{folder}/in", "w", newline="").write(few)

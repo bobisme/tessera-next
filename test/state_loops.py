@@ -14,9 +14,10 @@ import random
 import re
 import subprocess
 import sys
-import tempfile
 
 from ending import bound
+
+import own_folder
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -391,7 +392,7 @@ def copies(folder, text, base="a"):
 def one(seed, keep):
     step = Step(random.Random(seed))
     text = step.program()
-    with tempfile.TemporaryDirectory(prefix="loops") as folder:
+    with own_folder.folder("loops") as folder:
         more, said, text = copies(folder, text)
     if keep and (more is not None if "--every" in sys.argv else more is None or more > 3):
         with open(f"{keep}/{seed}.tes", "w") as f:

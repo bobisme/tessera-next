@@ -8,8 +8,9 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
+
+import own_folder
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # The name of the folder in which it runs says whether main or a workspace is tested. `work/NAME` runs once, with the root as its $1.
@@ -26,8 +27,8 @@ class Wrong(Exception):
 
 
 class Repository:
-    def __init__(self, land):
-        self.top = tempfile.mkdtemp(prefix="tessera-land-")
+    def __init__(self, land, top):
+        self.top = top
         self.root = os.path.join(self.top, "repo")
         os.makedirs(os.path.join(self.root, ".bones/events"))
         os.mkdir(os.path.join(self.top, "work"))
@@ -93,9 +94,6 @@ class Repository:
         """All files there without the bones, with their texts."""
         names = self.git("ls-tree", "-r", "--name-only", commit).split("\n")
         return {name: self.git("show", f"{commit}:{name}") for name in names if not name.startswith(".bones/")}
-
-    def remove(self):
-        shutil.rmtree(self.top)
 
 
 def want(what, got, wanted):
@@ -324,17 +322,16 @@ PLANTED = [
 def failures(land, say):
     failed = 0
     for case in CASES:
-        repo = Repository(land)
-        start = time.time()
-        try:
-            repo.first = repo.files("main")
-            case(repo)
-            say(f"fine    {case.__doc__} ({time.time() - start:.1f} s)")
-        except (Wrong, OSError, subprocess.TimeoutExpired) as why:
-            failed += 1
-            say(f"FAILED  {case.__doc__}\n{why}")
-        finally:
-            repo.remove()
+        with own_folder.folder("land") as top:
+            repo = Repository(land, top)
+            start = time.time()
+            try:
+                repo.first = repo.files("main")
+                case(repo)
+                say(f"fine    {case.__doc__} ({time.time() - start:.1f} s)")
+            except (Wrong, OSError, subprocess.TimeoutExpired) as why:
+                failed += 1
+                say(f"FAILED  {case.__doc__}\n{why}")
     return failed
 
 
@@ -354,7 +351,7 @@ def main():
             missed += 1
             print(f"OUT OF DATE  {what}: these lines stand {text.count(old)} times in land")
             continue
-        with tempfile.TemporaryDirectory(prefix="tessera-land-") as folder:
+        with own_folder.folder("land") as folder:
             wrong = os.path.join(folder, "land")
             with open(wrong, "w") as file:
                 file.write(text.replace(old, new))

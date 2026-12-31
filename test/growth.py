@@ -10,9 +10,10 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 
 from ending import bound
+
+import own_folder
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHECKED = f"{HERE}/_build/default/test/compare_checked.exe"
@@ -351,8 +352,7 @@ def long_functions(own, checker, compiler, environment):
     return good
 
 
-def main():
-    own = tempfile.mkdtemp()
+def main(own):
     checker = f"{own}/checker"
     environment = {**os.environ, "TESSERA_BACKEND": f"{HERE}/backend/target/release"}
     if BOTH:
@@ -395,8 +395,8 @@ def main():
     with open(f"{own}/small.tes", "w") as file:
         file.write("main(input: String) → String ← input\n")
     good = long_functions(own, checker, COMPILER, environment) and good
-    shutil.rmtree(own)
     sys.exit(0 if good else 1)
 
 
-main()
+with own_folder.folder("growth") as OWN:
+    main(OWN)

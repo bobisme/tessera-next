@@ -8,9 +8,10 @@ import os
 import random
 import re
 import sys
-import tempfile
 
 import state_loops
+
+import own_folder
 
 TYPES = {"A": "Array I64", "W": "Array (Array I64)", "R": "R", "P": "(Array I64, Array I64)", "O": "Option (Array I64)", "F": "I64 → Array I64", "G": "Array I64 → Array I64", "N": "I64", "Q": "Q"}
 HEAD = """type R ← ⟨a: Array I64, b: Array I64, w: Array (Array I64), n: I64⟩
@@ -150,7 +151,7 @@ class Program:
 
 def one(seed, folder):
     text = Program(seed).text()
-    with tempfile.TemporaryDirectory(prefix="shared") as scratch:
+    with own_folder.folder("shared") as scratch:
         said, text = state_loops.compiled(scratch, text)
     if said:
         return said.split("\n")[0]

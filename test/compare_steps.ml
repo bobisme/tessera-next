@@ -280,7 +280,7 @@ let limit = 1500
 let compare_all seed count folder =
   Random.init seed;
   let programs = List.filter_map of_program (List.filter (fun path -> Filename.check_suffix path "program.tes" || Filename.check_suffix path "main.tes") (files folder)) in
-  let own = Filename.temp_dir "tessera-steps" "" in
+  let own = Own_folder.make "steps" in
   let command = Filename.concat own "steps" in
   let source = Filename.concat folder "programs/compiler/src/main.tes" in
   (match Files.program ~read:Build.try_read source (Build.read_file source) with
@@ -300,7 +300,7 @@ let compare_all seed count folder =
             let text = make programs in
             match Steps.of_text ~limit text with
             | exception Steps.Too_large -> incr large
-            | exception wrong -> Build.write_file "/tmp/opencode/tessera-steps" text; Printf.printf "file %d: %s\n%!" i (Printexc.to_string wrong); Unix._exit 1
+            | exception wrong -> let kept = Own_folder.kept "steps" in Build.write_file kept text; Printf.printf "file %d, %s: %s\n%!" i kept (Printexc.to_string wrong); Unix._exit 1
             | wanted ->
                 steps := !steps + List.length (String.split_on_char '\n' text) - 1;
                 List.iter
@@ -314,7 +314,7 @@ let compare_all seed count folder =
                 if not (Steps.same wanted got) then (
                   incr differ;
                   if !differ = 1 then (
-                    let kept = Printf.sprintf "/tmp/opencode/tessera-steps-%d" i in
+                    let kept = Own_folder.kept (Printf.sprintf "steps-%d" i) in
                     Build.write_file kept text;
                     let rec first n = function x :: a, y :: b when x = y -> first (n + 1) (a, b) | x :: _, y :: _ -> (n, x, y) | x :: _, [] -> (n, x, "nothing") | [], y :: _ -> (n, "nothing", y) | [], [] -> (n, "", "") in
                     let n, x, y = first 1 (String.split_on_char '\n' wanted.out, String.split_on_char '\n' (got.out ^ got.err)) in
@@ -329,8 +329,6 @@ let compare_all seed count folder =
   let how pid = match snd (Unix.waitpid [] pid) with Unix.WEXITED 0 -> "" | WEXITED code -> Printf.sprintf "code %d" code | WSIGNALED n | WSTOPPED n -> Printf.sprintf "signal %d" n in
   (match List.filter (( <> ) "") (List.map how pids) with [] -> () | ended -> failwith ("a worker ended early: " ^ String.concat ", " ended));
   let said = List.init workers (fun n -> let path = Filename.concat own (string_of_int n ^ ".said") in let text = Build.read_file path in Sys.remove path; (Marshal.from_string text 0 : int * int * int * int * (string * int) list)) in
-  Sys.remove command;
-  Unix.rmdir own;
   let sum f = List.fold_left (fun n one -> n + f one) 0 said in
   let differ = sum (fun (_, _, n, _, _) -> n) in
   Printf.printf "types: %d files, %d steps, types of %d programs: %s (%d files left out, their types get too large)\n" count (sum (fun (n, _, _, _, _) -> n)) (List.length programs)

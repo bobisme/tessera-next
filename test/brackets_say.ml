@@ -11,7 +11,8 @@ let () =
   Random.init seed;
   let cases = List.init count (fun i -> draw ~outside:(i mod 3 = 0) ()) in
   let text = program cases in
-  let folder = Filename.temp_dir "tessera-brackets" "" in
+  let folder = Own_folder.kept "brackets" in
+  Build.make_folder folder;
   let file name = Filename.concat folder name in
   Build.write_file (file "brackets.tes") text;
   let program = match Files.program ~read:Build.try_read "brackets.tes" text with
@@ -63,4 +64,4 @@ let () =
   in
   let tried = List.fold_left ( + ) 0 (List.mapi (fun i acts -> if i mod 3 = 0 then moments i acts else 0) cases) in
   Printf.printf "brackets: a signal at %d moments; %d wrong in all\n" tried !wrong;
-  if !wrong = 0 then ignore (Sys.command (Printf.sprintf "rm -rf %s" (Filename.quote folder))) else exit 1
+  if !wrong = 0 then Own_folder.remove folder else exit 1

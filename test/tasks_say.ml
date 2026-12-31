@@ -11,7 +11,8 @@ let () =
   Random.init seed;
   let cases = List.init count (fun i -> draw (match i mod 3 with 0 -> Calm | 1 -> Stops | _ -> Signals)) in
   let text = program cases in
-  let folder = Filename.temp_dir "tessera-tasks" "" in
+  let folder = Own_folder.kept "tasks" in
+  Build.make_folder folder;
   let file name = Filename.concat folder name in
   Build.write_file (file "tasks.tes") text;
   let program = match Files.program ~read:Build.try_read "tasks.tes" text with
@@ -61,4 +62,4 @@ let () =
     cases;
   while !running > 0 do wait () done;
   Printf.printf "tasks: %d programs, %d wrong\n" count !failed;
-  if !failed = 0 then ignore (Sys.command (Printf.sprintf "rm -rf %s" (Filename.quote folder))) else exit 1
+  if !failed = 0 then Own_folder.remove folder else exit 1

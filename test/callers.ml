@@ -1,10 +1,13 @@
 (* ./check callers [FOLDER...]: see callers_say.ml. Each package in a process of its own, a large one in several. *)
 
+open Tessera
+
 let () =
   let folders = List.tl (Array.to_list Sys.argv) in
+  let own = Own_folder.make "callers" in
   let start folder =
-    let out = Filename.temp_file "callers" "" in
-    match Unix.fork () with
+    let out = Filename.temp_file ~temp_dir:own "one" "" in
+    match Child.fork () with
     | 0 ->
         let found = Callers_say.package folder in
         Out_channel.with_open_bin out (fun channel -> Marshal.to_channel channel (found : int * int * string list) []);

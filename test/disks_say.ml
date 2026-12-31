@@ -6,7 +6,7 @@ let () =
   (* Its own tests are for the suite; three of them fail. *)
   let without = String.sub text 0 (Str.search_forward (Str.regexp "^# ---- tests have") text 0) in
   let program text = match Files.program ~read:Build.try_read Both_disks.path text with Ok program, _ -> program | Error found, _ -> List.iter (fun (_, why) -> prerr_endline why) found; exit 1 in
-  let folder = Filename.temp_dir "tessera-disks" "" in
+  let folder = Own_folder.make "disks" in
   let base = Filename.concat folder "main" and where = Filename.concat folder "empty" in
   let main = program text in
   Build.link_text (Clif.program (Lower.run main)) base;
@@ -37,7 +37,5 @@ let () =
         go first;
         (4, count)
   in
-  List.iter (fun name -> let path = Filename.concat folder name in if Sys.file_exists path then Sys.remove path) (Array.to_list (Sys.readdir folder));
-  Unix.rmdir folder;
   Printf.printf "%d runs in %d ways, %d wrong\n" runs ways !wrong;
   if !wrong > 0 then exit 1

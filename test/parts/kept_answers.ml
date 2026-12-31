@@ -78,7 +78,7 @@ let results () =
   let damaged = List.init (String.length text) (fun i -> [ String.sub text 0 i; String.mapi (fun k c -> if k = i then '~' else c) text ]) in
   check "damaged outcomes" ~got:(String.concat " " (List.sort_uniq compare (List.map read (List.concat damaged)))) ~wanted:"damaged";
   let real = !Results.folder in
-  Results.folder := Filename.temp_dir "tessera-results" "";
+  Results.folder := Own_folder.make "results";
   let setup = "setup" and one = "one" and two = "two" and other = [ { Eval.out = "b"; err = ""; code = 0 } ] in
   let found key = if Results.find ~setup key = None then "no" else "yes" in
   Results.passed one outcomes;

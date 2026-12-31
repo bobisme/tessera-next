@@ -162,7 +162,7 @@ let compare_program ?(last_only = false) found (program : Pieces.program) answer
   let kept n =
     if program.files = [] then program.name
     else
-      let folder = Printf.sprintf "/tmp/opencode/tessera-checked-%d-%d" (Unix.getpid ()) n in
+      let folder = Own_folder.kept (Printf.sprintf "checked-%d" n) in
       Pieces.write folder program;
       Filename.concat folder Pieces.main
   in

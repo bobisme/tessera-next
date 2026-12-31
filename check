@@ -153,7 +153,7 @@ case "$1" in
     cd test && TESSERA_BACKEND="$here/backend/target/release" exec ../_build/default/test/disks_say.exe "$2" "$3" ;;
   code)
     opam exec -- dune build --root . --no-print-directory @code || exit 1; limit 600
-    cd _build/default/test && TESSERA_BACKEND="$here/backend/target/release" exec ./code_says.exe "$2" "$3" ;;
+    cd _build/default/test && TESSERA_BACKEND="$here/backend/target/release" OCAMLRUNPARAM=d=4 exec ./code_says.exe "$2" "$3" ;;
   links) compiler; limit 30; sh test/links_say.sh && exec sh test/links.sh ;;
   land) exec python3 test/landing.py ;;
   ends) compiler; limit 600; exec ./_build/default/test/always_ends.exe "$2" "$3" ;;

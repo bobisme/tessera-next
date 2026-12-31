@@ -60,7 +60,7 @@ let results program keys = List.map2 (fun key (_, reasons) -> { key; said = Stri
 
 type answer = Refused | Keys of string option list (* the evaluator did not end *) | Results of result list
 
-let folder = Filename.temp_dir "tessera-affected" ""
+let folder = Own_folder.make "affected"
 
 (* The files of a program, beside this one in _build. *)
 let keep source number =

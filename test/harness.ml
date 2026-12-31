@@ -65,11 +65,10 @@ let check name ~got ~wanted =
     Printf.bprintf complaints "FAILED %s\n--- wanted\n%s\n--- got\n%s\n" name wanted got)
 
 (* A new folder, removed at the end. *)
-let folder = Filename.temp_dir "tessera-suite" ""
+let folder = Own_folder.make "suite"
+let () = Own_folder.holds_all_temporary folder
 
-let rec remove folder =
-  Array.iter (fun name -> let path = Filename.concat folder name in if (Unix.lstat path).st_kind = S_DIR then remove path else Sys.remove path) (Sys.readdir folder);
-  Sys.rmdir folder
+let remove = Own_folder.remove
 
 (* The number of the last unknown type in the library. *)
 let unknown_types = lazy (ignore (Lazy.force !Check.library_now); !Types.count)
@@ -482,7 +481,7 @@ let words where path ?checked ?(slow_words = fun _ -> false) ?(words_files = [])
 
 (* `work` with a folder that has these files. *)
 let with_files files work =
-  let where = Filename.temp_dir "tessera-words" "" in
+  let where = Own_folder.make "words" in
   let write (name, text) =
     let path = Filename.concat where name in
     Build.make_folder (Filename.dirname path);

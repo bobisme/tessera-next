@@ -1,0 +1,46 @@
+== a folder of somebody who lives is removed
+test/own_folder.ml
+-- if Leftovers.system_lock lock = Ours && same
+++ if (ignore lock; true) && same
+
+== nobody removes the folder of a killed test
+test/own_folder.ml
+-- if Leftovers.system_lock lock = Ours && same
+++ if Leftovers.system_lock lock <> Ours && same
+
+== what a link in a folder leads to is removed too
+test/own_folder.ml
+--   let s = Unix.lstat path in
+--   if s.st_kind = S_DIR then (
+--     if s.st_perm
+++   let s = Unix.stat path in
+++   if s.st_kind = S_DIR then (
+++     if s.st_perm
+
+== the folders stand in the folder of dune
+test/own_folder.ml
+-- then Some (Filename.dirname path)
+++ then None
+
+== a folder without permissions keeps all of a killed test
+test/own_folder.ml
+--     if s.st_perm land 0o700 <> 0o700 then Unix.chmod path 0o700;
+--     Array.iter
+++     Array.iter
+
+== a link in place of the folder of all tests is taken
+test/own_folder.ml
+--   let s = Unix.lstat path in
+--   if s.st_kind <> S_DIR ||
+++   let s = Unix.stat path in
+++   if s.st_kind <> S_DIR ||
+
+== a link in place of the folder of all copies is taken
+test/own_folder.py
+-- if not stat.S_ISDIR(found.st_mode) or found.st_uid != os.getuid() or found.st_mode & 0o022:
+++ if found.st_uid != os.getuid():
+
+== a copy with a folder without permissions stays
+test/own_folder.py
+--                     os.chmod(path, 0o700)
+++                     os.stat(path)

@@ -64,11 +64,7 @@ let unknown (check : check) =
 
 (* ---- what is kept ---- *)
 
-let rec remove path =
-  if Sys.is_directory path then (
-    Array.iter (fun name -> remove (Filename.concat path name)) (Sys.readdir path);
-    Sys.rmdir path)
-  else Sys.remove path
+let remove = Own_folder.remove
 
 (* Each command asks for the digests of these. After an edit, and in a new workspace, they are so new that the commands would not keep them: 3 G instructions for each
    kind of command. But dune is done with them. The tests ask for that of their own program. *)
@@ -81,7 +77,7 @@ let digested () =
 let with_cache work =
   let digests = digested () in
   let before = Option.value ~default:"" (Sys.getenv_opt "XDG_CACHE_HOME") in
-  let folder = Filename.temp_dir "tessera-cache" "" in
+  let folder = Own_folder.make "cache" in
   Unix.putenv "XDG_CACHE_HOME" folder;
   Build.make_folder (Build.cache_folder "digests");
   List.iter (fun (path, text) -> Build.write_file (Build.digest_file (Unix.stat path)) text) digests;
@@ -278,7 +274,7 @@ let ended_together (check : check) =
 
 (* Agents run programs under a limit of time that ends only `tessera run`. A program without an end, and one that waits for input. *)
 let run_ends (check : check) =
-  let folder = Filename.temp_dir "tessera-ends" "" in
+  let folder = Own_folder.make "ends" in
   Fun.protect ~finally:(fun () -> remove folder) @@ fun () ->
   let main = Filename.concat folder "main.tes" and temporary = Filename.concat folder "temporary" in
   Sys.mkdir temporary 0o700;
@@ -338,9 +334,77 @@ let run_ends (check : check) =
     ];
   check "tessera run leaves no files behind" ~got:(String.concat " " (List.concat_map (fun folder -> Array.to_list (Sys.readdir folder)) [ temporary; own ])) ~wanted:(Filename.basename own)
 
+(* The folders of the tests themselves, one of a process that lives and one of a process that was killed, with folders and links in it. *)
+let own_folders (check : check) =
+  let around = Own_folder.make "around" in
+  let ( / ) = Filename.concat in
+  let elsewhere = around / "elsewhere" in
+  Build.make_folder (elsewhere / "precious");
+  Build.write_file (elsewhere / "precious" / "file") "";
+  let untouched () = Sys.file_exists (elsewhere / "precious" / "file") in
+  (* With a folder that may not be read, in front of others. *)
+  let fill folder =
+    Build.make_folder (folder / "a" / "shut" / "b");
+    Build.write_file (folder / "a" / "shut" / "file") "";
+    Build.write_file (folder / "z") "";
+    Unix.symlink elsewhere (folder / "a" / "link");
+    Unix.chmod (folder / "a" / "shut") 0
+  in
+  (* As dune does it. *)
+  let of_dune = around / "dune_123_actions" in
+  Sys.mkdir of_dune 0o700;
+  let before = !Own_folder.place in
+  Own_folder.place := Own_folder.beside of_dune;
+  Fun.protect ~finally:(fun () -> Own_folder.place := before; remove around) @@ fun () ->
+  let start name =
+    let from, into = Unix.pipe ~cloexec:true () in
+    match Child.fork () with
+    | 0 ->
+        fill (Own_folder.make name);
+        ignore (Unix.write_substring into "." 0 1);
+        Unix.sleep 20;
+        Unix._exit 0
+    | pid -> Unix.close into; ignore (Unix.read from (Bytes.create 1) 0 1); Unix.close from; pid
+  in
+  let stop pid = Unix.kill pid Sys.sigkill; ignore (Unix.waitpid [] pid) in
+  let killed = start "killed" in
+  let lives = start "lives" in
+  stop killed;
+  let all = Own_folder.all () in
+  (* What is no folder stays: a pipe, which must not be waited for, and a link. *)
+  Unix.mkfifo (all / "pipe") 0o600;
+  Unix.symlink elsewhere (all / "link");
+  let third = start "third" in
+  let names () = String.concat " " (List.sort compare (List.map (fun name -> List.hd (String.split_on_char '-' name)) (Array.to_list (Sys.readdir all)))) in
+  let found = names () in
+  List.iter stop [ lives; third ];
+  Own_folder.clean all;
+  check "folders of tests: only those of killed ones go away, with all that is in them"
+    ~got:(Printf.sprintf "%s; %s; %b; %d in the folder of dune" found (names ()) (untouched ()) (Array.length (Sys.readdir of_dune)))
+    ~wanted:"link lives pipe third; link pipe; true; 0 in the folder of dune";
+  (* A link in place of the folder of all of them. *)
+  let linked = around / "linked" in
+  Sys.mkdir linked 0o700;
+  Unix.symlink elsewhere (linked / Filename.basename all);
+  Own_folder.place := linked;
+  let refused = match Own_folder.make "x" with _ -> "made" | exception Failure _ -> "refused" in
+  (* own_folder.py does the same, below the HOME that it gets. *)
+  let python home = Build.execute "/usr/bin/env" [ "HOME=" ^ home; "python3"; "-B"; "own_folder.py" ] in
+  let cache home = Build.make_folder (home / ".cache"); home / ".cache" / "tessera-tests" in
+  let old = cache (around / "home") in
+  Sys.mkdir old 0o700;
+  Sys.mkdir (old / "killed-1") 0o700;
+  fill (old / "killed-1");
+  Unix.symlink elsewhere (old / "link");
+  let cleaned = python (around / "home") in
+  Unix.symlink elsewhere (cache (around / "bad"));
+  let bad = python (around / "bad") and relative = python "bad" in
+  check "folders of tests: a link in their place is refused, and what it leads to stays"
+    ~got:(Printf.sprintf "%s; %s%d %d; %b" refused cleaned.out bad.code relative.code (untouched ())) ~wanted:"refused; probe link probe\n1 1; true"
+
 (* Two processes have a folder, and one of them is killed. *)
 let left_behind (check : check) =
-  let all = Filename.temp_dir "tessera-left" "" in
+  let all = Own_folder.make "left" in
   Fun.protect ~finally:(fun () -> remove all) @@ fun () ->
   Filename.set_temp_dir_name all;
   let own = Filename.concat all (Printf.sprintf "tessera-%d" (Unix.getuid ())) in
@@ -381,10 +445,13 @@ let left_behind (check : check) =
     Leftovers.try_lock := (fun _ -> incr asked; if !asked > 100 then failwith "a loop without an end"; lock);
     Fun.protect ~finally:(fun () -> Leftovers.try_lock := Leftovers.system_lock) (fun () -> try place name with Failure why -> why)
   in
-  let one = Leftovers.opened all and two = Leftovers.opened all in
+  let free = Filename.concat all "free" in
+  Sys.mkdir free 0o700;
+  let one = Leftovers.opened free and two = Leftovers.opened free in
   let first = Leftovers.system_lock one in
   let second = Leftovers.system_lock two in
   List.iter Unix.close [ one; two ];
+  Sys.rmdir free;
   check "locks: a free one, one that is taken, and a file that cannot be locked" ~got:(string_of_bool ((first, second, Leftovers.system_lock two) = Leftovers.(Ours, Taken, Impossible))) ~wanted:"true";
   let usual = place "usual" in
   let impossible = with_lock Leftovers.Impossible "impossible" in

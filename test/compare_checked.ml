@@ -49,7 +49,7 @@ let compare_all seed damaged_count folder =
   let itself = Filename.concat folder "programs/compiler/src/checker.tes" in
   let at path = { Pieces.name = path; files = [] } in
   let groups = [ ("files", true, List.map at on_disk); ("refused programs", false, small); ("damaged programs", false, damaged); ("programs with odd types", false, odd); ("program, the checker itself with all its files", false, [ at itself ]) ] in
-  let own = Filename.temp_dir "tessera-checked" "" in
+  let own = Own_folder.make "checked" in
   let command = Filename.concat own "check" and library = Filename.concat own "library" in
   build folder command;
   Build.write_file library Prelude_text.text;
@@ -59,8 +59,6 @@ let compare_all seed damaged_count folder =
   | Some form when of_library.code <> 0 ->
       (* Without the library there is nothing to compare with. *)
       Printf.printf "NOTHING COMPARED: the library has a form that is new in OCaml, %s, and Tessera cannot read it: %s\n" form of_library.err;
-      List.iter Sys.remove [ command; library ];
-      Unix.rmdir own;
       exit 0
   | _ -> ());
   let of_it = compare_library ~whole:form ~kept:(fun _ -> library) (of_library.out ^ of_library.err) in
@@ -146,9 +144,6 @@ let compare_all seed damaged_count folder =
     (if different = [] then "no difference" else Printf.sprintf "%d DIFFERENT" (List.length different));
   if different <> [] then good := false;
   List.iter print_endline (List.take 3 different);
-  Sys.remove command;
-  Sys.remove library;
-  Unix.rmdir own;
   let list table = List.iter (fun (text, n) -> Printf.printf "%7d %s\n" n text) (List.sort (fun (_, a) (_, b) -> compare b a) (List.of_seq (Hashtbl.to_seq table))) in
   print_endline "not asked of either, so \"the same\" says nothing about them: lengths and limits in types";
   Printf.printf "calls and places that Tessera cannot judge, since a function of the library has a form that is not built there yet: %d\n" (Hashtbl.fold (fun _ n all -> n + all) messages.lacking 0);

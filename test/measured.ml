@@ -27,7 +27,7 @@ let program ?(options = []) ?(words = []) ?(input = "") ~into name =
 (* Starts it, waits until the program has printed a line, and then does this to it. *)
 let ended ?(ignored = false) name act wanted check =
   let out, into_out = Unix.pipe ~cloexec:true () in
-  let folder = Filename.temp_dir "tessera-measured" "" in
+  let folder = Own_folder.make "measured" in
   let report = Filename.concat folder "report" in
   let nothing = Unix.openfile "/dev/null" [ Unix.O_RDWR ] 0 in
   if ignored then Sys.set_signal Sys.sigint Sys.Signal_ignore;
@@ -59,7 +59,7 @@ let counts_until who name text =
 let stale () =
   let backend = Lazy.force Build.backend in
   let absolute path = if Filename.is_relative path then Filename.concat (Sys.getcwd ()) path else path in
-  let folder = Filename.temp_dir "tessera-measured" "" in
+  let folder = Own_folder.make "measured" in
   let ( / ) = Filename.concat in
   let counting = folder / "a" / "count" / "release" and normal = folder / "a" / "release" in
   Build.make_folder counting;

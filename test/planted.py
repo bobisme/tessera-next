@@ -41,9 +41,10 @@ import shutil
 import signal
 import subprocess
 import sys
-import tempfile
 import threading
 import time
+
+import own_folder
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CACHE = f"{os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache')}/tessera/planted.json"
@@ -199,20 +200,6 @@ def programs(part, same_random):
     return {"kept": (KEPT, "all")} if part == "kept" else {"suite": (SUITE, part)}
 
 
-def remove(folder):
-    """Tests take the permissions of some folders away, and may be ended before they give them back."""
-    if os.path.isdir(folder):
-        for where, folders, _ in os.walk(folder):
-            for name in folders:
-                path = os.path.join(where, name)
-                if not os.path.islink(path):
-                    try:
-                        os.chmod(path, 0o700)
-                    except OSError:
-                        pass
-    shutil.rmtree(folder, ignore_errors=True)
-
-
 def tests(copy, part=None, same_random=False):
     """(what failed first, the part that found it, exit codes, all output, whether something was ended for its memory)
 
@@ -224,7 +211,7 @@ def tests(copy, part=None, same_random=False):
     own = os.path.dirname(copy)
     # Places of their own for what is kept and for other files. What is kept is each time that of the run without a mistake.
     for name in ("cache", "tmp"):
-        remove(f"{own}/{name}")
+        own_folder.remove(f"{own}/{name}")
     if BASE_IS_TESTED and copy != f"{BASE}/tessera":
         subprocess.run(["cp", "-a", f"{BASE}/cache", f"{own}/cache"], check=True)
     os.makedirs(f"{own}/cache", exist_ok=True)
@@ -268,7 +255,7 @@ def tests(copy, part=None, same_random=False):
         return found, finder, codes, "\n".join(said), starved
     finally:
         memory.give(size)
-        remove(f"{own}/tmp")
+        own_folder.remove(f"{own}/tmp")
 
 
 def end(group, control, p):
@@ -354,14 +341,6 @@ def attempt(copy, path, first, kind):
 # ---------------------------------------------------------------- the copies
 
 
-def leftovers():
-    """Copies of runs that were killed. /tmp is memory on some machines."""
-    for name in os.listdir(tempfile.gettempdir()):
-        found = re.fullmatch(r"tessera-planted-(\d+)-.*", name)
-        if found and not os.path.exists(f"/proc/{found[1]}"):
-            remove(f"{tempfile.gettempdir()}/{name}")
-
-
 def make_base(with_rust):
     """One copy, built and tested without a mistake."""
     copy = f"{BASE}/tessera"
@@ -381,7 +360,7 @@ def stop(*_):
     folder = globals().get("FOLDER")
     subprocess.run(["systemctl", "--user", "kill", "-s", "KILL", f"tessera-planted-{os.getpid()}-*.scope"], capture_output=True)
     if folder:
-        remove(folder)
+        own_folder.remove(folder)
     os._exit(143)
 
 
@@ -557,13 +536,11 @@ if not wanted:
     sys.exit(f"no planted mistake has '{words}' in its name or file")
 if subprocess.run(["systemd-run", "--user", "--scope", "--quiet", "true"]).returncode:
     sys.exit("this needs systemd-run: without limits, a planted mistake can use up all memory of the machine")
-leftovers()
-
 BASE_IS_TESTED = False
 bad = same = 0
 news = {}
 before = kept()
-with tempfile.TemporaryDirectory(prefix=f"tessera-planted-{os.getpid()}-", ignore_cleanup_errors=True) as FOLDER:
+with own_folder.folder("planted") as FOLDER:
     BASE = f"{FOLDER}/base"
     rust = [e for e in wanted if is_of_rust(e)]
     base = make_base(bool(rust))

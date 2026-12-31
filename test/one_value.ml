@@ -197,8 +197,8 @@ let examples () =
         let found = nothing () in
         if refused <> None then found.wrong <- [ "it is not refused" ];
         if Hashtbl.mem program.functions "main" then (
-          let file = Filename.temp_file "tessera-one-value" "" in
-          Fun.protect ~finally:(fun () -> Sys.remove file) (fun () -> of_main ~arguments:[ file ] found program);
+          let folder = Own_folder.make "one-value" in
+          Fun.protect ~finally:(fun () -> Own_folder.remove folder) (fun () -> of_main ~arguments:[ Filename.temp_file ~temp_dir:folder "file" "" ] found program);
           if Buffer.contents Eval.printed <> "done\n" then found.wrong <- "it did not come to its end" :: found.wrong)
         else (
           if (of_tests found program).code <> 0 then found.wrong <- "its tests do not pass" :: found.wrong);

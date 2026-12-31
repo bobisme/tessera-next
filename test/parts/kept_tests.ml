@@ -10,4 +10,4 @@ let () = part __FILE__ ~side:"small ones" (fun () ->
   apart Take_notice.others;
   List.iter
     (fun (about, work) -> apart ~about work)
-    [ ("kept", Keys.kept); ("old digests", Keys.old_digests); ("hints", Keys.hints); ("ended together", Keys.ended_together); ("left behind", Keys.left_behind); ("left open", Keys.left_open) ])
+    [ ("kept", Keys.kept); ("old digests", Keys.old_digests); ("hints", Keys.hints); ("ended together", Keys.ended_together); ("own folders", Keys.own_folders); ("left behind", Keys.left_behind); ("left open", Keys.left_open) ])

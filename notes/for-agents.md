@@ -14,6 +14,8 @@ Whoever hands out a task names the workspace, the bones and the files that are t
 - **Never change Bob's settings.** No `git config --global`, nothing in `~/.config` or `~/dot`, not even with another `HOME`: `XDG_CONFIG_HOME` still points
   to the real folder. Settings for a test belong into its own repository, with `git -C REPO config`. Within `./limited` those folders cannot be written.
 - `/tmp` is memory. Use a folder of your own below `/tmp/opencode/`, less than 1 GB, and delete it at the end.
+- A clone is 10,000 files, and `/tmp` has room for a million: put clones on the disk, below `~/.cache/`. In tests, folders come from `Own_folder.make` (`test/own_folder.ml`, `own_folder.py`):
+  they go away also if the test is killed. `Filename.temp_dir` and `tempfile` do not.
 - At most 4 cores outside of the test commands. No `pkill` with a pattern: end only processes whose number you know.
 - The OCaml tools are in `~/.opam/default/bin`. Use `./check`; plain `dune test` in a workspace tests the main checkout.
 - A guard blocks `eval`, `rm -rf` and redirects to paths in variables. Write scripts to files; do not get around it.

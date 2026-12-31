@@ -13,17 +13,11 @@ let cache = ref ""
 
 (* Each of the processes that work at the same time has a cache of its own. *)
 let with_folder work =
-  folder := Filename.temp_dir "tessera-kept" "";
+  folder := Own_folder.make "kept";
   Unix.putenv "XDG_CACHE_HOME" !folder;
   cache := Build.cache_folder "checked";
   work ();
-  let rec remove path =
-    if Sys.is_directory path then (
-      Array.iter (fun name -> remove (Filename.concat path name)) (Sys.readdir path);
-      Sys.rmdir path)
-    else Sys.remove path
-  in
-  remove !folder
+  Own_folder.remove !folder
 
 let wrong = ref 0
 let part = ref 0 (* of several at the same time; 0: the random changes *)
