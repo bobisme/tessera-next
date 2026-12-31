@@ -1,0 +1,41 @@
+== held in others: whoever reads a word of a case that nobody has tested does not know the case
+src/memory.ml
+--           let is = if layout.always then is else M.add (code own tag) (Int64.of_int layout.case) is in
+++           let is = if layout.always || layout.size > 0 then is else M.add (code own tag) (Int64.of_int layout.case) is in
+
+== held in others: a lambda does not count as a holder of what it keeps
+src/memory.ml
+--   | Closure _ | Apply _ | Object _ | Words _ | Array _ -> List.map (fun _ -> true) es
+++   | Closure _ -> List.map (fun _ -> false) es
+++   | Apply _ | Object _ | Words _ | Array _ -> List.map (fun _ -> true) es
+
+== held in others: the last thing that a lambda keeps is taken for a number
+src/clif.ml
+--           give (create s (refs_of s ~code:true es) (code :: vs)))
+++           give (create s (Array.mapi (fun i is -> is && (i < 2 || i < List.length es)) (refs_of s ~code:true es)) (code :: vs)))
+
+== held in others: a record that is taken apart forgets a field far behind
+src/clif.ml
+--         if is_ref layout i && not moves.(i) then
+++         if is_ref layout i && i < 8 && not moves.(i) then
+
+== held in others: a field far behind has no new holder if somebody else has the record
+src/clif.ml
+--             in_function s "dup" part;
+--             dup s part))
+--         loaded;
+--       line s [ "jump "; after; "("; compute s [ "iconst.i64 0" ]; ")" ];
+++             in_function s "dup" part;
+++             if i < 8 then dup s part))
+++         loaded;
+++       line s [ "jump "; after; "("; compute s [ "iconst.i64 0" ]; ")" ];
+
+== held in others: memory that is used again keeps the marks of the old record
+src/clif.ml
+--           if size > 23 then line s [ "store notrap aligned "; marks_word s refs; ", "; memory; "-16" ];
+++           if size > 64 then line s [ "store notrap aligned "; marks_word s refs; ", "; memory; "-16" ];
+
+== held in others: what is called is given away in the same call
+src/memory.ml
+--             if S.mem v env.own && (not (is_after after v)) && (not (S.mem v looked_at)) && not (S.mem v moved) then (S.add v moved, more)
+++             if S.mem v env.own && (not (is_after after v)) && not (S.mem v moved) then (S.add v moved, more)

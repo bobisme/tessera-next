@@ -1,0 +1,71 @@
+# Values that others hold: lambdas, large records, and a case that nobody has tested. Small ones of what ./check random held makes (test/holders.ml).
+
+type S ← SB((I64, (I64, (I64, Array I64))), I64) | SC(String, I64)
+
+# The last arm is taken without a test: only what is read there says that it is an SC. The matches in it have an arm for SB, where a text would be a tuple.
+untested(x: S, i: I64) → (Array I64, Array I64, I64) ←
+  if i > 1000 then ([], [], 0)
+  else match x
+    SB(_, _) → ([], [], 0)
+    SC(a, n) →
+      m ← length(a) + n
+      one: Array I64 ← match x
+        SB((_, (_, (_, ys))), _) → getOr(set(ys, 0, 8), [])
+        SC(_, q) → [q]
+      two: Array I64 ← match x
+        SB((_, (_, (_, ys))), _) → [..ys, 8]
+        SC(_, q) → [q, 1]
+      (one, two, m)
+
+test "the last case of a match is known without a test"
+  k ← length(untested(S.SC("t", 1), 0).0)
+  assert untested(S.SC(f"t{k}", k), k) = ([1], [1, 1], 3)
+  assert untested(S.SB((k, (2, (3, [4]))), k), k) = ([], [], 0)
+
+twice(g: I64 → Array I64, n: I64) → Array (Array I64) ← if n > 1000 then twice(g, n - 1000) else [g(n), g(n + 1)]
+
+keeping(n: I64) → (I64 → Array I64) ←
+  xs ← [n, 5]
+  word ← f"{n}"
+  if n > 1000 then _ ↦ xs else k ↦ [..xs, k + length(word)]
+
+test "a lambda keeps what is changed in a copy"
+  k ← length(twice(keeping(1), 2))
+  xs ← [k, 5]
+  g: I64 → Array I64 ← i ↦ getOr(set(xs, 0, i), [])
+  before ← twice(g, k)
+  changed ← getOr(set(xs, 1, 9), [])
+  after ← twice(g, k)
+  assert (before, after) = ([[2, 5], [3, 5]], [[2, 5], [3, 5]])
+  assert (xs, changed) = ([2, 5], [2, 9])
+  assert twice(keeping(k), 1) = [[2, 5, 2], [2, 5, 3]]
+
+type Large ← ⟨a: Array I64, b: I64, c: I64, d: I64, e: I64, f: I64, g: I64, h: I64, i: Array I64, j: Array I64⟩
+
+large(n: I64) → Large ← ⟨a: [n], b: 1, c: 2, d: 3, e: 4, f: 5, g: 6, h: 7, i: [n, 8], j: [n, 9]⟩
+
+# Takes the record apart: `i` goes on, `j` is needed no more, and somebody else may hold it.
+put(r: Large, n: I64) → Large ← if n > 1000 then put(r, n - 1000) else ⟨..r, i: getOr(set(r.i, 0, n), []), j: [n]⟩
+
+test "a field far behind in a record"
+  r ← large(length(keeping(1)(1)))
+  once ← put(r, 7)
+  assert (r.i, r.j, once.i, once.j, once.a) = ([3, 8], [3, 9], [7, 8], [7], [3])
+  assert put(put(large(4), 5), 6).i = [6, 8]
+
+type Wide ← ⟨a: Array I64, b: I64, c: I64, d: I64, e: I64, f: I64, g: I64, h: I64, i: I64, j: I64, k: I64, l: I64, m: I64, n: I64, o: I64, p: I64, q: I64, r: I64, s: I64, t: I64, u: I64, v: I64, w: I64, x: I64, y: I64⟩
+
+type Turned ← ⟨a: I64, b: I64, c: I64, d: I64, e: I64, f: I64, g: I64, h: I64, i: I64, j: I64, k: I64, l: I64, m: I64, n: I64, o: I64, p: I64, q: I64, r: I64, s: I64, t: I64, u: I64, v: I64, w: I64, x: I64, y: Array I64⟩
+
+wide(n: I64) → Wide ← if n > 1000 then wide(n - 1000) else ⟨a: [n, 5], b: n, c: 0, d: 0, e: 0, f: 0, g: 0, h: 0, i: 0, j: 0, k: 0, l: 0, m: 0, n: 0, o: 0, p: 0, q: 0, r: 0, s: 0, t: 0, u: 0, v: 0, w: 0, x: 0, y: 0⟩
+
+# As many words, but the array stands somewhere else: the memory of the old one is used again, with other marks in front of it.
+turn(z: Wide, n: I64) → Turned ← if n > 1000 then turn(z, n - 1000) else ⟨a: z.b, b: 0, c: 0, d: 0, e: 0, f: 0, g: 0, h: 0, i: 0, j: 0, k: 0, l: 0, m: 0, n: 0, o: 0, p: 0, q: 0, r: 0, s: 0, t: 0, u: 0, v: 0, w: 0, x: n, y: z.a⟩
+
+# It goes away whole, so its marks say what is freed.
+turnedOnce(n: I64) → String ← f"{turn(wide(n), 1)}"
+
+test "a wide record becomes another one of its size"
+  said ← map(1..=2, turnedOnce)
+  assert map(said, length) = [155, 155]
+  assert map(said, s ↦ endsWith(s, "x: 1, y: [1, 5]⟩")) = [true, false]

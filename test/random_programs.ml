@@ -1036,6 +1036,8 @@ let held = Sys.argv.(1) = "held"
 let words = if held then Array.append [| Sys.argv.(0) |] (Array.sub Sys.argv 2 (Array.length Sys.argv - 2)) else Sys.argv
 let program size = if held then Holders.program size else program size
 
+let functions = if held then 28 else 32
+
 let folder = Leftovers.folder "random"
 
 let setup = Results.setup ()
@@ -1183,10 +1185,11 @@ let one ~quick seed size =
     1
 
 let () =
-  if words.(1) = "text" then (Random.init (int_of_string words.(2)); print_string (program 32); exit 0);
+  if words.(1) = "text" then (Random.init (int_of_string words.(2)); print_string (program functions); exit 0);
   let before = Build.cores () in
   let first = int_of_string words.(1) and count = int_of_string words.(2) in
-  let size = 32 in
+  (* Those about who holds what are longer. *)
+  let size = functions in
   let at_once = 16 in
   let failed = ref 0 and same = ref 0 in
   (* Here, so that not every process below checks the library again. *)
