@@ -1,11 +1,13 @@
 # The copies of the repository, and what runs in them: only this file knows the commands.
 
-## What has to be the same for all copies. `folder`: they all stand in there. `name`: the groups of systemd begin with it.
-pub type Place ← ⟨root: String, folder: String, name: String⟩
+## What has to be the same for all copies. `folder`: they all stand in there. `name`: the groups of systemd begin with it. `isSmall`: these are few entries, and other runs go on beside this one.
+pub type Place ← ⟨root: String, folder: String, name: String, isSmall: Bool⟩
 
 suite ← "ulimit -v 2097152 && ulimit -t 5 && OCAMLRUNPARAM=d=4 exec ./suite.exe"
 others ← "ulimit -v 2097152 && ulimit -t 5 && exec ./"
 longest ← 90
+## For few entries: so many cores for the two copies and the one without a mistake together.
+cores ← 8
 
 ## Its output, or how it ended and what it said.
 pub run(program: String, args: Array String) → Result String String
@@ -62,6 +64,13 @@ endGroups(groups: String) → Unit
   _ ← run("systemctl", ["--user", "stop", groups])
   ()
 
+## Another run sees the old file or the new one, and never a part.
+pub replaceFile(path: String, text: String) → Result Unit String
+  uses fs.write, process
+  ←
+  new ← trim(run("mktemp", [f"{path}.XXXXXX"])?)
+  mapErr(andThen(std.fs.writeText(new, text), _ ↦ std.fs.rename(new, path)), why ↦ f"{why}")
+
 ## Seconds since 1970. std.time has no numbers for that yet.
 pub seconds() → Result I64 String
   uses process
@@ -110,12 +119,12 @@ pub repository(place: Place, copy: String) → String ← f"{home(place, copy)}/
 rust ← map(["tessera-object", "tessera-runtime.o", "tessera-libc.so"], name ↦
   f"backend/target/release/{name}")
 
-## All files that Git knows or that are new, and the Rust parts that ./check has built.
-pub makeBase(place: Place) → Result String String
+## All files that Git knows or that are new, and the Rust parts that ./check has built. `withRust`: also what cargo needs to build them anew.
+pub makeBase(place: Place, withRust: Bool) → Result String String
   uses fs.read, process
   ←
   base ← repository(place, "base")
-  _ ← run("mkdir", ["-p", base])?
+  _ ← run("mkdir", ["-p", f"{base}/backend"])?
   known ← within(
     place.root,
     "git",
@@ -123,17 +132,25 @@ pub makeBase(place: Place) → Result String String
   )?
   # A file that somebody has removed is still known.
   files ← filter(split(known, "\0"), file ↦ file ≠ "" ∧ isThere(f"{place.root}/{file}"))
-  withFiles(place.root, distinct([..files, ..rust]), ["cp", "--parents", "-a", "-t", base])
+  own ← if withRust then ["backend/target"] else rust
+  withFiles(
+    place.root,
+    distinct([..filter(files, file ↦ ¬(file ∈ rust)), ..own]),
+    ["cp", "--parents", "-a", "-t", base],
+  )
 
 ## What dune makes are links, since it replaces such files and never writes into them. What is written into is copied, and so are the Rust parts: a link that comes or goes counts as a change there.
-pub clone(place: Place, copy: String) → Result String String
+pub clone(place: Place, copy: String, withRust: Bool) → Result String String
   uses fs.read, process
   ←
   base ← repository(place, "base")
   to ← repository(place, copy)
   _ ← run("mkdir", ["-p", to])?
-  names ← filter(listed(base)?, name ↦ name ≠ "_build")
-  _ ← withFiles(base, names, ["cp", "-a", "-t", to])?
+  files ← filter(listed(base)?, name ↦ name ≠ "_build" ∧ name ≠ "backend")
+  sources ← filterMap(listed(f"{base}/backend")?, name ↦
+    if name = "target" then None else Some(f"backend/{name}"))
+  own ← if withRust then ["backend/target"] else rust
+  _ ← withFiles(base, [..files, ..sources, ..own], ["cp", "-a", "--parents", "-t", to])?
   _ ← within(base, "cp", ["-al", "_build", to])?
   build ← filter(map(listed(f"{base}/_build")?, name ↦ f"_build/{name}"), path ↦
     ¬isFolder(f"{base}/{path}"))
@@ -142,18 +159,49 @@ pub clone(place: Place, copy: String) → Result String String
     [..build, ..map(rust, path ↦ f"_build/default/{path}")],
     ["cp", "-a", "--parents", "--remove-destination", "-t", to],
   )?
-  run("cp", ["-a", f"{home(place, "base")}/cache", f"{home(place, copy)}/cache.base"])
+  # Few entries do not wait for the run without a mistake, so it has not kept anything yet.
+  if place.isSmall then Ok("")
+  else run("cp", ["-a", f"{home(place, "base")}/cache", f"{home(place, copy)}/cache.base"])
+
+# One task gives way to another only while it waits for a program, so nobody comes between list and remove.
+## The names in here are free.
+pub makeQueue(folder: String, names: Array String) → Result Unit IOError
+  uses fs.write
+  ←
+  std.fs.createDir(folder)?
+  for name in names
+    giveBack(folder, name)?
+  Ok(())
+
+pub take(folder: String) → Result String IOError
+  uses fs.read, fs.remove
+  ←
+  name ← std.fs.list(folder)?[0]
+  std.fs.remove(f"{folder}/{name}")?
+  Ok(name)
+
+pub giveBack(folder: String, name: String) → Result Unit IOError
+  uses fs.write
+  ← std.fs.writeText(f"{folder}/{name}", "")
 
 listed(folder: String) → Result (Array String) String
   uses fs.read
   ← mapErr(std.fs.list(folder), why ↦ f"{folder}: {why}")
 
-## An Err is why it cannot be built. The files for the tests are put in their places too.
-pub build(place: Place, copy: String) → Result Unit String
+## An Err is why it cannot be built. The files for the tests are put in their places too. `counts`: also the runtime that counts, and then always both, since the mistake before in this copy may have been one in Rust.
+pub build(place: Place, copy: String, isOfRust: Bool, counts: Bool) → Result Unit String
   uses process
   ←
   directory ← repository(place, copy)
-  dune ← quietly("dune", ["build", "--root", ".", "-j", "4", "@default", "@runtest"])
+  _ ← if isOfRust ∨ counts then started(quietly(f"{directory}/backend/build", ["normal"]))? else ""
+  _ ← if counts then started(quietly(f"{directory}/backend/build", ["count"]))? else ""
+  dune ← quietly(
+    "dune",
+    [
+      ..["build", "--root", ".", "-j", if place.isSmall then "4" else "8", "@default", "@runtest"],
+      ..(if counts then ["@made"] else []),
+    ],
+  )
   _ ← started(⟨..dune, directory, variables: Dict.from([("TESSERA_PLANTED", "files")])⟩)?
   # The library is only a text for dune. The compiler reads it. If it does not end, the tests decide.
   compiler ← std.process.command(
@@ -165,9 +213,15 @@ pub build(place: Place, copy: String) → Result Unit String
     Err(said) → if startsWith(said, "library:") then Err(said) else Ok(())
     Ok(_) → Ok(())
 
+## Of the runtime that counts, as it is in the repository. It is built from files that count already, but if somebody has built another one, that counts too.
+pub countingOf(place: Place) → String
+  uses process
+  ←
+  getOr(run("sha256sum", [f"{place.root}/backend/target/count/release/tessera-runtime.o"]), "none")
+
 ## One digest of all that a verdict depends on beside the entry: the files with their permissions, without the entries, the Rust parts, and the tools.
 pub digestOf(place: Place, copy: String) → Result String String
-  uses process
+  uses env, process
   ←
   directory ← repository(place, copy)
   found ← within(
@@ -187,6 +241,9 @@ pub digestOf(place: Place, copy: String) → Result String String
       "./_build/*",
       "!",
       "-path",
+      "./backend/target/*",
+      "!",
+      "-path",
       "./test/planted/*.txt",
       "-printf",
       "%y%p %m %l\\0%p\\0",
@@ -196,15 +253,20 @@ pub digestOf(place: Place, copy: String) → Result String String
   files ← filterMap(pairs, pair ↦ match pair
     [about, path] → if startsWith(about, "f") then Some(path) else None
     _ → None)
-  sums ← withFiles(directory, files, ["sha256sum"])?
+  # Of what cargo has made only these count, and only some copies have the rest.
+  sums ← withFiles(directory, [..files, ..rust], ["sha256sum"])?
   # One that is missing is no mistake here: then the tests say so.
-  names ← ["dune", "ocamlopt.opt", "ocamldep.opt", "cc", "as", "ld", "git"]
+  names ← words("dune ocamlopt.opt ocamldep.opt cargo rustc cc as ld git")
   tools ← map(names, name ↦
     path ← trim(getOr(run("which", [name]), "missing"))
     f"{name} {getOr(run("stat", ["-L", "-c", "%n %s %y", path]), "missing")}")
+  # rustc is a link to rustup, which chooses one.
+  toolchain ← getOr(run("rustc", ["-vV"]), "missing")
+  # These change what the compilers make.
+  settings ← map(["OCAMLRUNPARAM", "OCAMLPARAM", "RUSTFLAGS"], name ↦ f"{std.env.get(name)}")
   started(⟨
     ..std.process.command("sha256sum", []),
-    input: join([..flatten(pairs), sums, ..tools], "\0"),
+    input: join([..flatten(pairs), sums, ..tools, toolchain, ..settings], "\0"),
   ⟩)
 
 ## All that the random programs depend on. With the one of `base` they say what they said there, so they need not run.
@@ -232,7 +294,10 @@ pub programs(
       else match stripPrefix(one, "random ")
         Some(seed) → [("random", f"{others}random_programs.exe {seed} 1", "all")]
         None → [("suite", suite, one)]
-    _ → [("values", f"{others}one_value_says.exe --examples", "all")]
+    (Values, _) → [("values", f"{others}one_value_says.exe --examples", "all")]
+    (Made, _) → [("made", f"{others}made_same.exe", "all")]
+    (Explained, _) → [("explained", f"{others}explained.exe --loops explained", "all")]
+    (Measured, _) → [("measured", f"{others}measured.exe", "all")]
 
 quoted(text: String) → String ← f"'{replace(text, "'", "'\\''")}'"
 
@@ -250,11 +315,14 @@ pub tests(
   own ← home(place, copy)
   starts ← map(wanted, ((name, command, only)) ↦
     f"{{ (export TESSERA_PLANTED={quoted(only)}; {command}); echo \"EXIT {name} $?\"; }} &")
+  # The run without a mistake goes on beside the two copies.
+  quota ← if place.isSmall then f" -p CPUQuota={100 × cores // 3}%" else ""
+  # perl: a line that is no valid text gets a ? for each byte that is not ASCII. Without its module for that, since it starts for each run.
   script ← join(
     [
       "for name in $(env | sed -n 's/^\\(TESSERA_[A-Z_]*\\)=.*/\\1/p'); do unset \"$name\"; done",
       "export TESSERA_BACKEND=../backend/target/release TESSERA_KEEP_CODE=0",
-      f"systemd-run --user --scope --quiet --collect --unit={group} -p MemoryMax={memory}G -p MemorySwapMax=0 -p CPUWeight=20 -p RuntimeMaxSec={longest} -p OOMPolicy=continue sh -c \"$1\" 2>&1 | perl -MEncode -ne 'BEGIN {{ $| = 1 }} print encode(\"UTF-8\", decode(\"UTF-8\", $_))'",
+      f"systemd-run --user --scope --quiet --collect --unit={group} -p MemoryMax={memory}G -p MemorySwapMax=0 -p CPUWeight=20 -p RuntimeMaxSec={longest} -p OOMPolicy=continue{quota} sh -c \"$1\" 2>&1 | perl -ne 'BEGIN {{ $| = 1 }} $text = $_; utf8::decode($text) && !/\\xed[\\xa0-\\xbf]|\\xf4[\\x90-\\xbf]|[\\xf5-\\xff]/ or s/[\\x80-\\xff]/?/g; print' | tee \"$XDG_CACHE_HOME/../said\"",
     ],
     "\n",
   )
@@ -273,7 +341,25 @@ pub tests(
       isFull ← freeKilobytes(own) < 524_288
       endGroups(group)
       verdict ← self.judge.judge(heard, map(wanted, ((name, _, _)) ↦ name), isFull)
-      if isStarved ∧ length(wanted) = 1 then Verdict.Ended("too much memory") else verdict
+      # A part of the tests that had too little memory: then all of them decide. Nobody else decides about the others, and what they say counts.
+      isPart ← length(wanted) = 1 ∧ any(wanted, ((name, _, _)) ↦ name ∈ ["suite", "random", "kept"])
+      if isStarved ∧ isPart then Verdict.Ended("too much memory") else verdict
+
+## The tests fail without a mistake, so nobody needs the others any more: those that run end, and no other one starts.
+pub stop(place: Place) → Unit
+  uses fs.write, process
+  ←
+  must(std.fs.writeText(f"{place.folder}/stopped", ""))
+  endGroups(f"{place.name}-*.scope")
+
+pub isStopped(place: Place) → Bool
+  uses fs.read
+  ← isThere(f"{place.folder}/stopped")
+
+## The last lines of the tests that ran in this copy. They have what a test wanted and got.
+pub lastLines(place: Place, copy: String) → String
+  uses fs.read
+  ← join(takeLast(lines(getOr(std.fs.readText(f"{home(place, copy)}/said"), "")), 60), "\n")
 
 # Places of its own for what is kept and for other files. What is kept is each time that of the run without a mistake.
 emptied(own: String) → Result Unit String

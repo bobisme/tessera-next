@@ -1,57 +1,92 @@
 # every verdict
-3 of 11 found
+5 of 15 found, in M:SS minutes
+BROKEN       Rust that is not built | error: broken
 BROKEN       is not built | a warning
 ENDED        is killed | the tests were ended: too much memory or time
 Error: broken
 MISSED       a name with quotes
 MISSED       is missed
+MISSED       makes as much
 NOT RUN      does not run | kept: 1
 OUT OF DATE  has no file | src/b.ml: NotFound
 OUT OF DATE  is not there | these lines stand 0 times in src/a.ml
 OUT OF DATE  is there twice | these lines stand 2 times in src/a.ml
+found        in Rust | FAILED one test
 found        is found | FAILED one test
-found        no valid text | FAILED with bytes
+found        makes more | FAILED it makes ≤ more
+found        no valid text | FAILED with ? and ???
 found        the sign has no space behind it | FAILED one test
 code 1
+# those of one finder
+1 of 2 found, in M:SS minutes; 1 of them before, with exactly these files
+MISSED       makes as much
+code 1
+# few
+few
+code 0
 # found before
-1 of 1 found; 1 of them before, with exactly these files
+1 of 1 found, in M:SS minutes; 1 of them before, with exactly these files
 code 0
 # the same name with other lines
-0 of 1 found
+0 of 1 found, in M:SS minutes
 MISSED       is found
 code 1
 # found again
-1 of 1 found; 1 of them before, with exactly these files
+1 of 1 found, in M:SS minutes; 1 of them before, with exactly these files
 code 0
 # another dune
-1 of 1 found
+1 of 1 found, in M:SS minutes
 found        is found | FAILED one test
 code 0
 # found before with that one
-1 of 1 found; 1 of them before, with exactly these files
+1 of 1 found, in M:SS minutes; 1 of them before, with exactly these files
 code 0
 # what was kept is damaged
-1 of 1 found
+1 of 1 found, in M:SS minutes
 found        is found | FAILED one test
 code 0
 # hardly any room on the disk
-0 of 1 found
+0 of 1 found, in M:SS minutes
 ENDED        is found | the machine and not a test: FAILED one test
+code 1
+# nothing has changed
+0 of 0 found: no planted mistake is new or in a file that changed
+code 0
+# one is new
+0 of 1 found, in M:SS minutes
+MISSED       is new
+code 1
+# a file has changed
+few
+code 0
+# a file has changed
+1 of 2 found, in M:SS minutes
+MISSED       is new
+found        in Rust | FAILED one test
+code 1
+# one is out of date
+OUT OF DATE  is out of date | these lines stand 0 times in src/a.ml
+code 1
+# no such commit
+git merge-base HEAD nowhere: fatal: Not a valid object name nowhere
+code 1
+# the tests fail without a mistake
+FAILED one test
+PART one
+kept: 1
+random programs: 1
+without a mistake the tests should run and pass, but: Found("FAILED one test", "one")
+code 1
+# then the others end too
+FAILED one test
+PART one
+kept: 1
+random programs: 1
+without a mistake the tests should run and pass, but: Found("FAILED one test", "one")
 code 1
 # ended: code 143, and what is left of folders
 tessera-planted-+1-d
 tessera-planted-99999999-c
 tessera-planted-ALIVE-b
 # the repository
-?? "src/it's \"$(odd)\" 1.ml"
-?? -l
-?? backend/target/release/tessera-libc.so
-?? backend/target/release/tessera-object
-?? backend/target/release/tessera-runtime.o
-?? bin/main.exe
-?? src/a.ml
-?? test/kept_same.exe
-?? test/planted/a.txt
 ?? test/planted/b.txt
-?? test/random_programs.exe
-?? test/suite.exe

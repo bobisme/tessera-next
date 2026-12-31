@@ -6,6 +6,7 @@
 #   ./check costs                writes what each part of the suite costs after an edit into test/costs/, if it has changed
 #   ./check planted [WORDS]      plants the mistakes of test/planted/; the tests have to find each. Two minutes for all, seconds for a few.
 #   ./check planted --changed main    before a landing: only those in files that differ from main, and new ones
+#   ./check planted --tessera ...     the same with programs/planted, which takes over from test/planted.py when it has shown that it says the same
 #   ./check random SEED COUNT    more random programs. With TESSERA_VALGRIND=1 valgrind looks at each of them too;
 #                                with TESSERA_COPIES=1 none may copy an array more or need more memory because small results travel as words
 #   ./check affected SEED COUNT  does tessera test leave out a test whose result has changed? 20,000 changes take 15 minutes.
@@ -80,7 +81,15 @@ if [ -z "$TESSERA_LIMITED" ]; then
   if [ "$1" = planted ] && command -v flock > /dev/null; then
     lock=/tmp/tessera-planted-$(id -u)
     # A wrong word or an error of Git: said once, and without waiting for the lock.
-    size=$(shift; python3 test/planted.py --count "$@") || exit 1
+    planted="python3 test/planted.py"
+    if [ "$2" = --tessera ]; then
+      shift 2
+      set -- planted "$@"
+      planted=./_build/planted
+      opam exec -- dune build --root . --no-print-directory bin/main.exe && flock _build/planted.lock ./_build/default/bin/main.exe build programs/planted/src/main.tes -o $planted || exit 1
+    fi
+    export TESSERA_PLANTED_BY="$planted"
+    size=$(shift; $planted --count "$@") || exit 1
     if [ "$size" = few ]; then locks="$lock-few-1 $lock-few-2 $lock-few-3"; else locks=$lock; fi
     got=
     for one in $locks; do exec 9> "$one.lock"; flock -n 9 && { got=1; break; }; done
@@ -125,7 +134,7 @@ case "$1" in
     # @check: all programs of test/ and bench/ are compiled, but only those are linked that the tests or test/against_python.py start. The other words link
     # the rest, and so does ./check all: only there a function in C is missed that is nowhere.
     exec opam exec -- dune build --root . --no-print-directory @check @runtest bin/main.exe test/evaluate.exe ;;
-  planted) shift; exec opam exec -- python3 test/planted.py "$@" ;;
+  planted) shift; exec opam exec -- ${TESSERA_PLANTED_BY:-python3 test/planted.py} "$@" ;;
   random) compiler; limit 60; cd _build/default/test && exec ./random_programs.exe "$2" "$3" ;;
   brackets) shift; compiler; limit 600; TESSERA_BACKEND="$here/backend/target/release" exec ./_build/default/test/brackets_say.exe "$@" ;;
   tasks) shift; compiler; limit 600; TESSERA_BACKEND="$here/backend/target/release" exec ./_build/default/test/tasks_say.exe "$@" ;;

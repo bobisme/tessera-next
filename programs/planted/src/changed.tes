@@ -1,0 +1,40 @@
+# Which entries are worth a run before a landing: those in files that differ from a commit, and new ones.
+
+git(args: Array String) → Result String String
+  uses process
+  ← mapErr(self.copies.run("git", args), why ↦ f"git {join(args, " ")}: {why}")
+
+names(args: Array String) → Result (Array String) String
+  uses process
+  ← map(git(args), said ↦ filter(split(said, "\0"), name ↦ name ≠ ""))
+
+## The entries in files that differ from what this folder has in common with the commit, and those that are new. `here`: each file of planted with its entries. Of all others too: an Err names those whose lines are not there any more.
+pub since(commit: String, here: Array (String, Array Entry)) → Result (Array Entry) String
+  uses fs.read, process
+  ←
+  # In a copy inside of another repository Git would speak of that one, and nothing here would seem to have changed.
+  within ← trim(git(["rev-parse", "--show-prefix"])?)
+  if within ≠ "" then
+    Err(f"{within} is no repository of its own, so nobody knows what has changed there")
+  else
+    base ← trim(git(["merge-base", "HEAD", commit])?)
+    known ← names(["diff", "-z", "--name-only", "--no-renames", base])?
+    new ← names(["ls-files", "-z", "--others", "--exclude-standard"])?
+    changed ← Set.from([..known, ..new])
+    there ← names(["ls-tree", "-z", "-r", "--name-only", base, "--", "test/planted/"])?
+    old ← flatten(
+      tryMap(filter(there, path ↦ path ∈ changed ∧ endsWith(path, ".txt")), path ↦
+        self.entries.read(getOr(last(split(path, "/")), path), git(["show", f"{base}:{path}"])?))?
+    )
+    before ← Set.from(map(old, self.entries.id))
+    all ← flatten(map(here, ((_, entries)) ↦ entries))
+    texts ← Dict.from(map(distinct(map(all, entry ↦ entry.path)), path ↦
+      (path, getOr(std.fs.readText(path), ""))))
+    gone ← filterMap(all, entry ↦ match self.entries.plant(entry, getOr(get(texts, entry.path), ""))
+      Ok(_) → None
+      Err(why) → Some(f"OUT OF DATE  {entry.name} | {why}"))
+    if ¬isEmpty(gone) then Err(join(gone, "\n"))
+    else
+      Ok(flatten(map(here, ((file, entries)) ↦
+        filter(entries, entry ↦
+          entry.path ∈ changed ∨ file ∈ changed ∧ ¬(self.entries.id(entry) ∈ before)))))

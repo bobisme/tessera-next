@@ -19,13 +19,15 @@ What the language got for it: `std.task.bracket` with the signals, `std.time.now
 
 What got in the way:
 
-1. **A program that is started sees only the variables that this one has asked for.** So `main` asks for seven that `systemd-run` and `dune` may need, and drops the answers. If one is missing, only the other program
+1. **A program that is started sees only the variables that this one has asked for.** So `main` asks for ten that `systemd-run`, `dune` and `cargo` may need, and drops the answers. If one is missing, only the other program
    can say so.
 2. **There were no words for the folder and the variables of a command.** Everything that needed them went through `sh`, with the script as a list of lines in quotes. Since `std.process.command`
    (`bn-3981`) 3 calls of `sh` are left of 10: one asks for our own number, one puts the warnings of `dune` where its output is, and one starts the tests, with a pipe and without the variables of
    `TESSERA_`, which a command can add and not take away. What the scripts did with loops, `sort` and `awk` stands in Tessera now, where the checker sees it. That is longer: 309 lines in place of
    234. Its review found six things that the scripts had done along the way: `rm -rf` is content if nothing is there and takes a link too, and a loop of the shell passes over a name that is no valid text.
 3. **Output that is no valid text ends `std.process.lines` with an `Err`.** A test may print such bytes, and the rest of its output is still wanted. `perl` puts a sign in their place on the way.
-4. **There is no queue that the copies share.** Each gets its entries at the start, and complete runs are a second round with six copies. At the end of a round some copies have nothing to do.
+4. **There was no queue that the copies share.** Each got its entries at the start, and at the end of a round some copies had nothing to do. Now a folder is the queue: a copy is free if a file with its name stands
+   there. That works since tasks take turns only while they wait for a program.
 
-Not in here, but in the Python one: `--changed`, `--count`, entries for the Rust parts, for the counting runtime, and for what is made, explained and measured. It names those that it leaves out: `LEFT OUT`.
+**Since `bn-26z0` it does all that the Python one does:** `--changed`, `--count`, mistakes in the Rust parts, and those that only the runtime that counts can find. `./check planted --tessera` starts it. The Python
+one stays what `./check planted` starts until this one has given the same verdicts for all entries and takes no longer.

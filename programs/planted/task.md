@@ -26,4 +26,4 @@ machine and not a test), and at the end how many of how many were found. The exi
 - If I stop it with Ctrl-C, or it is ended in another way, nothing may stay behind: no process, no copy. A failure leaves nothing behind either.
 - What a copy says never depends on the others.
 
-`test/planted.py` does all of it. The program in Tessera does most of it: [what it showed](showed.md).
+`test/planted.py` does all of it, and so does the program in Tessera: [what it showed](showed.md).

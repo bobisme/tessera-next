@@ -13,6 +13,14 @@ finders ← Dict.from([
   ("measured.txt", Finder.Measured),
 ])
 
+# As somebody may ask for them.
+finderNames ← Dict.from([
+  ("made", Finder.Made),
+  ("values", Finder.Values),
+  ("explained", Finder.Explained),
+  ("measured", Finder.Measured),
+])
+
 ## The entries of one of the files in planted/, which has this name.
 pub read(file: String, text: String) → Result (Array Entry) String ←
   finder ← getOr(get(finders, file), Finder.Tests)
@@ -45,12 +53,17 @@ pub isAsleep(entry: Entry) → Bool ←
   startsWith(entry.path, "programs/compiler/")
     ∨ entry.path = "test/checked_same.ml" ∧ contains(entry.name, "checker in Tessera")
 
-## Why this program leaves it to test/planted.py, or None.
-pub leftOut(entry: Entry) → Option String ←
-  if startsWith(entry.path, "backend/") then Some("the Rust parts are not built here")
-  else match entry.finder
-    Tests | Values → None
-    _ → Some("the runtime that counts is not built here")
+## Only the runtime that counts shows whether these are found.
+pub counts(finder: Finder) → Bool ← finder ∈ [Finder.Made, Finder.Explained, Finder.Measured]
+
+## Do the Rust parts have to be built for it?
+pub needsRust(entry: Entry) → Bool ← startsWith(entry.path, "backend/") ∨ counts(entry.finder)
+
+## Is it among those that somebody asks for with these words? The name of a finder means all of its own.
+pub isChosen(entry: Entry, words: String) → Bool ←
+  contains(entry.name, words)
+    ∨ contains(entry.path, words)
+    ∨ get(finderNames, words) = Some(entry.finder)
 
 test "two entries"
   text ← "== a\nx.ml\n-- one\n--   two\n--\n++ three\n\n== b\ny.ml\n-- c\n"

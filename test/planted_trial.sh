@@ -14,10 +14,11 @@ cd "$at/tools"
 # Everything behind the options.
 cat > systemd-run <<'E'
 #!/bin/sh
-while [ "$1" != sh ]; do shift; done
+while [ "$1" != sh ] && [ "$1" != true ]; do shift; done
 exec "$@"
 E
 echo '#!/bin/sh' > systemctl
+echo '#!/bin/sh' > rustc
 cat > df <<'E'
 #!/bin/sh
 echo "Filesystem 1024-blocks Used Available"
@@ -26,11 +27,13 @@ E
 cat > dune <<'E'
 #!/bin/sh
 echo "a warning" >&2
+if grep -q forever src/a.ml; then sleep 1; fi
 if grep -q broken src/a.ml; then echo "Error: broken"; exit 1; fi
 mkdir -p _build/default/test _build/default/bin _build/default/backend/target/release
 cp --remove-destination test/*.exe _build/default/test/
 cp --remove-destination bin/main.exe _build/default/bin/
-cp --remove-destination backend/target/release/* _build/default/backend/target/release/
+cp --remove-destination backend/target/release/tessera-* _build/default/backend/target/release/
+case "$*" in *@made*) cp --remove-destination backend/target/count/release/tessera-runtime.o _build/default/test/counting ;; *) rm -f _build/default/test/counting ;; esac
 E
 cd "$at/repo"
 cat > test/suite.exe <<'E'
@@ -39,11 +42,11 @@ cat > test/suite.exe <<'E'
 [ -L "$XDG_CACHE_HOME" ] && echo "FAILED the cache of somebody"
 if [ $(cat ../../../src/a.ml | wc -w) = 5 ]; then rm -r "$XDG_CACHE_HOME"; ln -s / "$XDG_CACHE_HOME"; fi
 mkdir -p "$TMPDIR/closed/in"; touch "$TMPDIR/closed/in/file"; chmod 0 "$TMPDIR/closed"
-case $(cat ../../../src/a.ml) in
+case $(cat ../../../src/a.ml ../backend/target/release/tessera-runtime.o) in
   *wrong*) echo "PART one"; echo "FAILED one test" ;;
   *silent*) exit 0 ;;
   *killed*) kill -9 $$ ;;
-  *bytes*) printf '\377\376\n'; echo "FAILED with bytes" ;;
+  *bytes*) printf '\377\376\nFAILED with \377 and \355\240\200\n' ;;
   *forever*) touch "$HOME/began"; sleep 30 ;;
   *) echo "suite: 1 checks" ;;
 esac
@@ -51,18 +54,32 @@ E
 printf '#!/bin/sh\necho "random programs: 1"\n' > test/random_programs.exe
 printf '#!/bin/sh\necho "kept: 1"\n' > test/kept_same.exe
 printf '#!/bin/sh\n' > bin/main.exe
-chmod +x test/*.exe bin/main.exe "$at"/tools/*
-touch backend/target/release/tessera-object backend/target/release/tessera-runtime.o backend/target/release/tessera-libc.so
+# The runtime is what stands in its source.
+cat > backend/build <<'E'
+#!/bin/sh
+cd "$(dirname "$0")" || exit 1
+if grep -q broken runtime.rs; then echo "error: broken" >&2; exit 1; fi
+if [ "$1" = count ]; then mkdir -p target/count/release; cp runtime.rs target/count/release/tessera-runtime.o; else cp runtime.rs target/release/tessera-runtime.o; fi
+E
+echo good > backend/runtime.rs
+echo target > backend/.gitignore
+cat > test/made_same.exe <<'E'
+#!/bin/sh
+if [ ! -e counting ]; then echo "FAILED nothing counts here"; elif grep -q wrong counting ../../../src/a.ml; then echo "FAILED it makes ≤ more"; else echo "made: 1"; fi
+E
+chmod +x test/*.exe bin/main.exe backend/build "$at"/tools/*
+cp backend/runtime.rs backend/target/release/tessera-runtime.o
+touch backend/target/release/tessera-object backend/target/release/tessera-libc.so
 echo 'let a = good' > src/a.ml
 echo 'let option = 1' > "-l"
 echo 'odd' > "src/it's \"\$(odd)\" 1.ml"
-git init -q .
+git init -q -b main .
 
 entry() { printf '== %s\n%s\n--%s\n++%s\n\n' "$1" "${3:-src/a.ml}" "${4:- good}" " $2"; }
 run() {
   echo "# $1"; shift
   code=0; "$program" "$@" > "$at/said" 2>&1 || code=$?
-  LC_ALL=C sort "$at/said"; echo "code $code"
+  sed "/^EXIT /d; s/, in [0-9]*:[0-9][0-9] minutes/, in M:SS minutes/" "$at/said" | LC_ALL=C sort; echo "code $code"
 }
 
 {
@@ -78,7 +95,13 @@ run() {
   entry "has no file" x src/b.ml
   entry "a name with quotes" even "src/it's \"\$(odd)\" 1.ml" ' odd'
 } > test/planted/a.txt
+entry "in Rust" wrong backend/runtime.rs good > test/planted/rust.txt
+entry "Rust that is not built" broken backend/runtime.rs good >> test/planted/rust.txt
+entry "makes more" wrong > test/planted/made.txt
+entry "makes as much" better >> test/planted/made.txt
 run "every verdict"
+run "those of one finder" made
+run "few" --count "is found"
 run "found before" "is found"
 sed -i '0,/++ wrong/s//++ better/' test/planted/a.txt
 run "the same name with other lines" "is found"
@@ -92,6 +115,29 @@ run "what was kept is damaged" "is found"
 touch "$HOME/full"
 run "hardly any room on the disk" --again "is found"
 rm "$HOME/full"
+
+entry "is old" wrong > test/planted/a.txt
+entry "in Rust" wrong backend/runtime.rs good > test/planted/rust.txt
+rm test/planted/made.txt
+git config user.name a; git config user.email a@b.c
+git add .; git commit -q -m one
+run "nothing has changed" --changed main
+entry "is new" better >> test/planted/rust.txt
+run "one is new" --changed main
+echo "# more" >> backend/runtime.rs
+run "a file has changed" --count --changed main
+run "a file has changed" --changed main
+entry "is out of date" wrong src/a.ml ' bad' >> test/planted/a.txt
+run "one is out of date" --changed main
+run "no such commit" --changed nowhere
+git reset -q --hard
+echo wrong > src/a.ml
+run "the tests fail without a mistake" "in Rust"
+entry "never ends" forever src/a.ml ' wrong' > test/planted/b.txt
+began=$(date +%s)
+run "then the others end too" "never ends"
+[ $(($(date +%s) - began)) -lt 20 ] || echo "after more than 20 seconds"
+git reset -q --hard
 
 entry "never ends" forever > test/planted/b.txt
 # One that was killed, one that still runs, and a link that somebody has put there.
