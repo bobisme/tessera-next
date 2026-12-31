@@ -907,3 +907,4 @@
 1798696246336151	tessera-6rf/sub-r06	itc:AQ		item.assign	bn-250q	{"action":"assign","agent":"tessera-6rf/sub-r06"}	blake3:fZItu7CZ_iKdUXsNG1STn-mYCY1i58SkSQxqsunJFvs
 1798696373972181	tessera-6rf/sub-rmn	itc:AQ		item.comment	bn-3pn5	{"body":"In main as 4b114bd8: 24.7 G after an edit instead of 29.5, 51.9 G for ./check all. Reviewed: land."}	blake3:6GR4d2ZoBRmQwC04gARGoD894TjGjlz7ho8IZc3wUuU
 1798696374121361	tessera-6rf/sub-rmn	itc:AQ		item.move	bn-3pn5	{"state":"done"}	blake3:o2QOFuGrjN4DcrSR5KBDhFNc2dm5bCt5whLqmzK0M6w
+1798696508574995	tessera-6rf/sub-jwd	itc:AQ		item.move	bn-owx5	{"reason":"Landed as b5f94a9b after three reviews; what they found is repaired with tests. tstat 5,086 -> 4,580 instructions a row. The compiler needs 3 to 6 % more. A value made later is made beside what was made in the meantime: at most its own size more memory (notes/memory.md).","state":"done"}	blake3:Ghwu4mOr4EIW23p0h71CrHjlJ4BngM9Tr1DvHaXwYSo
