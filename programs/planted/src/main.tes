@@ -1,0 +1,264 @@
+# Do our tests find mistakes? See ../task.md.
+#
+#     planted [--again] [WORDS]
+
+## What found a mistake the last time, the digest of all files with which it did, and when.
+type Kept ← ⟨first: Option String, found: Option String, at: I64⟩
+
+## `files`: the digest of the copy without a mistake. `random`: that of all that its random programs depend on.
+type Run ←
+  ⟨place: Place, files: String, random: String, known: Dict String Kept, isAgain: Bool, now: I64⟩
+
+copies ← 16
+## Six complete runs with 8 GB each take what 16 runs of a part with 2 GB may take, and more.
+wholeRuns ← 6
+## So few entries get fewer copies.
+few ← 12
+day ← 86_400
+
+## Plants a mistake into this copy, runs the tests, and puts the file back. `part`: what found it the last time, if that is to run alone. `number`: that of the entry.
+attempt(run: Run, copy: String, entry: Entry, part: Option String, number: I64) → Verdict
+  uses fs.read, fs.write, process
+  ←
+  path ← f"{self.copies.repository(run.place, copy)}/{entry.path}"
+  match std.fs.readText(path)
+    Err(why) → OutOfDate(f"{entry.path}: {why}")
+    Ok(text) → match self.entries.plant(entry, text)
+      Err(why) → OutOfDate(why)
+      Ok(changed) →
+        must(std.fs.writeText(path, changed))
+        found ← match self.copies.build(run.place, copy)
+          Err(why) → Verdict.NotBuilt(why)
+          Ok(_) →
+            sameRandom ← self.copies.randomOf(run.place, copy) = Ok(run.random)
+            wanted ← self.copies.programs(part, entry.finder, sameRandom)
+            name ← f"{number}-{if part = None then "whole" else "part"}"
+            self.copies.tests(run.place, copy, name, wanted, if part = None then 8 else 2)
+        must(std.fs.writeText(path, text))
+        found
+
+# The file with what is kept may be damaged, and a seed goes into a command.
+filterPart(part: Option String) → Option String ←
+  match andThen(part, one ↦ stripPrefix(one, "random "))
+    Some(seed) → if getOr(I64.parse(seed), -1) ≥ 0 then part else None
+    None → part
+
+## The part of the tests that found it the last time.
+firstOf(known: Dict String Kept, entry: Entry) → Option String ←
+  match get(known, self.entries.id(entry))
+    Some(kept) → if entry.finder = Finder.Tests then filterPart(kept.first) else None
+    None → None
+
+isKnown(run: Run, entry: Entry) → Bool ←
+  match get(run.known, self.entries.id(entry))
+    Some(kept) → ¬run.isAgain ∧ kept.found = Some(run.files) ∧ 0 ≤ run.now - kept.at < day
+    None → false
+
+# The first item goes to the first of so many, the next one to the second, and so on.
+shares(items: Array a, most: I64[1..]) → Array (Array a) ← map(0..<most, k ↦
+  filterMap(enumerate(items), ((i, item)) ↦ if modulo(i, most) = k then Some(item) else None))
+
+## Gives each copy its share of the entries, and tries them there one after the other. The copies work at the same time.
+round(run: Run, entries: Array (I64, Entry), most: I64[1..], isWhole: Bool) → Array (Entry, Verdict)
+  uses fs.read, fs.write, process, stdout
+  ←
+  flatten(std.task.mapConcurrent(enumerate(shares(entries, most)), most, ((k, share)) ↦
+    map(share, ((number, entry)) ↦
+      part ← if isWhole then None else firstOf(run.known, entry)
+      verdict ← attempt(run, f"{k}", entry, part, number)
+      # What the known part does not find any more is for all tests.
+      if isWhole ∨ verdict is Found(_, _) then must(std.io.print(shown(entry, verdict))) else ()
+      (entry, verdict))))
+
+short(text: String) → String ← String.from(take(toRunes(replace(text, "\n", " / ")), 110))
+
+shown(entry: Entry, verdict: Verdict) → String ←
+  match verdict
+    Found(line, _) → f"found        {entry.name} | {short(line)}"
+    Missed → f"MISSED       {entry.name}"
+    Ended(why) → f"ENDED        {entry.name} | {short(why)}"
+    Unclear(why) → f"UNCLEAR      {entry.name} | {why}"
+    NotRun(why) → f"NOT RUN      {entry.name} | {short(why)}"
+    OutOfDate(why) → f"OUT OF DATE  {entry.name} | {why}"
+    NotBuilt(why) → f"BROKEN       {entry.name} | {why}"
+
+keptIn() → String
+  uses env
+  ← f"{getOr(std.env.get("HOME"), "")}/.cache/tessera/planted-in-tessera.json"
+
+## For the next time. It decides about the order there, never about a result, unless all files are the same.
+keep(run: Run, done: Array (Entry, Verdict)) → Unit
+  uses env, fs.write
+  ←
+  news ← map(done, ((entry, verdict)) ↦ match verdict
+    Found(_, part) →
+      (self.entries.id(entry), Kept⟨first: Some(part), found: Some(run.files), at: run.now⟩)
+    _ → (self.entries.id(entry), Kept⟨first: None, found: None, at: run.now⟩))
+  # An entry whose lines have changed leaves its old name behind.
+  young ← Dict.from(filter(entries(run.known), ((_, kept)) ↦ run.now - kept.at < 30 × day))
+  _ ← std.fs.createDir(join(dropLast(split(keptIn(), "/"), 1), "/"))
+  match std.fs.writeText(keptIn(), toJson(merge(young, Dict.from(news))))
+    Ok(_) → ()
+    # Then the next run takes longer.
+    Err(_) → ()
+
+## All copies, their tests, and what they found. The second number: how many were found before with exactly these files.
+plantAll(
+  place: Place,
+  known: Dict String Kept,
+  isAgain: Bool,
+  wanted: Array Entry,
+) → Result (Array (Entry, Verdict), I64) String
+  uses env, fs.read, fs.write, process, stdout
+  ←
+  _ ← self.copies.makeBase(place)?
+  run ← Run⟨
+    place,
+    files: self.copies.digestOf(place, "base")?,
+    random: "",
+    known,
+    isAgain,
+    now: self.copies.seconds()?,
+  ⟩
+  (same, open) ← partition(wanted, entry ↦ isKnown(run, entry))
+  if isEmpty(open) then Ok(([], length(same)))
+  else
+    _ ← self.copies.build(place, "base")?
+    kinds ← distinct(map(open, entry ↦ entry.finder))
+    _ ← tryMap(kinds, kind ↦
+      match self.copies.tests(
+        place,
+        "base",
+        f"base-{kind}",
+        self.copies.programs(None, kind, false),
+        8,
+      )
+        Missed → Ok(())
+        other → Err(f"without a mistake the tests should run and pass, but: {other}"))?
+    run ← ⟨..run, random: self.copies.randomOf(place, "base")?⟩
+    most ← min2(length(open), if length(open) ≤ few then 2 else copies)
+    # Before anything runs in them: a link that is made while tests run would disturb these.
+    _ ← tryMap(0..<most, k ↦ self.copies.clone(place, f"{k}"))?
+    numbered ← enumerate(open)
+    (quick, slow) ← partition(numbered, ((_, entry)) ↦ firstOf(known, entry) ≠ None)
+    # Each of these parts has to pass alone without a mistake too, or it would "find" everything.
+    parts ← distinct(filterMap(quick, ((_, entry)) ↦ firstOf(known, entry)))
+    _ ← tryMap(
+      std.task.mapConcurrent(0..<most, most, k ↦
+        tryMap(filter(enumerate(parts), ((i, _)) ↦ modulo(i, most) = k), ((i, part)) ↦
+          match self.copies.tests(
+            place,
+            f"{k}",
+            f"alone-{i}",
+            self.copies.programs(Some(part), Finder.Tests, false),
+            2,
+          )
+            Missed → Ok(())
+            # A part that is no longer there finds nothing, and then all tests run.
+            NotRun(_) → Ok(())
+            other → Err(f"without a mistake the part {part} should pass alone, but: {other}"))),
+      one ↦ one,
+    )?
+    first ← round(run, quick, most, false)
+    (found, rest) ← partition(first, ((_, verdict)) ↦ verdict is Found(_, _))
+    again ← filter(numbered, ((_, entry)) ↦ any(rest, ((other, _)) ↦ other = entry))
+    done ← [..found, ..round(run, [..again, ..slow], min2(most, wholeRuns), true)]
+    keep(run, done)
+    Ok((done, length(same)))
+
+min2(a: I64[1..], b: I64[1..]) → I64[1..] ← if a < b then a else b
+
+readAll() → Result (Array Entry) String
+  uses fs.read
+  ←
+  names ← mapErr(std.fs.list("test/planted"), why ↦ f"cannot read the folder test/planted: {why}")?
+  all ← tryMap(sort(filter(names, name ↦ endsWith(name, ".txt"))), name ↦
+    self.entries.read(
+      name,
+      mapErr(std.fs.readText(f"test/planted/{name}"), why ↦ f"{name}: {why}")?,
+    ))?
+  Ok(filter(flatten(all), entry ↦ ¬self.entries.isAsleep(entry)))
+
+main() → Result Unit (std.cli.Exit | IOError)
+  uses args, env, fs.read, fs.write, process, stdout
+  ←
+  (options, rest) ← partition(std.cli.args(), word ↦ word = "--again")
+  words ← join(rest, " ")
+  # systemd-run and dune need these, and a program that we start sees only what we have asked for.
+  _ ←
+    map(
+      [
+        "XDG_RUNTIME_DIR",
+        "DBUS_SESSION_BUS_ADDRESS",
+        "TMPDIR",
+        "OCAMLPATH",
+        "OPAM_SWITCH_PREFIX",
+        "CAML_LD_LIBRARY_PATH",
+        "OCAML_TOPLEVEL_PATH",
+      ],
+      name ↦ std.env.get(name),
+    )
+  all ← mapErr(readAll(), why ↦ std.cli.exit(1, why))?
+  chosen ← filter(all, entry ↦ contains(entry.name, words) ∨ contains(entry.path, words))
+  (others, wanted) ← partition(chosen, entry ↦ self.entries.leftOut(entry) ≠ None)
+  if isEmpty(chosen) then
+    Err(std.cli.exit(1, f"no planted mistake has '{words}' in its name or file"))
+  else
+    # A file that is damaged or not there only means that everything runs.
+    known ← getOr((Dict String Kept).fromJson(getOr(std.fs.readText(keptIn()), "")), Dict.from([]))
+    folder ← mapErr(self.copies.newFolder(), why ↦ std.cli.exit(1, why))?
+    result ← std.task.bracket(
+      folder,
+      _ ↦
+        place ← Place⟨root: ".", folder, name: getOr(last(split(folder, "/")), "planted")⟩
+        plantAll(place, known, ¬isEmpty(options), wanted),
+      (old, _) ↦ self.copies.cleanUp(old),
+    )
+    (done, same) ← mapErr(result, why ↦ std.cli.exit(1, why))?
+    missed ← count(done, ((_, verdict)) ↦ ¬(verdict is Found(_, _)))
+    _ ← tryMap(others, entry ↦
+      std.io.print(f"LEFT OUT     {entry.name} | {getOr(self.entries.leftOut(entry), "")}"))?
+    std.io.print(
+      f"{length(wanted) - missed} of {length(wanted)} found{if same > 0 then f"; {same} of them before, with exactly these files" else ""}{if isEmpty(others) then "" else f"; {length(others)} left out"}"
+    )?
+    if missed = 0 then Ok(()) else Err(std.cli.exit(1, ""))
+
+test "each item goes to one share"
+  assert shares([1, 2, 3, 4, 5], 2) = [[1, 3, 5], [2, 4]]
+  assert shares([1], 3) = [[1], [], []]
+
+test "only the files of planted that end in .txt have entries, and those that sleep are left out"
+  assert isOk(std.fs.createDir("test/planted"))
+  assert isOk(std.fs.writeText("test/planted/notes.md", "== no entry"))
+  assert isOk(std.fs.writeText("test/planted/b.txt", "== late\nx.ml\n-- one\n++ two\n"))
+  assert isOk(std.fs.writeText(
+    "test/planted/a.txt",
+    "== early\ny.ml\n-- one\n++ two\n\n== asleep\nprograms/compiler/src/a.tes\n-- one\n++ two\n",
+  ))
+  assert map(readAll(), found ↦ map(found, entry ↦ entry.name)) = Ok(["early", "late"])
+
+test "what was found counts for a day, with the same files, and not if all shall run again"
+  entry ← Entry⟨name: "a", path: "x.ml", old: "one", new: "two", finder: Finder.Tests⟩
+  kept ← Kept⟨first: Some("stock"), found: Some("digest"), at: 1000⟩
+  run ← Run⟨
+    place: Place⟨root: ".", folder: "", name: ""⟩,
+    files: "digest",
+    random: "",
+    known: Dict.from([(self.entries.id(entry), kept)]),
+    isAgain: false,
+    now: 1000 + day - 1,
+  ⟩
+  assert isKnown(run, entry)
+  assert ¬isKnown(⟨..run, now: 1000 + day⟩, entry)
+  assert ¬isKnown(⟨..run, now: 999⟩, entry)
+  assert ¬isKnown(⟨..run, files: "another"⟩, entry)
+  assert ¬isKnown(⟨..run, isAgain: true⟩, entry)
+  assert ¬isKnown(run, ⟨..entry, name: "b"⟩)
+  assert ¬isKnown(run, ⟨..entry, new: "three"⟩)
+
+test "a seed is a number"
+  assert filterPart(Some("random 12")) = Some("random 12")
+  assert filterPart(Some("random 1; rm x")) = None
+  assert filterPart(Some("random -5")) = None
+  assert filterPart(Some("stock")) = Some("stock")
+  assert filterPart(None) = None

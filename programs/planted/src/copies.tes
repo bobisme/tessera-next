@@ -1,0 +1,234 @@
+# The copies of the repository, and what runs in them: only this file knows the commands.
+
+## What has to be the same for all copies. `folder`: they all stand in there. `name`: the groups of systemd begin with it.
+pub type Place ← ⟨root: String, folder: String, name: String⟩
+
+suite ← "ulimit -v 2097152 && ulimit -t 5 && OCAMLRUNPARAM=d=4 exec ./suite.exe"
+others ← "ulimit -v 2097152 && ulimit -t 5 && exec ./"
+longest ← 90
+
+## Its output, or how it ended and what it said.
+pub run(program: String, args: Array String) → Result String String
+  uses process
+  ←
+  mapErr(std.process.run(program, args), why ↦ match why
+    Exited(out) →
+      said ← trim(f"{out.stdout}\n{out.stderr}")
+      if said = "" then f"{why}" else said
+    _ → f"{why}")
+
+# `args` are "$1", "$2" and so on in there. It ends at the first command that fails.
+shell(script: Array String, args: Array String) → Result String String
+  uses process
+  ← run("sh", ["-ec", join(script, "\n"), "sh", ..args])
+
+# Removes a folder. Tests take the permissions of some folders away, and what was not ended may still write into it for some seconds.
+removing ← join(
+  [
+    "remove() {",
+    "  for i in $(seq 40); do",
+    "    find \"$1\" -type d ! -perm -700 -exec chmod u+rwx {} \\; 2>/dev/null || true",
+    "    rm -rf \"$1\" 2>/dev/null || true",
+    "    [ -e \"$1\" ] || return 0",
+    "    sleep 0.25",
+    "  done",
+    "  echo \"$1 cannot be removed\" >&2",
+    "  return 1",
+    "}",
+  ],
+  "\n",
+)
+
+# Ends all groups whose name begins with "$group".
+endGroups ←
+  "for how in \"kill -s KILL\" stop; do systemctl --user $how \"$group-*.scope\" 2>/dev/null || true; done"
+
+## Seconds since 1970. std.time has no numbers for that yet.
+pub seconds() → Result I64 String
+  uses process
+  ← mapErr(I64.parse(trim(run("date", ["+%s"])?)), why ↦ f"date: {why}")
+
+## A folder for all copies. Those of runs that were killed go first: the number in their name is that of a program that is gone. test/planted.py calls its own the same way.
+pub newFolder() → Result String String
+  uses process
+  ←
+  map(
+    shell(
+      [
+        removing,
+        "at=\"${TMPDIR:-/tmp}/tessera-planted\"",
+        "for old in \"$at\"-*-*; do",
+        "  n=${old#\"$at\"-}; n=${n%%-*}",
+        "  case $n in \"\"|*[!0-9]*) continue ;; esac",
+        "  if [ -d \"$old\" ] && [ ! -L \"$old\" ] && [ ! -e \"/proc/$n\" ]; then",
+        "    group=tessera-planted-$n",
+        endGroups,
+        "    remove \"$old\" || true",
+        "  fi",
+        "done",
+        "mktemp -d \"$at-$PPID-XXXXXX\"",
+      ],
+      [],
+    ),
+    trim,
+  )
+
+## Nothing stays behind: neither what the tests started nor the copies, whose folders may have lost their permissions.
+pub cleanUp(folder: String) → Unit
+  uses process
+  ←
+  _ ← shell([removing, "group=${1##*/}", endGroups, "remove \"$1\""], [folder])
+  ()
+
+home(place: Place, copy: String) → String ← f"{place.folder}/{copy}"
+pub repository(place: Place, copy: String) → String ← f"{home(place, copy)}/tessera"
+
+## All files that Git knows or that are new, and the Rust parts that ./check has built.
+pub makeBase(place: Place) → Result String String
+  uses process
+  ←
+  shell(
+    [
+      "mkdir -p \"$2/backend/target/release\"",
+      "cd \"$1\"",
+      "git ls-files -z --cached --others --exclude-standard -- . ':!.bones' | sort -zu | while IFS= read -r -d \"\" f; do",
+      "  if [ -e \"$f\" ]; then printf \"%s\\0\" \"$f\"; fi",
+      "done | xargs -0 cp --parents -a -t \"$2\"",
+      "cp -a backend/target/release/tessera-object backend/target/release/tessera-runtime.o backend/target/release/tessera-libc.so \"$2/backend/target/release/\"",
+    ],
+    [place.root, repository(place, "base")],
+  )
+
+## What dune makes are links, since it replaces such files and never writes into them. What is written into is copied, and so are the Rust parts: a link that comes or goes counts as a change there.
+pub clone(place: Place, copy: String) → Result String String
+  uses process
+  ←
+  shell(
+    [
+      "mkdir -p \"$2\"",
+      "cd \"$1\"",
+      "find . -mindepth 1 -maxdepth 1 ! -name _build -exec cp -a -t \"$2\" {} +",
+      "cp -al _build \"$2/\"",
+      "{ find _build -maxdepth 1 -type f; ls -d _build/default/backend/target/release/tessera-*; } | while read -r f; do",
+      "  cp -a --remove-destination \"$f\" \"$2/$f\"",
+      "done",
+      "cp -a \"$1/../cache\" \"$2/../cache.base\"",
+    ],
+    [repository(place, "base"), repository(place, copy)],
+  )
+
+## An Err is why it cannot be built. The files for the tests are put in their places too.
+pub build(place: Place, copy: String) → Result Unit String
+  uses process
+  ←
+  _ ← shell(
+    ["cd \"$1\"", "TESSERA_PLANTED=files dune build --root . -j 4 @default @runtest 2>&1"],
+    [repository(place, copy)],
+  )?
+  # The library is only a text for dune. The compiler reads it. If it does not end, the tests decide.
+  said ← shell(
+    [
+      "cd \"$1\"",
+      "export XDG_CACHE_HOME=\"$1/../cache\"",
+      "(ulimit -v 2097152; ulimit -t 5; _build/default/bin/main.exe check programs/birds/program.tes) 2>&1 || true",
+    ],
+    [repository(place, copy)],
+  )?
+  if startsWith(said, "library:") then Err(said) else Ok(())
+
+## One digest of all that a verdict depends on beside the entry: the files with their permissions, without the entries, the Rust parts, and the tools.
+pub digestOf(place: Place, copy: String) → Result String String
+  uses process
+  ←
+  shell(
+    [
+      "cd \"$1\"",
+      "wanted() { find . \\( -type f -o -type l \\) ! -path './_build/*' ! -path './test/planted/*.txt' \"$@\"; }",
+      "tools() {",
+      "  for tool in dune ocamlopt.opt ocamldep.opt cc as ld git; do",
+      "    at=$(command -v \"$tool\") || { echo \"$tool is missing\"; continue; }",
+      "    echo \"$tool $at $(stat -L -c '%s %y' \"$at\")\"",
+      "  done",
+      "}",
+      "{ wanted -printf '%p %m %l\\0' | sort -z; wanted -type f -print0 | sort -z | xargs -0 sha256sum; tools; } | sha256sum",
+    ],
+    [repository(place, copy)],
+  )
+
+## All that the random programs depend on. With the one of `base` they say what they said there, so they need not run.
+pub randomOf(place: Place, copy: String) → Result String String
+  uses process
+  ←
+  shell(
+    [
+      "cd \"$1/_build/default\"",
+      "cat test/random_programs.exe backend/target/release/tessera-object backend/target/release/tessera-runtime.o backend/target/release/tessera-libc.so | sha256sum",
+    ],
+    [repository(place, copy)],
+  )
+
+## The programs of a complete run, or the one that has to find it: its name, its command, and which part of it.
+pub programs(
+  part: Option String,
+  finder: Finder,
+  sameRandom: Bool,
+) → Array (String, String, String) ←
+  match (finder, part)
+    (Tests, None) →
+      random ← if sameRandom then [] else [("random", f"{others}random_programs.exe 1 60", "all")]
+      [("suite", suite, "all"), ..random, ("kept", f"{others}kept_same.exe 1 60", "all")]
+    (Tests, Some(one)) →
+      if one = "kept" then [("kept", f"{others}kept_same.exe 1 60", "all")]
+      else match stripPrefix(one, "random ")
+        Some(seed) → [("random", f"{others}random_programs.exe {seed} 1", "all")]
+        None → [("suite", suite, one)]
+    _ → [("values", f"{others}one_value_says.exe --examples", "all")]
+
+quoted(text: String) → String ← f"'{replace(text, "'", "'\\''")}'"
+
+## Runs these programs in a copy up to the first failure. `run`: a name that this run of planted has not used yet, for the group that limits their time and memory.
+pub tests(
+  place: Place,
+  copy: String,
+  run: String,
+  wanted: Array (String, String, String),
+  memory: I64,
+) → Verdict
+  uses process
+  ←
+  group ← f"{place.name}-{run}.scope"
+  own ← home(place, copy)
+  starts ← map(wanted, ((name, command, only)) ↦
+    f"{{ (export TESSERA_PLANTED={quoted(only)}; {command}); echo \"EXIT {name} $?\"; }} &")
+  # Places of their own for what is kept and for other files. What is kept is each time that of the run without a mistake.
+  script ← join(
+    [
+      removing,
+      "cd \"$1\" || exit 1",
+      "for old in cache tmp; do if [ -e \"$old\" ]; then remove \"$old\" || exit 1; fi; done; mkdir tmp || exit 1",
+      "if [ -d cache.base ]; then cp -a cache.base cache; else mkdir cache; fi",
+      "for name in $(env | sed -n 's/^\\(TESSERA_[A-Z_]*\\)=.*/\\1/p'); do unset \"$name\"; done",
+      "export XDG_CACHE_HOME=\"$1/cache\" TMPDIR=\"$1/tmp\" TESSERA_BACKEND=../backend/target/release TESSERA_KEEP_CODE=0",
+      "cd tessera/_build/default/test || exit 1",
+      f"systemd-run --user --scope --quiet --collect --unit={group} -p MemoryMax={memory}G -p MemorySwapMax=0 -p CPUWeight=20 -p RuntimeMaxSec={longest} -p OOMPolicy=continue sh -c \"$2\" 2>&1 | perl -MEncode -ne 'BEGIN {{ $| = 1 }} print encode(\"UTF-8\", decode(\"UTF-8\", $_))'",
+    ],
+    "\n",
+  )
+  output ← std.process.lines("sh", ["-c", script, "sh", own, join([..starts, "wait"], "\n")])
+  heard ← tryFold(mapErr(output, why ↦ Stop.Broken(f"{why}")), self.judge.nothing, self.judge.hear)
+  # The first failure ended the reading, but not what the group has started. `state`: whether something in there was ended for its memory, and whether the disk is full.
+  state ← shell(
+    [
+      "of=$(systemctl --user show -P ControlGroup \"$1\") || of=",
+      "if [ -n \"$of\" ] && grep -qs \"^oom_kill [1-9]\" \"/sys/fs/cgroup$of/memory.events\"; then echo starved; fi",
+      "if [ \"$(df -Pk \"$2\" | awk 'NR == 2 { print $4 }')\" -lt 524288 ]; then echo full; fi",
+      "for how in \"kill -s KILL\" stop; do systemctl --user $how \"$1\" 2>/dev/null || true; done",
+    ],
+    [group, own],
+  )
+  seen ← lines(getOr(state, ""))
+  verdict ← self.judge.judge(heard, map(wanted, ((name, _, _)) ↦ name), "full" ∈ seen)
+  if "starved" ∈ seen ∧ length(wanted) = 1 then Verdict.Ended("too much memory") else verdict
+
+test "a name with a quote"
+  assert quoted("it's") = "'it'\\''s'"

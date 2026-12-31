@@ -1,0 +1,29 @@
+# What planted showed
+
+The first program with tasks: [the request](task.md), then on paper what the language lacked for it, then the language, then this program (`bn-250q`). It runs since 2026-12-31, next to `test/planted.py`,
+which `./check planted` still starts.
+
+**The same verdicts.** Both ran the 50 mistakes in `src/eval.ml`: 50 of 50 found by both. The test that found one was the same for 32 to 38 of them: several tests fail, and the first one to speak counts. The same
+verdict too for eleven entries made for this: found, missed, never ends, takes all memory, does not compile, the suite does not run, output that is no valid text, and lines that are not there or stand there more than
+once. Both read all 1,810 entries alike. Where an entry names a file that does not exist, the Python one stops with an error of its own, and this one says `OUT OF DATE`.
+
+**Nothing stays behind** after Ctrl-C, SIGTERM or SIGHUP at five different moments: no folder, no group, no process. A second Ctrl-C can end it before it has cleaned up. So does SIGKILL, and `dune` then goes on for about
+four seconds. The next run removes such folders, five times of five, even if it starts at once.
+
+**Time**, on a machine with a load of about 100: 39 to 59 s when it knows what found each mistake the last time, 69 to 78 s when it does not. The Python one, which knew, took 30 to 46 s.
+
+**What the review found**, after all of the above but for the last entries had agreed. An entry whose lines had changed kept its old `found`; 28 entries without a space behind `--` were always `OUT OF DATE`; a full disk
+could give `found`, and a suite that did not run gave `MISSED`. Fifty entries of one file show none of that. So `test/planted_trial.sh` now makes a small repository with one entry for each verdict, in 4 seconds.
+
+What the language got for it: `std.task.bracket` with the signals, `std.time.now`, and `std.task.mapConcurrent`, which gives way where a task waits for another program.
+
+What got in the way:
+
+1. **A program that is started sees only the variables that this one has asked for.** So `main` asks for seven that `systemd-run` and `dune` may need, and drops the answers. If one is missing, only the other program
+   can say so.
+2. **There are no words for the folder and the variables of a command.** Everything that needs them goes through `sh`, with the script as a list of lines in quotes, and `\"` for each quote. That is the least
+   readable part (`copies.tes`), and no check looks into it.
+3. **Output that is no valid text ends `std.process.lines` with an `Err`.** A test may print such bytes, and the rest of its output is still wanted. `perl` puts a sign in their place on the way.
+4. **There is no queue that the copies share.** Each gets its entries at the start, and complete runs are a second round with six copies. At the end of a round some copies have nothing to do.
+
+Not in here, but in the Python one: `--changed`, `--count`, entries for the Rust parts, for the counting runtime, and for what is made, explained and measured. It names those that it leaves out: `LEFT OUT`.

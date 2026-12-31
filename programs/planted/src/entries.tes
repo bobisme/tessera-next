@@ -1,0 +1,76 @@
+# The mistakes in test/planted/, and how to plant one.
+
+## Which program has to find a mistake: all tests, or one of its own.
+pub type Finder ← Tests | Made | Values | Explained | Measured
+
+## A mistake to plant: in the file at `path`, `old` becomes `new`.
+pub type Entry ← ⟨name: String, path: String, old: String, new: String, finder: Finder⟩
+
+finders ← Dict.from([
+  ("made.txt", Finder.Made),
+  ("one_value.txt", Finder.Values),
+  ("explained.txt", Finder.Explained),
+  ("measured.txt", Finder.Measured),
+])
+
+## The entries of one of the files in planted/, which has this name.
+pub read(file: String, text: String) → Result (Array Entry) String ←
+  finder ← getOr(get(finders, file), Finder.Tests)
+  tryMap(drop(split(f"\n{trim(text)}", "\n== "), 1), block ↦
+    mapErr(entry(finder, block), why ↦ f"{file}: {why}"))
+
+entry(finder: Finder, block: String) → Result Entry String ←
+  match lines(block)
+    [name, path, ..rest] → Ok(⟨name, path, old: side(rest, "--"), new: side(rest, "++"), finder⟩)
+    _ → Err(f"{block}: no file")
+
+# As test/planted.py: the sign and the character behind it go, whatever that is.
+side(rows: Array String, sign: String) → String ← join(
+  filterMap(rows, row ↦ map(stripPrefix(row, sign), rest ↦ String.from(drop(toRunes(rest), 1)))),
+  "\n",
+)
+
+## The text with the mistake in it. The lines have to stand there exactly once.
+pub plant(entry: Entry, text: String) → Result String String ←
+  times ← if entry.old = "" then 0 else length(split(text, entry.old)) - 1
+  if times = 1 then Ok(replace(text, entry.old, entry.new))
+  else Err(f"these lines stand {times} times in {entry.path}")
+
+## How it is called among what is kept. With its lines: several entries have the same name, and one whose lines have changed is another one.
+pub id(entry: Entry) → String ←
+  f"{entry.path}: {entry.name} | {entry.finder}\n-- {entry.old}\n++ {entry.new}"
+
+## The compiler in Tessera learns nothing new until the language has settled (Bob, 2026-12-30), so its mistakes wait too, as in test/planted.py.
+pub isAsleep(entry: Entry) → Bool ←
+  startsWith(entry.path, "programs/compiler/")
+    ∨ entry.path = "test/checked_same.ml" ∧ contains(entry.name, "checker in Tessera")
+
+## Why this program leaves it to test/planted.py, or None.
+pub leftOut(entry: Entry) → Option String ←
+  if startsWith(entry.path, "backend/") then Some("the Rust parts are not built here")
+  else match entry.finder
+    Tests | Values → None
+    _ → Some("the runtime that counts is not built here")
+
+test "two entries"
+  text ← "== a\nx.ml\n-- one\n--   two\n--\n++ three\n\n== b\ny.ml\n-- c\n"
+  assert read("made.txt", text) = Ok([
+    ⟨name: "a", path: "x.ml", old: "one\n  two\n", new: "three", finder: Finder.Made⟩,
+    ⟨name: "b", path: "y.ml", old: "c", new: "", finder: Finder.Made⟩,
+  ])
+
+test "lines that stand there twice"
+  entry ← Entry⟨name: "a", path: "x.ml", old: "one", new: "two", finder: Finder.Tests⟩
+  assert plant(entry, "one, three") = Ok("two, three")
+  assert plant(entry, "one, one") = Err("these lines stand 2 times in x.ml")
+
+test "the character behind a sign goes, whatever it is"
+  assert map(
+    read("a.txt", "== a\nx.ml\n--| one\n--\ttwo\n--\n++\n"),
+    found ↦ map(found, one ↦ (one.old, one.new)),
+  ) = Ok([(" one\ntwo\n", "")])
+
+test "an entry with other lines is another one"
+  entry ← Entry⟨name: "a", path: "x.ml", old: "one", new: "two", finder: Finder.Tests⟩
+  assert id(entry) ≠ id(⟨..entry, new: "three"⟩)
+  assert id(entry) ≠ id(⟨..entry, old: "three"⟩)

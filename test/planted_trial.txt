@@ -1,0 +1,54 @@
+# every verdict
+3 of 11 found
+BROKEN       is not built | Error: broken
+ENDED        is killed | the tests were ended: too much memory or time
+MISSED       a name with quotes
+MISSED       is missed
+NOT RUN      does not run | kept: 1
+OUT OF DATE  has no file | src/b.ml: NotFound
+OUT OF DATE  is not there | these lines stand 0 times in src/a.ml
+OUT OF DATE  is there twice | these lines stand 2 times in src/a.ml
+found        is found | FAILED one test
+found        no valid text | FAILED with bytes
+found        the sign has no space behind it | FAILED one test
+code 1
+# found before
+1 of 1 found; 1 of them before, with exactly these files
+code 0
+# the same name with other lines
+0 of 1 found
+MISSED       is found
+code 1
+# found again
+1 of 1 found; 1 of them before, with exactly these files
+code 0
+# another dune
+1 of 1 found
+found        is found | FAILED one test
+code 0
+# found before with that one
+1 of 1 found; 1 of them before, with exactly these files
+code 0
+# what was kept is damaged
+1 of 1 found
+found        is found | FAILED one test
+code 0
+# hardly any room on the disk
+0 of 1 found
+ENDED        is found | the machine and not a test: FAILED one test
+code 1
+# ended: code 143, and what is left of folders
+tessera-planted-ALIVE-b
+tessera-planted-99999999-c
+# the repository
+?? "src/it's \"$(odd)\" 1.ml"
+?? backend/target/release/tessera-libc.so
+?? backend/target/release/tessera-object
+?? backend/target/release/tessera-runtime.o
+?? bin/main.exe
+?? src/a.ml
+?? test/kept_same.exe
+?? test/planted/a.txt
+?? test/planted/b.txt
+?? test/random_programs.exe
+?? test/suite.exe

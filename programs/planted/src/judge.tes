@@ -1,0 +1,103 @@
+# What the output of the tests says about a mistake.
+
+## What a run of tests has said so far, up to its first failure. `part`: the part of the suite that speaks. `codes`: how each program ended. `spoke`: the names in front of a colon, since each program says at its end what it has done.
+pub type Said ← ⟨part: String, codes: Dict String I64, spoke: Array String, last: String⟩
+
+## The first failure ends the reading, and that ends the run: Failure(part, line).
+pub type Stop ← Failure(String, String) | Broken(String)
+
+pub nothing: Said ← ⟨part: "kept", codes: Dict.from([]), spoke: [], last: ""⟩
+
+## Found(line, part): the first test that failed, and the part of the tests that finds it alone.
+pub type Verdict ←
+  | Found(String, String)
+  | Missed
+  | Ended(String)
+  | Unclear(String)
+  | NotRun(String)
+  | OutOfDate(String)
+  | NotBuilt(String)
+
+pub hear(said: Said, line: String) → Result Said Stop ←
+  match words(line)
+    ["PART", ..part] → Ok(⟨..said, part: join(part, " ")⟩)
+    ["seed", number, ..] → Err(Failure(f"random {filterDigits(number)}", line))
+    ["EXIT", name, code] → match I64.parse(code)
+      Ok(n) → Ok(⟨..said, codes: insert(said.codes, name, n)⟩)
+      Err(_) → Err(Broken(line))
+    _ →
+      if startsWith(line, "FAILED") ∨ startsWith(line, "Fatal error") then
+        Err(Failure(said.part, line))
+      else
+        spoke ← match split(line, ":")
+          [name, _, ..] →
+            if name ∈ said.spoke ∨ contains(name, " ") then said.spoke else [..said.spoke, name]
+          _ → said.spoke
+        Ok(⟨..said, spoke, last: if line = "" then said.last else line⟩)
+
+# "seed 12:"
+filterDigits(text: String) → String ← getOr(first(split(text, ":")), text)
+
+## `wanted`: the programs that have to come to their end, and the first one has to say what it did. If the machine ended one, nobody knows whether it would have found the mistake. `isFull`: there was hardly any room left on the disk, so that a test can fail for this.
+pub judge(heard: Result Said Stop, wanted: Array String, isFull: Bool) → Verdict ←
+  match heard
+    Err(Failure(part, line)) →
+      if isFull
+        ∨ any(["ENOSPC", "EAGAIN", "EMFILE", "ENFILE", "EDQUOT"], word ↦ contains(line, word)) then
+        Ended(f"the machine and not a test: {line}")
+      else Found(line, part)
+    Err(Broken(line)) → Unclear(line)
+    Ok(said) →
+      codes ← values(said.codes)
+      if any(codes, code ↦ code ≥ 128) ∨ any(wanted, name ↦ get(said.codes, name) = None) then
+        Ended("the tests were ended: too much memory or time")
+      else if any(take(wanted, 1), name ↦ ¬(name ∈ said.spoke)) then
+        NotRun(if said.last = "" then "nobody ran the tests" else said.last)
+      else if any(codes, code ↦ code ≠ 0) then Unclear(f"no test failed, but: {said.last}")
+      else Missed
+
+test "the first failure counts, with its part"
+  lines ← ["PART stock", "suite: x", "FAILED one", "FAILED two"]
+  assert judge(tryFold(lines, nothing, hear), ["suite"], false) = Found("FAILED one", "stock")
+  assert judge(
+    tryFold(["seed 12: a"], nothing, hear),
+    ["random"],
+    false,
+  ) = Found("seed 12: a", "random 12")
+  assert judge(
+    tryFold(lines, nothing, hear),
+    ["suite"],
+    true,
+  ) = Ended("the machine and not a test: FAILED one")
+
+test "whoever says nothing did not run"
+  assert judge(
+    tryFold(["EXIT suite 0"], nothing, hear),
+    ["suite"],
+    false,
+  ) = NotRun("nobody ran the tests")
+  assert judge(
+    tryFold(["kept: 3", "EXIT suite 0"], nothing, hear),
+    ["suite"],
+    false,
+  ) = NotRun("kept: 3")
+  assert judge(tryFold(["suite: 3", "EXIT suite 0"], nothing, hear), ["suite"], false) = Missed
+
+test judge
+  "all came to the end": Ok(⟨
+    ..nothing,
+    spoke: ["suite"],
+    codes: Dict.from([("suite", 0)]),
+  ⟩), ["suite"], false ⇒ Missed
+  "one is not there": Ok(⟨..nothing, spoke: ["suite"]⟩), ["suite"], false ⇒ Ended(
+    "the tests were ended: too much memory or time"
+  )
+  "one was killed": Ok(⟨..nothing, codes: Dict.from([("suite", 137)])⟩), ["suite"], false ⇒ Ended(
+    "the tests were ended: too much memory or time"
+  )
+  "one failed without a word": Ok(⟨
+    ..nothing,
+    spoke: ["suite"],
+    last: "suite: 3",
+    codes: Dict.from([("suite", 2)]),
+  ⟩), ["suite"], false ⇒ Unclear("no test failed, but: suite: 3")
