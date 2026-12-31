@@ -732,8 +732,20 @@ let places_of sub text =
   in
   go 0 []
 
+(* The tests that pass in the evaluator, as a native program that checks its memory: what is wrong with it, or "". Not the others: a test that stops ends its process, and nobody asks
+   any more whether those in front of it gave everything back. And the evaluator also stops at limits that were let through without a proof, which a native program relies on. *)
+let natively (program : Typed.program) =
+  let tests = List.filter_map (fun (test, (_, reasons)) -> if reasons = [] then Some test else None) (List.combine program.tests (Eval.test_results program)) in
+  (* It goes away with this process, whatever happens. *)
+  let base = Filename.concat (Own_folder.make "proven") "program" in
+  match Build.link_text (Clif.program (Lower.tests { program with tests })) base with
+  | exception why -> "natively: " ^ Printexc.to_string why
+  | () ->
+      let o = Build.execute ~check:true base [] in
+      if o.err = "" && o.out = sp "%d tests run, 0 failed\n" (List.length tests) then "" else sp "natively: %s%s" o.err o.out
+
 (* Prints what is wrong, and gives how much was looked at, how much was proven, how often a length or limit was wrong in the evaluator, how often one of a field or a case, and what was wrong. `show`: also why a program is refused. *)
-let run ?(show = false) ?(watched = max_int) ?items seed rounds =
+let run ?(show = false) ?(watched = max_int) ?(native = 0) ?items seed rounds =
   let proven = ref 0 and all = ref 0 and refused = ref 0 and stopped = ref 0 and wrong = ref 0 in
   let compared = ref 0 and limits = ref 0 and unproven = ref 0 and too_far = ref 0 and of_types = ref 0 and bound = ref 0 in
   if items <> None then typed := false;
@@ -754,6 +766,13 @@ let run ?(show = false) ?(watched = max_int) ?items seed rounds =
         let tested () = (Eval.run_tests program).out in
         let said = if round - seed < watched then One_value.(watched ~facts:((round - seed) mod 4 = 1) values program (functions ~library:false program)) tested else tested () in
         compared := !compared + values.compared;
+        (* So many of them, spread over all: with each it would cost a third more. *)
+        if (round - seed) * native / rounds < (round - seed + 1) * native / rounds then (
+          let why = natively program in
+          if why <> "" then (
+            incr wrong;
+            Printf.printf "WRONG in program %d: %s\n" round why;
+            if !wrong < 3 then print_endline text));
         List.iter
           (fun one ->
             incr wrong;

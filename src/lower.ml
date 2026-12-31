@@ -1378,8 +1378,15 @@ and applied s f arguments next =
       bind_all s flat (fun flat -> next (called (ask s name make, List.map (fun (v, _) -> C.Var v) taken @ flat)))
   | Written _ -> assert false
 
-(* The variables that a copy needs for what it knows. They have the same names in there. *)
-and captured_by = function
+(* The variables that a copy needs for what it knows. They have the same names in there. Each once: with `xs ← zs` two names are one variable, and a function that has a
+   parameter twice loses a hold at each call (bn-m2q6). *)
+and captured_by f = each_once (captured_twice_by f)
+
+and captured known = each_once (captured_twice known)
+
+and each_once taken = List.rev (List.fold_left (fun all (v, kind) -> if List.mem_assoc v all then all else (v, kind) :: all) [] taken)
+
+and captured_twice_by = function
   | Value (C.Var v, _) -> [ (v, C.Ref) ]
   | Value _ -> []
   | Written (env, f) ->
@@ -1390,7 +1397,7 @@ and captured_by = function
       in
       (match env.stops_as with Some (C.Var v) -> [ (v, C.Raw) ] | _ -> []) @ List.concat_map one (List.rev (free [] [] f))
 
-and captured known =
+and captured_twice known =
   let var kind = function C.Var v -> [ (v, kind) ] | _ -> [] in
   let rec go = function
     | Range (low, count) -> var C.Raw low @ var C.Raw count
@@ -1503,12 +1510,12 @@ and copy env pos id types arguments =
   else
     let name = String.concat " " ((named id types ^ ", joined") :: List.map (function `Known { number; _ } -> Printf.sprintf "#%d" number | `Value _ -> "_") arguments) in
     let place = match stops_as with Some (C.Var v) -> [ (v, C.Raw) ] | _ -> [] in
-    let taken = List.fold_left (fun all (v, kind) -> if List.mem_assoc v all then all else (v, kind) :: all) [] (List.concat_map (fun (_, known) -> captured known) known @ place) in
+    let taken = each_once (List.concat_map (fun (_, known) -> captured known) known @ place) in
     let make () =
       let own = List.map (fun ((_, ty), _) -> (fresh s, kind_of s (concrete vars ty))) plain in
-      { C.name; params = List.rev taken @ own; results = [ kind_of s (concrete vars f.result) ]; body = inside name (List.map (fun (v, _) -> C.Var v) own) }
+      { C.name; params = taken @ own; results = [ kind_of s (concrete vars f.result) ]; body = inside name (List.map (fun (v, _) -> C.Var v) own) }
     in
-    called (ask s name make, List.rev_map (fun (v, _) -> C.Var v) taken @ List.map snd plain)
+    called (ask s name make, List.map (fun (v, _) -> C.Var v) taken @ List.map snd plain)
 
 (* The body of such a copy. In a loop over all items the item is worked out first, whatever is done with it: the array would have stopped the program. *)
 and looped env f body =

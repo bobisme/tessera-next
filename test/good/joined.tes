@@ -90,3 +90,23 @@ test "functions of the library that hand their array on to enumerate or map"
   assert table(map(xs, x ↦ 12 // x), 1..=2, (x, y) ↦ x × y) = [[4, 8], [3, 6]]
     ∧ table(0..<2, xs, (x, y) ↦ x + y) = [[3, 4], [4, 5]]
   assert mapFold(filter(map(xs, x ↦ x × 2), x ↦ x > 6), 1, (s, x) ↦ (s + x, s)) = (9, [1])
+
+# Two names for one array: the function of the loop gets it once. Twice, it lost a hold at each call (bn-m2q6).
+sameArray(zs: Array I64) → Result I64 String ←
+  xs ← zs
+  for x in [1, 2]
+    guard zs = xs else Err("no")
+    guard length(sort(zs)) > x - 9 else Err("a")
+  Ok(length(zs) + length(xs))
+
+atMost(n: I64, most: I64) → Result I64 String ← if n > most then Err(f"{n}") else Ok(n)
+
+# The same for a function that ends early at a ?.
+sameInFunction(zs: Array I64, most: I64) → Result (Array I64) String ←
+  xs ← zs
+  tryMap([0, 1], i ↦ Ok(atMost(xs[i], most)? + length(sort(xs)) + zs[i] + length(sort(zs))))
+
+test "two names for one array"
+  assert sameArray([length("abc"), 5]) = Ok(4)
+  assert sameInFunction([length("abc"), 5], 9) = Ok([10, 14])
+    ∧ sameInFunction([length("abc"), 5], 4) = Err("5")

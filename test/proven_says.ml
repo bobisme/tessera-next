@@ -2,7 +2,7 @@
 let () =
   let show = Array.length Sys.argv > 3 and seed = int_of_string Sys.argv.(1) and count = int_of_string Sys.argv.(2) in
   let one name ?items count =
-    let said, proven, stops, _, wrong = Proven_random.run ~show ?items seed count in
+    let said, proven, stops, _, wrong = Proven_random.run ~show ~native:((count + 2) / 3) ?items seed count in
     Printf.printf "%s: %s\n%!" name said;
     wrong > 0 || (count > 0 && (proven = 0 || stops = 0))
   in

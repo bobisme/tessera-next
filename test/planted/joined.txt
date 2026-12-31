@@ -70,3 +70,8 @@ src/joined.ml
 src/lower.ml
 --   | Local own, _ when items_of env own <> None -> next (Option.get (items_of env own))
 ++   | Local own, _ when items_of env own <> None && String.length own > 1000 -> next (Option.get (items_of env own))
+
+== two names for one array: the function of the loop gets it twice
+src/lower.ml
+-- if List.mem_assoc v all then all else (v, kind) :: all) [] taken)
+++ if false && List.mem_assoc v all then all else (v, kind) :: all) [] taken)
