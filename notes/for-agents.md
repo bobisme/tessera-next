@@ -14,6 +14,10 @@ Whoever hands out a task names the workspace, the bones and the files that are t
 - **Never change Bob's settings.** No `git config --global`, nothing in `~/.config` or `~/dot`, not even with another `HOME`: `XDG_CONFIG_HOME` still points
   to the real folder. Settings for a test belong into its own repository, with `git -C REPO config`. Within `./limited` those folders cannot be written.
 - `/tmp` is memory. Use a folder of your own below `/tmp/opencode/`, less than 1 GB, and delete it at the end.
+- The disk is 96 % full, and nobody but Bob can delete folders below `~/.cache/`; reviews took 45 GB in an hour on 2026-12-31. So each agent has two clones for
+  reviews and measurements, `~/.cache/tessera-review/AGENT/new` and `…/main`, and keeps them for good: the next review does `git fetch` and
+  `git checkout --detach COMMIT` there instead of making new ones. Caches (`XDG_CACHE_HOME`) stand beside them and are used again as well. At most 4 GB for each
+  agent, its reviewers included: say so in what you ask a reviewer. Less than 60 GB free (`df -h /home`): make nothing new, and tell the lead.
 - A clone is 10,000 files, and `/tmp` has room for a million: put clones on the disk, below `~/.cache/`. In tests, folders come from `Own_folder.make` (`test/own_folder.ml`, `own_folder.py`):
   they go away also if the test is killed. `Filename.temp_dir` and `tempfile` do not.
 - At most 4 cores outside of the test commands. No `pkill` with a pattern: end only processes whose number you know.
