@@ -1,7 +1,5 @@
-(executables
- (names dump_items random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls count_dropped proven_says steady_says one_value_says always_ends count_made made_same explained measured formatted disks_say brackets_say tasks_say code_says throws callers)
- (modules dump_items random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls count_dropped proven_says steady_says one_value_says always_ends count_made made_same explained measured formatted disks_say brackets_say tasks_say code_says throws callers)
- (libraries tessera tools unix str))
+; The other programs of this folder: a new one gets a line in programs.dune and in lists/programs.sexp, anywhere below the first name. git keeps both lines of two that come at once (.gitattributes).
+(include programs.dune)
 
 (executable
  (name suite)
@@ -12,7 +10,7 @@
 (library
  (name tools)
  (wrapped false)
- (modules :standard \ suite dump_items random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls count_dropped proven_says steady_says one_value_says always_ends count_made made_same explained measured formatted disks_say brackets_say tasks_say code_says throws callers)
+ (modules :standard \ suite (:include lists/programs.sexp))
  (libraries tessera unix str)
  (foreign_stubs
   (language c)

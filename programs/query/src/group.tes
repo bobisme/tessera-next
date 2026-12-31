@@ -1,27 +1,67 @@
-# Works out the steps that put equal rows together.
+# Puts equal rows together, one row after the other: only the groups are kept.
 
-## A row for each group, in the order in which they begin: its keys, and then its aggregates. Without keys all rows are one group, also if there are none.
-pub groups(
-  rows: Array Row,
+## The groups in the order in which they begin, each with the values of its keys and what its aggregates have so far. Then what `distinct` has seen: the key of the group, the number of the aggregate, the value.
+## All of that in one Set beside the groups, since a Set inside of them would be copied for each new value.
+pub type Groups ←
+  (Dict (Array values.Key) (Row, Array Total), Set (Array values.Key, I64, values.Key))
+
+pub none: Groups ← (Dict.from([]), Set.from([]))
+
+## With one more row. `aggregates`: with their numbers, from 0 on.
+pub added(
+  groups: Groups,
+  row: Row,
+  keys: Array Checked,
+  aggregates: Array (I64, Aggregate),
+) → Result Groups String ←
+  (all, before) ← groups
+  found ← tryMap(keys, key ↦ self.evaluate.value(key, row))?
+  key ← map(found, values.keyOf)
+  (first, totals) ← getOr(all[key], (found, map(aggregates, ((_, one)) ↦ self.totals.begin(one))))
+  start: (Array Total, Set (Array values.Key, I64, values.Key)) ← ([], before)
+  (next, seen) ← tryFold(aggregates, start, ((next, seen), (i, one)) ↦
+    total ← getOr(get(totals, i), Nothing)
+    value ← self.totals.valueOf(one, row)?
+    if one.isDistinct then
+      mark ← (key, i, values.keyOf(value))
+      if mark ∈ seen then Ok(([..next, total], seen))
+      else Ok(([..next, self.totals.added(total, one, value)?], insert(seen, mark)))
+    else Ok(([..next, self.totals.added(total, one, value)?], seen)))?
+  Ok((insert(all, key, (first, next)), seen))
+
+## A row for each group: its keys, and then its aggregates. Without keys all rows are one group, also if there are none.
+pub rows(
+  groups: Groups,
   keys: Array Checked,
   aggregates: Array Aggregate,
 ) → Result (Array Row) String ←
-  if isEmpty(keys) then Ok([tryMap(aggregates, one ↦ self.totals.worth(one, rows))?])
-  else
-    keyed ← tryMap(rows, row ↦
-      map(tryMap(keys, key ↦ self.evaluate.value(key, row)), found ↦ (found, row)))?
-    tryMap(values(groupBy(keyed, ((found, _)) ↦ map(found, values.keyOf))), same ↦
-      worked ← tryMap(aggregates, one ↦ self.totals.worth(one, same[].1))?
-      Ok([..getOr(map(first(same), .0), []), ..worked]))
+  (found, _) ← groups
+  all ←
+    if isEmpty(keys) ∧ isEmpty(found) then [([], map(aggregates, self.totals.begin))]
+    else values(found)
+  tryMap(all, ((front, totals)) ↦
+    map(tryMap(totals, self.totals.worth), worked ↦ [..front, ..worked]))
+
+pub unseen: Dict (Array values.Key) Row ← Dict.from([])
 
 ## Each row once, where it stands first.
-pub distinctRows(rows: Array Row) → Array Row ← distinctBy(rows, row ↦ map(row, values.keyOf))
+pub once(seen: Dict (Array values.Key) Row, row: Row) → Dict (Array values.Key) Row ←
+  key ← map(row, values.keyOf)
+  if key ∈ seen then seen else insert(seen, key, row)
 
 at(column: I64) → Checked ← ⟨kind: Wholes, node: At(column)⟩
 
 known: Array Row ← [[Null, Whole(4)], [Real(1.0), Whole(2)], [Null, Null], [Whole(1), Whole(3)]]
 
-test groups
+grouped(
+  all: Array Row,
+  keys: Array Checked,
+  aggregates: Array Aggregate,
+) → Result (Array Row) String ←
+  groups ← tryFold(all, none, (groups, row) ↦ added(groups, row, keys, enumerate(aggregates)))?
+  rows(groups, keys, aggregates)
+
+test grouped
   known, [at(0)], [
     ⟨way: Count, isDistinct: false, argument: None⟩,
     ⟨way: Sum, isDistinct: false, argument: Some(at(1))⟩,
@@ -29,5 +69,19 @@ test groups
   [], [at(0)], [] ⇒ Ok([])
   [], [], [⟨way: Count, isDistinct: false, argument: None⟩] ⇒ Ok([[Whole(0)]])
 
-test distinctRows
-  [[Whole(1), Null], [Real(1.0), Null], [Null, Null]] ⇒ [[Whole(1), Null], [Null, Null]]
+test "distinct in each group by itself"
+  rows: Array Row ←
+    [[Whole(1), Whole(5)], [Whole(2), Whole(5)], [Whole(1), Real(5.0)], [Whole(1), Null]]
+  all: Array Aggregate ← [
+    ⟨way: Count, isDistinct: true, argument: Some(at(1))⟩,
+    ⟨way: Sum, isDistinct: true, argument: Some(at(1))⟩,
+    ⟨way: Count, isDistinct: false, argument: Some(at(1))⟩,
+  ]
+  assert grouped(rows, [at(0)], all) = Ok([
+    [Whole(1), Whole(1), Whole(5), Whole(2)],
+    [Whole(2), Whole(1), Whole(5), Whole(1)],
+  ])
+
+test "each row once"
+  all: Array Row ← [[Whole(1), Null], [Real(1.0), Null], [Null, Null]]
+  assert values(fold(all, unseen, once)) = [[Whole(1), Null], [Null, Null]]

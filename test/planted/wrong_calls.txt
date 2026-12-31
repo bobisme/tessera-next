@@ -1,0 +1,19 @@
+== the words behind run lose their --
+src/wrong_call.ml
+--           | "run", path :: words when not (is_option path) -> write "run" (path :: "--" :: without_first "--" words)
+++           | "run", path :: words when not (is_option path) -> write "run" (path :: without_first "--" words)
+
+== words are not quoted for the shell
+src/wrong_call.ml
+--   if word <> "" && word.[0] <> '=' && String.for_all is_plain word then word else Filename.quote word
+++   if word <> "" || word.[0] <> '=' && String.for_all is_plain word then word else Filename.quote word
+
+== an unknown option is not named
+src/wrong_call.ml
+--           | _ when unknown <> [] ->
+++           | _ when unknown <> [] && others = [] ->
+
+== an option is taken for the name of a file
+bin/main.ml
+--     | words when Wrong_call.has_odd_option words -> not_understood ()
+++     | words when words = [] && Wrong_call.has_odd_option words -> not_understood ()

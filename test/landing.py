@@ -673,6 +673,33 @@ def costs(repo):
     pushed(repo, {"test/costs/x.txt": "3\n4\n"}, said)
 
 
+def made(repo):
+    """What programs make, changed on both sides: made anew, but it stops if that is more than on either side"""
+    row = "== birds\n   {}  new in all\n   {}  bytes\n\n== sales\n   {}  new in all\n"
+    os.makedirs(os.path.join(repo.root, "test/made"))
+    repo.write("test/made/costs.txt", row.format(9, 90, 9))
+    repo.commit("made")
+    repo.run("maw", "epoch", "sync")
+    repo.git("push", "-q")
+    for name in "a", "b", "c":
+        repo.workspace(name, {"test/made/costs.txt": row.format(7, 70, 7)})
+    repo.write("test/made/costs.txt", row.format(8, 80, 9))
+    repo.commit("less")
+    repo.git("push", "-q")
+    write = "printf '%s' '{}' > test/made/costs.txt\n"
+    repo.when("b", write.format(row.format(10, 60, 7)))
+    fine, said = repo.end(repo.finish("b"))
+    want(said, (fine, "STOP: birds makes 10 objects after the merge, and at most 8 before it" in said), (False, True))
+    # main never changed sales, so what the workspace saved there counts.
+    repo.when("c", write.format(row.format(6, 60, 9)))
+    fine, said = repo.end(repo.finish("c"))
+    want(said, (fine, "STOP: sales makes 9 objects after the merge, and at most 7 before it" in said), (False, True))
+    repo.when("a", write.format(row.format(6, 60, 7)))
+    fine, said = repo.end(repo.finish("a"))
+    want(said, fine, True)
+    pushed(repo, {"test/made/costs.txt": row.format(6, 60, 7)}, said)
+
+
 # What ./check all says if only the cost of the suite is too high, and it had to make machine code anew.
 MADE = "suite: 4123 functions got new machine code, kept for the next run"
 COSTLY = [
@@ -780,7 +807,7 @@ def broken_ticket(repo):
 
 OF_FINISH = [
     three_at_once, in_order, dies_in_its_turn, takes_too_long, hangs_in_its_turn, stopped_while_it_waits, fails_in_its_turn, what_the_turn_tests,
-    committed_while_it_waits, committed_while_it_tests, two_for_one, past_the_turns, only_notes, ctrl_c_in_land, ctrl_c_alone, stops, costs, tested_before, broken_ticket, conflict,
+    committed_while_it_waits, committed_while_it_tests, two_for_one, past_the_turns, only_notes, ctrl_c_in_land, ctrl_c_alone, stops, costs, made, tested_before, broken_ticket, conflict,
     costly_at_first, costly_in_its_turn, costly_too_often, costly_and_hangs, costly_for_another_reason,
 ]
 CASES = [one, moved_while_testing, slow_at_first, slow_and_slow, slow_and_failed, slow_and_wrong, two_at_once, new_land, on_another_workspace, taken_out, fails, bones]
@@ -805,7 +832,9 @@ PLANTED_IN_FINISH = [
     ("source counts as notes", '":!AGENTS.md"]', '":!AGENTS.md", ":!src"]'),
     ("dead links land", '                    stop("./check links")', "                    pass"),
     ("a conflict in the costs stops", "if conflicts and all(", "if False and all("),
-    ("costs that cannot be measured land", '                stop("./check costs")', "                pass"),
+    ("costs that cannot be measured land", "            stop(f\"./check {' '.join(words)}\")", "            pass"),
+    ("what one side saved is lost", "if side.get(name) != was.get(name)]", "if True]"),
+    ("more objects than on either side land", "if n > before.get(", "if False and n > before.get("),
     ("what is not committed is not noticed", '        if self.git("status", "--porcelain").stdout:', "        if False:"),
     ("--tested is not heard", 'tested = words[:1] == ["--tested"]\n    if tested:', 'tested = False\n    if words[:1] == ["--tested"]:'),
     ("whoever quotes that main has moved is believed", ' and self.git("rev-parse", "main").stdout.strip() != self.main:', ":"),

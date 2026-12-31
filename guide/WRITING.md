@@ -823,7 +823,7 @@ matches(word: String, file: String) → Result (Array String) std.process.Error
 
 ## Using a package
 
-A single file is a program. A program of several files is a package: they stand in `src/`, and beside that stands `tessera.toml`. These two lines are enough:
+A single file is a program. A program of several files is a package: they stand in `src/`, and beside that stands `tessera.toml`. If several people or agents write it at once, give each part a file of its own for its tests and examples too: most of their conflicts come from lists to which everyone adds. These two lines are enough:
 
 ```toml
 [package]
@@ -1251,7 +1251,7 @@ in a cell that does not stand in quotes, or text behind the closing one. Cells a
 do not count. Blank lines are skipped. But if the header has a single column, a blank line with rows behind it is an `Err`: write an empty cell as `""`.
 
 For a table of any size, `std.csv.rows(std.fs.lines(path), columns)` gives the same rows as a `Stream std.csv.Row (std.csv.RowsError IOError)`, and holds only one of them. Its error is `Reading(why)` if
-the lines cannot be read, or `Table(why)` with a `std.csv.CsvError`. A row has at most 8 MiB. It expects lines without their ends, as `std.fs.lines` gives them. With both functions a line in a cell ends with `\n`, also in a file with `\r\n`.
+the lines cannot be read, or `Table(why)` with a `std.csv.CsvError`. A row has at most 8 MiB. It expects lines without their ends, as `std.fs.lines` gives them. If you do not know the columns, `std.csv.header(std.fs.lines(path))?` gives their names and reads no further. With both functions a line in a cell ends with `\n`, also in a file with `\r\n`.
 
 Straight into a type of your own *(proposed)*: `(Array Sale).fromCsv(text)` gives a `Result (Array Sale) CsvError`, and `toCsv(sales)` writes a table. The first line has the
 names of the columns, and a field takes the column of its name, wherever it stands. A column that the type

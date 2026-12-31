@@ -1,0 +1,9 @@
+== a result without a name is not what ensures may mean
+src/definitions.ml
+--   with Mistake (pos, message) when names = [] && (match promise with Always _ -> true | Cases _ -> false) && String.starts_with ~prefix:says message -> (
+++   with Mistake (pos, message) when names <> [] && (match promise with Always _ -> true | Cases _ -> false) && String.starts_with ~prefix:says message -> (
+
+== a name of the library is offered to ensures
+src/definitions.ml
+--     | [ name; "write"; full ] when String.starts_with ~prefix:"std." full ->
+++     | [ name; "write"; full ] when String.starts_with ~prefix:"lib." full ->

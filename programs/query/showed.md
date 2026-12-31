@@ -22,11 +22,11 @@ built joins, groups and expressions at the same time, each in a workspace of its
 - Folders inside of a package: 2 (`values/` and `sql/` are packages for it, with a `lib.tes` each; that also made good walls). `bn-gq6k`.
 - Limits inside of the type of a field, `limit: Option I64[0..]`: 1. `bn-3nqw`.
 - A character by its number in a text, `"\u{1b}"`: 2 (the mark in front of a file, control characters). `bn-2ekh`.
-- The names of the columns before `std.csv` reads the rows: 1 (`header.tes`, 54 lines, reads the first line by itself). `bn-1v78`.
-- `check` said "there is no value answer; write std.http.answer" where `ensures` stood at a result without a name. `bn-pit9`.
+- The names of the columns before `std.csv` reads the rows: 1 (`header.tes`, 54 lines, read the first line by itself). `bn-1v78`, built: `std.csv.header`.
+- `check` said "there is no value answer; write std.http.answer" where `ensures` stood at a result without a name. `bn-pit9`, repaired.
 
 **Right or wrong.** `judge.py` found no wrong answer in the landed parts, in 30,000 random queries of all kinds. A reviewer found four that it could not ask, all of them rare: `replace` of an empty text, whole numbers beyond 2⁵³ in `coalesce`, `cast` one below the smallest
 number, and digits of an F64. Before the split another one had found a crash and three silent wrong answers in the first piece, which 3,000 random queries had not: the judge asked for no name behind `as`.
 
-**Speed,** 100 MB, 2.3 million rows, `select city, count(*), avg(price), sum(sold) … group by city`, on a machine with other work, so only roughly: 2.1 s of computing and 3 to 9 s in all, 880 MB. `sqlite3` with its import: 1.3 s and 1.4 s, 122 MB. Here all rows are kept as values before they are
-grouped; a `Scan` that hands on one row after the other would be the next step.
+**Speed,** 100 MB, 2.3 million rows, `select city, count(*), avg(price), sum(sold) … group by city`, on a machine with other work, so only roughly: 2.1 s of computing and 3 to 9 s in all, 880 MB. `sqlite3` with its import: 1.3 s and 1.4 s, 122 MB. Then all rows were kept as values before they were
+grouped. Since `run.tes` hands on one after the other (the same day): 2.0 s and 4 MB, where `sqlite3` takes 1.2 s and 125 MB. Of 65 objects for each row 40 are the streams' own (`bn-3ay4`). A sort of all rows by one column takes 3.5 s and 370 MB.

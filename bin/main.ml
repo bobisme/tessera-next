@@ -25,9 +25,12 @@ let usage =
   \                              on stderr or in REPORT, in which lines it copied and allocated how much. Also if it is stopped with Ctrl-C.\n\
   \                              Such a run is several times slower\n\
    tessera core FILE             show it in the small language between the program and the machine code\n\
-   tessera clif FILE             show what Cranelift gets\n\n\
+   tessera clif FILE             show what Cranelift gets\n\
+   tessera help                  this text\n\n\
    TESSERA_CACHE_LIMIT=10GB      how much check may keep in ~/.cache/tessera/checked, for all projects; 4GB without it\n\
   \ TESSERA_KEEP_CODE=0          make all machine code anew, and keep none, nor the programs of run (~/.cache/tessera/code and programs)\n"
+
+let not_understood () = prerr_endline (Wrong_call.says (List.tl (Array.to_list Sys.argv))); exit 2
 
 (* Of each mistake the line, and a mark below the place. The lines of a file are looked for once, however many mistakes it has. *)
 let report texts mistakes =
@@ -165,7 +168,7 @@ let explain_run path rest =
     | "--all" :: rest -> options true json report rest
     | "--json" :: rest -> options all true report rest
     | "-o" :: file :: rest when file <> "--" -> options all json (Some file) rest
-    | _ -> prerr_string usage; exit 2
+    | _ -> not_understood ()
   in
   let all, json, report, words = options false false None rest in
   let program, texts = load_with_texts ~all:true path in
@@ -298,6 +301,8 @@ let format ~writes paths =
 let main () =
   try
     match List.tl (Array.to_list Sys.argv) with
+    | words when Wrong_call.is_help words -> print_string usage
+    | words when Wrong_call.has_odd_option words -> not_understood ()
     | [ "check"; path ] -> check ~all:false path
     | [ "check"; path; "--all" ] | [ "check"; "--all"; path ] -> check ~all:true path
     | "run" :: path :: (([] | "--" :: _) as rest) ->
@@ -335,7 +340,7 @@ let main () =
         let options, words = List.partition (String.starts_with ~prefix:"-") words in
         let is_file word = Filename.check_suffix word Files.ending || String.contains word '/' in
         let files, names = List.partition is_file words in
-        if names = [] || List.length files > 1 || List.exists (fun one -> one <> "--all" && one <> "--json") options then (prerr_string usage; exit 2);
+        if names = [] || List.length files > 1 || List.exists (fun one -> one <> "--all" && one <> "--json") options then not_understood ();
         let good, text = Show.answers ~all:(List.mem "--all" options) ~json:(List.mem "--json" options) ~keep:large ~disk:Build.disk ~file:(List.nth_opt files 0) names in
         print_string text;
         if not good then exit 1
@@ -344,9 +349,7 @@ let main () =
         need_main program path;
         let made = Lower.run program in
         if form = "core" then List.iter (fun f -> print_endline (Core.print f)) (fst made) else print_string (Clif.program made)
-    | _ ->
-        prerr_string usage;
-        exit 2
+    | _ -> not_understood ()
   with
   | Build.Failed why ->
       prerr_endline why;

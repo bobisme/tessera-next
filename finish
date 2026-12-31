@@ -22,6 +22,7 @@ import time
 LONGEST = float(os.environ.get("TESSERA_TURN_SECONDS", 1200))
 ROOT = os.path.dirname(os.path.abspath(__file__))
 SAID = os.environ.get("TESSERA_FINISH_SAID", "/tmp/opencode")
+MADE = "test/made/costs.txt"
 NOTHING_TESTED = [".", ":!.bones", ":!notes/*.md", ":!AGENTS.md"]
 
 
@@ -180,6 +181,21 @@ class Landing:
             lines = file.read().split("\n")
         return code, lines
 
+    def measure(self, what, *words):
+        code, lines = self.check(what, *words)
+        if code:
+            say("\n".join(line[:250] for line in lines[-6:]))
+            stop(f"./check {' '.join(words)}")
+
+    def made_in(self, revision):
+        """{program: how many objects it makes}, as test/made/costs.txt says it there. None: as the file stands."""
+        if revision:
+            text = self.git("show", f"{revision}:{MADE}").stdout
+        else:
+            with open(os.path.join(self.space, MADE)) as file:
+                text = file.read()
+        return {name: int(n) for name, n in re.findall(r"^== (\S+)\n *(\d+)  new in all$", text, re.M)}
+
     def join(self):
         if self.git("status", "--porcelain").stdout:
             stop(f"{self.name} has changes that are not committed")
@@ -187,8 +203,13 @@ class Landing:
         main = self.main = self.git("rev-parse", "main").stdout.strip()
         self.git("merge", "-m", f"Merge main into {self.name}", main, fine=False)
         conflicts = self.git("diff", "--name-only", "--diff-filter=U").stdout.split()
-        # What the parts of the suite cost is measured anew. Nothing else is resolved here.
-        if conflicts and all(one.startswith("test/costs/") for one in conflicts):
+        # What the parts of the suite cost, and what the programs of ./check made make, is measured anew. Nothing else is resolved here.
+        if conflicts and all(one.startswith("test/costs/") or one == MADE for one in conflicts):
+            before = None
+            if MADE in conflicts:
+                was, *sides = [self.made_in(rev) for rev in (self.git("merge-base", "HEAD", main).stdout.strip(), "HEAD", main)]
+                # A side that did not change it says nothing: what the other one saved would be lost.
+                before = {name: max([side.get(name, 0) for side in sides if side.get(name) != was.get(name)] or [was.get(name, 0)]) for name in {**sides[0], **sides[1]}}
             for one in conflicts:
                 # One that main does not have any more goes away.
                 there = self.git("show", f"{main}:{one}", fine=False)
@@ -199,12 +220,15 @@ class Landing:
                         file.write(there.stdout)
                     self.git("add", one)
             self.git("commit", "-qm", f"Merge main into {self.name}")
-            code, lines = self.check("costs", "costs")
-            if code:
-                say("\n".join(line[:250] for line in lines[-6:]))
-                stop("./check costs")
-            if self.git("status", "--porcelain", "test/costs").stdout:
-                self.git("add", "test/costs")
+            if any(one != MADE for one in conflicts):
+                self.measure("costs", "costs")
+            if before is not None:
+                self.measure("made", "made", "write")
+                for name, n in self.made_in(None).items():
+                    if n > before.get(name, 0):
+                        stop(f"{name} makes {n} objects after the merge, and at most {before.get(name, 0)} before it: ./check made")
+            if self.git("status", "--porcelain", "test/costs", MADE).stdout:
+                self.git("add", *[one for one in ("test/costs", MADE) if os.path.exists(os.path.join(self.space, one))])
                 self.git("commit", "-qm", "What the tests cost, after the merge")
         elif conflicts:
             stop(f"conflicts: {' '.join(conflicts)}")

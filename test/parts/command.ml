@@ -74,7 +74,32 @@ let command () =
       Sys.remove other;
       tessera [ "check"; one ]
         ~wanted:(Printf.sprintf "%s:1:5: cannot read the file of self.other: %s: No such file or directory\n  c ← self.other.a\n      ^\n(code 1)" one other);
-      check "tessera without words" ~got:(string_of_int (Build.execute "../bin/main.exe" []).code) ~wanted:"2");
+      tessera [ "run"; one; "a b" ] ~wanted:(Printf.sprintf "write tessera run %s -- 'a b'\n(code 2)" one);
+      tessera [ "test"; "--all" ] ~wanted:"test needs a file: tessera test FILE\n(code 2)";
+      let help = Build.execute "../bin/main.exe" [ "check"; "--help" ] in
+      check "tessera check --help" ~got:(string_of_bool (help.code = 0 && help.err = "" && String.starts_with ~prefix:"tessera check FILE" help.out)) ~wanted:"true";
+      List.iter
+        (fun (words, wanted) -> check ("a wrong call: tessera " ^ words) ~got:(Wrong_call.says (List.filter (( <> ) "") (String.split_on_char ' ' words))) ~wanted)
+        [
+          ("", "tessera needs a command: check, run, build, test, fmt, places, compare, show, explain, core, clif; tessera help says what they do");
+          ("chekc a.tes", "there is no command chekc, only check, run, build, test, fmt, places, compare, show, explain, core, clif; tessera help says what they do");
+          ("a.tes x", "write tessera run a.tes -- x");
+          ("run a.tes --help", "write tessera run a.tes -- --help");
+          ("run a.tes x -- y", "write tessera run a.tes -- x y");
+          ("run a.tes x -- -- y", "write tessera run a.tes -- x -- y");
+          ("run a.tes =x %self", "write tessera run a.tes -- '=x' '%self'");
+          ("run", "run needs a file: tessera run FILE -- WORDS");
+          ("build parts.tes", "write tessera build FILE -o NAME");
+          ("build ./-d.tes", "write tessera build FILE -o NAME");
+          ("build src/a.tes", "write tessera build src/a.tes -o a");
+          ("build -o a a.tes", "write tessera build a.tes -o a");
+          ("check a.tes b.tes", "check takes one file, and here are a.tes, b.tes: tessera check FILE");
+          ("check a.tes --fast", "check has no option --fast, only --all, --fix, --json: tessera check FILE");
+          ("check --fix --json a.tes", "check does not take --fix, --json together: write tessera check FILE with one of them");
+          ("places a.tes b c", "places takes a file and a commit, and here are a.tes, b, c: tessera places FILE [COMMIT]");
+          ("explain a.tes", "explain can say something only about memory: tessera explain memory FILE FUNCTION, or tessera explain memory FILE -- WORDS");
+          ("show --all", "show needs a name: tessera show NAME... [FILE]");
+        ]);
   List.iter
     (fun (about, work) -> part about (fun check tessera -> Keys.with_cache (fun cache -> work (fun ?check words ~wanted -> tessera ?check words ~wanted) check cache)))
     [

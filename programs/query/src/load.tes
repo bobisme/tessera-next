@@ -1,7 +1,7 @@
-# From a CSV file to a table with kinds.
+# A CSV file as a table with kinds. It is read twice, since the kind of a column is known only at its last row: `table` goes through it for the kinds, and `rows` hands on one row after the other.
 
 ## Only the columns that were asked for, in the order of the file.
-pub type Table ← ⟨columns: Array Column, rows: Array Row⟩
+pub type Table ← ⟨path: String, columns: Array Column⟩
 
 pub type Column ← ⟨name: String, kind: values.Kind⟩
 
@@ -9,59 +9,86 @@ pub type Column ← ⟨name: String, kind: values.Kind⟩
 pub table(path: String, wanted: Option (Set String)) → Result Table String
   uses fs.read
   ←
-  all ← self.header.names(path)?
+  all ← context(mapErr(std.csv.header(std.fs.lines(path)), told), path)?
   names ← match wanted
     Some(set) → filter(all, name ↦ lower(name) ∈ set)
     None → all
-  start: Array (Array String) ← []
-  cells ← context(
-    fold(std.csv.rows(std.fs.lines(path), names), start, (rows, row) ↦ [..rows, row.cells]),
-    path,
-  )?
-  columns ← map(enumerate(names), ((c, name)) ↦ Column⟨name, kind: kindOf(cells, c)⟩)
+  start ← map(names, _ ↦ Guess.Blank)
+  guesses ← fold(cells(path, names), start, (guesses, row) ↦ narrowed(guesses, row, 0))?
   Ok(⟨
-    columns,
-    rows: map(cells, row ↦
-      map(enumerate(columns), ((c, column)) ↦ valueOf(getOr(get(row, c), ""), column.kind))),
+    path,
+    columns: map(enumerate(names), ((c, name)) ↦
+      Column⟨name, kind: kindOf(getOr(get(guesses, c), Blank))⟩),
   ⟩)
 
-## The narrowest one that all cells have. A column with only empty cells is Nothing, which goes with everything.
-kindOf(cells: Array (Array String), c: I64) → values.Kind ←
-  kind ← foldWhile(cells, values.Kind.Nothing, (kind, row) ↦
-    now ← wider(kind, getOr(get(row, c), ""))
-    if now = Texts then Step.Stop(now) else Step.Continue(now))
-  if kind = Reals ∧ any(cells, row ↦ isTooExact(getOr(get(row, c), ""))) then Texts else kind
+pub rows(table: Table) → Stream Row String
+  uses fs.read
+  ←
+  columns ← enumerate(table.columns)
+  tryMap(cells(table.path, table.columns[].name), row ↦
+    tryMap(columns, ((c, column)) ↦ match valueOf(getOr(get(row, c), ""), column.kind)
+      Some(value) → Ok(value)
+      None → Err(f"{table.path} has changed while it was read")))
 
-## A whole number that an F64 might round.
-isTooExact(cell: String) → Bool ←
-  I64.parse(cell) is Ok(n) ∧ ¬(-9007199254740992 ≤ n ≤ 9007199254740992)
+cells(path: String, names: Array String) → Stream (Array String) String
+  uses fs.read
+  ← std.csv.rows(std.fs.lines(path), names) → map(.cells) → mapErr(why ↦ f"{path}: {told(why)}")
 
-wider(kind: values.Kind, cell: String) → values.Kind ←
-  if cell = "" then kind
-  else if kind ≠ Reals ∧ isWhole(cell) then Wholes else if isReal(cell) then Reals else Texts
+told(why: std.csv.RowsError IOError) → String ←
+  match why
+    Reading(error) → f"{error}"
+    Table(error) → f"{error}"
 
-valueOf(cell: String, kind: values.Kind) → values.Value ←
-  if cell = "" then Null
-  else match kind
-    Wholes → getOr(map(I64.parse(cell), values.Value.Whole), Null)
-    Reals → getOr(map(F64.parse(cell), values.Value.Real), Null)
-    Nothing | Truths | Texts → Text(cell)
+## What the cells of a column were so far. Blank: all are empty. Large: whole numbers, some of which an F64 might round, so that they fit to no Fraction.
+type Guess ← Blank | Small | Large | Fractions | Letters
 
-## 0, 12 or -12, but not 007 or +5: those would look different afterwards.
-isWhole(cell: String) → Bool ← I64.parse(cell) is Ok(n) ∧ f"{n}" = cell
+narrowed(guesses: Array Guess, row: Array String, c: I64[0..]) → Array Guess ←
+  match (get(guesses, c), get(row, c))
+    (Some(guess), Some(cell)) →
+      now ← next(guess, cell)
+      narrowed(if now = guess then guesses else getOr(set(guesses, c, now), guesses), row, c + 1)
+    _ → guesses
+
+next(guess: Guess, cell: String) → Guess ←
+  if cell = "" ∨ guess = Letters then guess
+  else match I64.parse(cell)
+    Ok(n) if isUsual(cell) ∧ cell ≠ "-0" →
+      isLarge ← ¬(-9007199254740992 ≤ n ≤ 9007199254740992)
+      match guess
+        Fractions → if isLarge then Letters else Fractions
+        Large → Large
+        _ → if isLarge then Large else Small
+    _ → if guess ≠ Large ∧ isFraction(cell) then Fractions else Letters
+
+## 0, 12, -12 or 0.5, but not 007 or +5: those would look different afterwards.
+isUsual(number: String) → Bool ←
+  digits ← removePrefix(number, "-")
+  ¬startsWith(number, "+") ∧ (digits = "0" ∨ startsWith(digits, "0.") ∨ ¬startsWith(digits, "0"))
 
 ## 1.5, -0.25 or 1e3. A whole number that does not fit into 64 bits is none.
-isReal(cell: String) → Bool ←
-  isWhole(cell)
-    ∨ F64.parse(cell) is Ok(_)
-      ∧ all(toRunes(cell), r ↦ isDigit(r) ∨ r ∈ ['-', '+', '.', 'e', 'E'])
-      ∧ any(['.', 'e', 'E'], r ↦ r ∈ toRunes(cell))
-      ∧ (startsWith(removePrefix(cell, "-"), "0.") ∨ ¬startsWith(removePrefix(cell, "-"), "0"))
-      ∧ map(first(removePrefix(cell, "-")), isDigit) = Some(true)
+isFraction(cell: String) → Bool ←
+  F64.parse(cell) is Ok(_)
+    ∧ isUsual(cell)
+    ∧ (contains(cell, ".") ∨ contains(cell, "e") ∨ contains(cell, "E"))
 
-first(text: String) → Option Rune ← Array.first(toRunes(text))
+## Nothing, for a column with only empty cells, goes with everything.
+kindOf(guess: Guess) → values.Kind ←
+  match guess
+    Blank → Nothing
+    Small | Large → Wholes
+    Fractions → Reals
+    Letters → Texts
 
-kinds(column: Array String) → values.Kind ← kindOf(map(column, cell ↦ [cell]), 0)
+## None if the cell is not of this kind.
+valueOf(cell: String, kind: values.Kind) → Option values.Value ←
+  if cell = "" then Some(Null)
+  else match kind
+    Wholes → map(toOption(I64.parse(cell)), values.Value.Whole)
+    Reals → map(toOption(F64.parse(cell)), values.Value.Real)
+    Texts → Some(Text(cell))
+    Nothing | Truths → None
+
+kinds(column: Array String) → values.Kind ← kindOf(fold(column, Guess.Blank, next))
 
 test kinds
   ["1", "", "-3"] ⇒ Wholes
@@ -70,23 +97,39 @@ test kinds
   ["1", "007"] ⇒ Texts
   ["1.5", "007"] ⇒ Texts
   ["+5"] ⇒ Texts
+  ["-0"] ⇒ Texts
   ["99999999999999999999"] ⇒ Texts
   ["1.0", "99999999999999999999"] ⇒ Texts
   ["1", "a"] ⇒ Texts
   "an F64 would change it": ["1.5", "9007199254740993"] ⇒ Texts
+  "and the other way around": ["9007199254740993", "1", "1.5"] ⇒ Texts
+  ["9007199254740993", "1"] ⇒ Wholes
   ["nan"] ⇒ Texts
   ["1e999"] ⇒ Texts
   ["", ""] ⇒ Nothing
   [] ⇒ Nothing
 
+property "a whole number is one that looks the same afterwards"
+  for n: I64, text: String
+    assert kinds([f"{n}"]) = Wholes ∧ kinds([f"0{n}"]) = Texts ∧ kinds([f"+{n}"]) = Texts
+    assert kinds([text]) ≠ Wholes ∨ I64.parse(text) is Ok(_)
+
 test "a table"
   _ ← must(std.fs.writeText("a.csv", "Id,name,price\n1,x,2\n2,,2.5\n"))
-  assert table("a.csv", Some(Set.from(["id", "price"]))) = Ok(⟨
-    columns: [⟨name: "Id", kind: Wholes⟩, ⟨name: "price", kind: Reals⟩],
-    rows: [[Whole(1), Real(2.0)], [Whole(2), Real(2.5)]],
-  ⟩)
-  assert table("a.csv", Some(Set.from([]))) = Ok(⟨columns: [], rows: [[], []]⟩)
-  assert map(table("a.csv", None), .rows) = Ok([
+  some ← must(table("a.csv", Some(Set.from(["id", "price"]))))
+  assert some.columns = [⟨name: "Id", kind: Wholes⟩, ⟨name: "price", kind: Reals⟩]
+  assert toArray(rows(some)) = Ok([[Whole(1), Real(2.0)], [Whole(2), Real(2.5)]])
+  assert toArray(rows(must(table("a.csv", Some(Set.from([])))))) = Ok([[], []])
+  assert toArray(rows(must(table("a.csv", None)))) = Ok([
     [Whole(1), Text("x"), Real(2.0)],
     [Whole(2), Null, Real(2.5)],
   ])
+
+test "what cannot be read"
+  _ ← must(std.fs.writeText("a.csv", ""))
+  assert table("a.csv", None) = Err("a.csv: line 1: the table is empty")
+  assert table("b.csv", None) = Err("b.csv: NotFound")
+  _ ← must(std.fs.writeText("a.csv", "n\n1\n"))
+  before ← must(table("a.csv", None))
+  _ ← must(std.fs.writeText("a.csv", "n\nx\n"))
+  assert toArray(rows(before)) = Err("a.csv has changed while it was read")

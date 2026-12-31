@@ -1,21 +1,54 @@
-# Works a plan out. Each kind of step that is more than a line has a file of its own.
+# Works a plan out. Each kind of step that is more than a few lines has a file of its own.
 
-## `tables`: the rows of each table of the query.
-pub rows(plan: Plan, tables: Array (Array Row)) → Result (Array Row) String ←
+## The rows of the answer. `tables`: those of the query, by their numbers.
+pub rows(plan: Plan, tables: Array Table) → Result (Array Row) String
+  uses fs.read
+  ←
+  nothing: Array Row ← []
   match plan
-    Scan(number) → Ok(getOr(get(tables, number), []))
-    Filter(inner, condition) → kept(rows(inner, tables)?, condition)
-    Project(inner, columns) →
-      tryMap(rows(inner, tables)?, row ↦ tryMap(columns, one ↦ self.evaluate.value(one, row)))
+    Scan(_) | Joined(_, _, _) | Filter(_, _) | Project(_, _) →
+      folded(plan, tables, nothing, (all, row) ↦ Ok([..all, row]))
+    Group(inner, keys, aggregates) →
+      numbered ← enumerate(aggregates)
+      groups ← folded(inner, tables, self.group.none, (groups, row) ↦
+        self.group.added(groups, row, keys, numbered))?
+      self.group.rows(groups, keys, aggregates)
+    Distinct(inner) →
+      seen ← folded(inner, tables, self.group.unseen, (seen, row) ↦ Ok(self.group.once(seen, row)))?
+      Ok(values(seen))
     Sort(inner, keys) → Ok(self.sorting.sorted(rows(inner, tables)?, keys))
     Slice(inner, limit, offset) → Ok(take(drop(rows(inner, tables)?, offset), limit))
     First(inner, width) → Ok(map(rows(inner, tables)?, row ↦ take(row, width)))
-    Joined(left, right, joining) →
-      self.join.joined(rows(left, tables)?, rows(right, tables)?, joining)
-    Group(inner, keys, aggregates) → self.group.groups(rows(inner, tables)?, keys, aggregates)
-    Distinct(inner) → Ok(self.group.distinctRows(rows(inner, tables)?))
 
-kept(all: Array Row, condition: Checked) → Result (Array Row) String ←
-  start: Array Row ← []
-  tryFold(all, start, (found, row) ↦
-    Ok(if self.evaluate.isTrue(condition, row)? then [..found, row] else found))
+## Hands the rows of a plan to `step`, one after the other. Only a step that needs all of them keeps them: the right side of a join, and what stands behind `Group`, `Distinct` and `Sort`.
+folded(
+  plan: Plan,
+  tables: Array Table,
+  start: a,
+  step: (a, Row) → Result a String,
+) → Result a String
+  uses fs.read
+  ←
+  match plan
+    Scan(number) → match get(tables, number)
+      Some(table) → tryFold(self.load.rows(table), start, step)
+      None → Ok(start)
+    Filter(inner, condition) → folded(inner, tables, start, (now, row) ↦
+      if self.evaluate.isTrue(condition, row)? then step(now, row) else Ok(now))
+    Project(inner, columns) → folded(inner, tables, start, (now, row) ↦
+      step(now, tryMap(columns, one ↦ self.evaluate.value(one, row))?))
+    Joined(left, right, joining) →
+      side ← self.join.side(rows(right, tables)?, joining, width(left, tables))
+      folded(left, tables, start, (now, row) ↦ self.join.each(row, side, joining, now, step))
+    Group(_, _, _) | Distinct(_) | Sort(_, _) | Slice(_, _, _) | First(_, _) →
+      tryFold(rows(plan, tables)?, start, step)
+
+## How many columns the rows of these tables have in one, before anything is grouped or selected.
+width(plan: Plan, tables: Array Table) → I64[0..] ←
+  match plan
+    Scan(number) → match get(tables, number)
+      Some(table) → length(table.columns)
+      None → 0
+    Joined(left, _, joining) → width(left, tables) + joining.width
+    Filter(inner, _) → width(inner, tables)
+    _ → 0

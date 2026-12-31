@@ -23,10 +23,10 @@ answered(words: Array String) → Result String String
     if found is Err(_) then self.planner.planned(query, fieldsOf(loaded(files, None)?)) else found,
     told,
   )?
-  rows ← self.run.rows(planned.plan, map(tables, ((_, table)) ↦ table.rows))?
+  rows ← self.run.rows(planned.plan, map(tables, .1))?
   self.output.text(command.format, planned.names, rows)
 
-## The tables with their names in the query, in its order. A file that stands there twice is read once.
+## The tables with their names in the query, in its order. The kinds of a file that stands there twice are found once.
 loaded(
   files: Array (String, sql.TableName),
   wanted: Option (Set String),

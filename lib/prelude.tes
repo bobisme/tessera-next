@@ -2928,17 +2928,17 @@ type csv.Found ← ⟨line: I64, marks: Array I64, next: I64, after: I64⟩
 pub csv.read(text: String, columns: Array String) → Result (Array csv.Row) csv.CsvError ←
   size ← String.byteLength(text)
   # The mark that spreadsheets write in front of a file.
-  header ← csv.header(text, size, if csv.isMarked(text) then 3 else 0, 1)?
+  header ← csv.begin(text, size, if csv.isMarked(text) then 3 else 0, 1)?
   width ← quotient(length(header.marks), 2)
   names ← csv.namesFrom(text, header.marks, 0, [])
   places ← tryMap(columns, column ↦ csv.placeOf(names, column, header.line))?
   csv.rowsFrom(text, size, header.next, header.after, width, places, [])
 
-csv.header(text: String, size: I64, i: I64, line: I64) → Result csv.Found csv.CsvError ←
+csv.begin(text: String, size: I64, i: I64, line: I64) → Result csv.Found csv.CsvError ←
   if i ≥ size then Err(⟨line: 1, message: "the table is empty"⟩)
   else
     found ← csv.row(text, size, i, line, line, [])?
-    if csv.isBlank(text, found.marks) then csv.header(text, size, found.next, found.after) else Ok(found)
+    if csv.isBlank(text, found.marks) then csv.begin(text, size, found.next, found.after) else Ok(found)
 
 csv.namesFrom(text: String, marks: Array I64, i: I64, out: Array String) → Array String ←
   if i = length(marks) then out else csv.namesFrom(text, marks, i + 2, push(out, trim(csv.cell(text, marks[i], marks[i + 1]))))
@@ -3013,7 +3013,8 @@ csv.cell(text: String, start: I64, end: I64) → String ←
 
 # What csv.rows knows between two rows. text: the lines read so far of which not everything is used, from `at` on. width: 0 until the header is there.
 # blank: the first of the blank lines in front of this one, or 0. extra: so many bytes at the end of the text come from csv.withEnd.
-type csv.Reader ← ⟨source: String, text: String, extra: I64, at: I64, line: I64, width: I64, places: Array I64, blank: I64⟩
+# onlyNames: the first row that it gives is the header.
+type csv.Reader ← ⟨source: String, text: String, extra: I64, at: I64, line: I64, width: I64, places: Array I64, blank: I64, onlyNames: Bool⟩
 
 ## What stops csv.rows: the lines cannot be read, or they are no table.
 pub type csv.RowsError e ← Reading(e) | Table(csv.CsvError)
@@ -3021,8 +3022,17 @@ pub type csv.RowsError e ← Reading(e) | Table(csv.CsvError)
 ## The rows of a table that comes line by line, as csv.read gives them, one at a time. A row has at most 8 MiB.
 pub csv.rows(lines: Stream String e, columns: Array String) → Stream csv.Row (csv.RowsError e) ←
   next ← lines.next
-  first: csv.Reader ← ⟨source: lines.state, text: "", extra: 0, at: 0, line: 1, width: 0, places: [], blank: 0⟩
-  Stream.unfold(first, reader ↦ csv.step(reader, next, columns))
+  Stream.unfold(csv.reader(lines.state, false), reader ↦ csv.step(reader, next, columns))
+
+## The names of the columns of this table, for a program that does not know them. Nothing behind the header is read, and csv.rows needs a new stream.
+pub csv.header(lines: Stream String e) → Result (Array String) (csv.RowsError e) ←
+  match csv.step(csv.reader(lines.state, true), lines.next, [])
+    Ok(Some((row, _))) → Ok(row.cells)
+    Ok(None) → Ok([])
+    Err(why) → Err(why)
+
+csv.reader(source: String, onlyNames: Bool) → csv.Reader ←
+  ⟨source, text: "", extra: 0, at: 0, line: 1, width: 0, places: [], blank: 0, onlyNames⟩
 
 csv.step(reader: csv.Reader, next: String → StreamNext String e, columns: Array String) → Result (Option (csv.Row, csv.Reader)) (csv.RowsError e) ←
   if reader.at < String.byteLength(reader.text) then csv.take(reader, next, columns)
@@ -3062,7 +3072,8 @@ csv.take(reader: csv.Reader, next: String → StreamNext String e, columns: Arra
       if csv.isBlank(text, marks) then csv.step(⟨..behind, blank: if reader.width = 0 ∨ reader.blank > 0 then reader.blank else line⟩, next, columns)
       else if reader.width = 0 then
         names ← csv.namesFrom(text, marks, 0, [])
-        match tryMap(columns, column ↦ csv.placeOf(names, column, line))
+        if reader.onlyNames then Ok(Some((⟨line, cells: names⟩, behind)))
+        else match tryMap(columns, column ↦ csv.placeOf(names, column, line))
           Ok(places) → csv.step(⟨..behind, width: length(names), places⟩, next, columns)
           Err(why) → Err(csv.RowsError.Table(why))
       else if reader.width = 1 ∧ reader.blank > 0 then csv.refused(reader, ⟨line, message: ""⟩)

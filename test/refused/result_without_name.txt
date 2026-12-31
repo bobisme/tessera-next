@@ -1,0 +1,37 @@
+== a name of the library is not what ensures means
+sign(a: I64, b: I64) → I64
+  ensures -1 ≤ answer ≤ 1
+  ← if a < b then -1 else 1
+-- 2:16: there is no value answer; if it means the result, name that in the signature: → (answer: I64)
+
+== in a line for a case the pattern has the names
+extent(xs: Array I64) → Option I64
+  ensures
+    Some(_) → found > 0
+    None → true
+  ← None
+-- 3:15: there is no value found
+
+== with limits in the result
+extent(n: I64) → I64[0..]
+  ensures total > n
+  ← 0
+-- 2:11: there is no value total; if it means the result, name that in the signature: → (total: …)
+
+== the result has a name
+extent(n: I64) → (total: I64)
+  ensures rest > n
+  ← 0
+-- 2:11: there is no value rest
+
+== a result of two parts
+extent(n: I64) → (I64, Bool)
+  ensures total > n
+  ← (0, true)
+-- 2:11: there is no value total; if it means the result, name its parts in the signature: → (total: I64, …: Bool)
+
+== a slip in the name of a parameter
+extent(count: I64) → I64
+  ensures 0 ≤ cuont
+  ← 0
+-- 2:15: there is no value cuont

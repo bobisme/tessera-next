@@ -1,0 +1,3 @@
+# Lists with a name on each line: of two lines that come at the same place both stay.
+test/programs.dune merge=union
+test/lists/programs.sexp merge=union

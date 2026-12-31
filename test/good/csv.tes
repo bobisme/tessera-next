@@ -1,6 +1,7 @@
-said(text: String) → String ← match std.csv.read(text, ["a", "b"])
-  Ok(rows) → join(map(rows, row ↦ f"{row.line}{row.cells}"), " ")
-  Err(why) → f"{why}"
+said(text: String) → String ←
+  match std.csv.read(text, ["a", "b"])
+    Ok(rows) → join(map(rows, row ↦ f"{row.line}{row.cells}"), " ")
+    Err(why) → f"{why}"
 
 mark ← String.from([must(Rune.fromCodePoint(65279))])
 
@@ -30,30 +31,59 @@ test "one column, and one column twice"
   assert rows[].line = [3, 4] ∧ rows[].cells = [["", ""], ["1", "1"]]
   assert must(std.csv.read("a\n1", []))[].cells = [[]]
   assert must(std.csv.read("a\n1\n ", ["a"]))[].cells = [["1"]]
-  assert mapErr(std.csv.read("a\n1\n \n2", ["a"]), why ↦ f"{why}")
-    = Err("line 3: a blank line in a table with one column; write \"\" for an empty cell, or take the line out")
+  assert mapErr(std.csv.read("a\n1\n \n2", ["a"]), why ↦ f"{why}") = Err(
+    "line 3: a blank line in a table with one column; write \"\" for an empty cell, or take the line out"
+  )
 
 property "cells come back as they were written, also line by line, but a line in them ends with \\n"
   for cells: Array String
     all ← ["é\r", ..cells]
     written ← join(map(all, cell ↦ f"\"{replace(cell, "\"", "\"\"")}\",x"), "\r\n")
     rows ← std.csv.read(f"b,a\n{written}", ["b"])
-    assert must(rows)[].cells = map(all, cell ↦ [replace(cell, "\r\n", "\n")]) ∧ streamed(f"b,a\n{written}", ["b"]) = rows
+    assert must(rows)[].cells = map(all, cell ↦ [replace(cell, "\r\n", "\n")])
+      ∧ streamed(f"b,a\n{written}", ["b"]) = rows
 
 test "a line that has an end in it already"
   cut: Stream String String ← Stream.from(["a,b", "\"qx\n", "d\",3"])
   assert map(toArray(std.csv.rows(cut, ["a"])), rows ↦ rows[].cells) = Ok([["qx\n\nd"]])
   # Two rows in the last line, of which the second one is wrong.
   text ← "a,b\n\"1\n\",2\r\"3,4"
-  assert mapErr(std.csv.read(text, ["a"]), .line) = Err(4) ∧ streamed(text, ["a"]) = std.csv.read(text, ["a"])
+  assert mapErr(std.csv.read(text, ["a"]), .line) = Err(4)
+    ∧ streamed(text, ["a"]) = std.csv.read(text, ["a"])
 
 property "a table is the same line by line, right or wrong"
   for signs: Array I64[0..=7], isNarrow: Bool
-    text ← join([if isNarrow then "a\n" else "a,b\n", ..map(signs, i ↦ ["a", ",", "\"", "\"", "\n", "\r", "\r\n", " "][i])], "")
+    text ← join(
+      [
+        if isNarrow then "a\n" else "a,b\n",
+        ..map(signs, i ↦ ["a", ",", "\"", "\"", "\n", "\r", "\r\n", " "][i]),
+      ],
+      "",
+    )
     assert streamed(text, ["a"]) = std.csv.read(text, ["a"])
+
+property "the header has the names that the rows look for"
+  for signs: Array I64[0..=7]
+    text ← join(map(signs, i ↦ ["a", ",", "\"", "\"", "\n", "\r", "\r\n", " "][i]), "")
+    assert match header(text)
+      Ok(names) → match std.csv.read(text, names)
+        Err(why) → ¬startsWith(why.message, "there is no column")
+        Ok(_) → true
+      Err(why) → std.csv.read(text, []) = Err(why)
+
+test "the header, whatever stands below it"
+  assert header("\n \n\"a\r\n1\", b ,b,\"c\"\"d\"\n\"open") = Ok(["a\n1", "b", "b", "c\"d"])
+  assert mapErr(header(""), why ↦ f"{why}") = Err("line 1: the table is empty")
+
+header(text: String) → Result (Array String) std.csv.CsvError ←
+  cut: Stream String String ← Stream.from(lines(text))
+  mapErr(std.csv.header(cut), told)
+
+told(why: std.csv.RowsError String) → std.csv.CsvError ←
+  match why
+    Table(wrong) → wrong
+    Reading(_) → impossible("an array can be read")
 
 streamed(text: String, columns: Array String) → Result (Array std.csv.Row) std.csv.CsvError ←
   cut: Stream String String ← Stream.from(lines(text))
-  mapErr(toArray(std.csv.rows(cut, columns)), why ↦ match why
-    Table(wrong) → wrong
-    Reading(_) → impossible("an array can be read"))
+  mapErr(toArray(std.csv.rows(cut, columns)), told)

@@ -27,3 +27,8 @@ lib/prelude.tes
 lib/prelude.tes
 --       if width > 1 then csv.rowsFrom(text, size, found.next, found.after, width, places, out)
 ++       if width > 0 then csv.rowsFrom(text, size, found.next, found.after, width, places, out)
+
+== the first row in place of the header
+lib/prelude.tes
+--         if reader.onlyNames then Ok(Some((⟨line, cells: names⟩, behind)))
+++         if reader.onlyNames ∧ reader.width > 0 then Ok(Some((⟨line, cells: names⟩, behind)))

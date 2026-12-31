@@ -436,6 +436,26 @@ let other_result id name (promises : promises) =
   | own when is_json own || own = own_look || not (own.[0] >= 'a' && own.[0] <= 'z') -> Settled
   | _ -> Any_result
 
+(* ensures 0 ≤ answer, but no result has a name: the word means the result more often than something of the library or of nowhere. Not if a file of one's own has it, nor in a line for a case, where the pattern has the names. *)
+let for_a_result ~names ~parameters ~result ~has_limits promise work =
+  let says = "there is no value " in
+  try work ()
+  with Mistake (pos, message) when names = [] && (match promise with Always _ -> true | Cases _ -> false) && String.starts_with ~prefix:says message -> (
+    let advice name =
+      match (look result : ty) with
+      | Tuple (_ :: _ as parts) -> Printf.sprintf "name its parts in the signature: → (%s)" (String.concat ", " (List.mapi (fun i part -> (if i = 0 then name else "…") ^ ": " ^ show part) parts))
+      | _ -> Printf.sprintf "name that in the signature: → (%s: %s)" name (if has_limits then "…" else show result)
+    in
+    let rest = String.sub message (String.length says) (String.length message - String.length says) in
+    match String.split_on_char ' ' rest with
+    (* A slip in the name of a parameter would only get another name. *)
+    | [ name ] when List.exists (Records.is_close name) parameters -> raise (Mistake (pos, message))
+    | [ name ] -> error pos "%s%s; if it means the result, %s" says name (advice name)
+    | [ name; "write"; full ] when String.starts_with ~prefix:"std." full ->
+        let name = String.sub name 0 (String.length name - 1) in
+        error pos "%s%s; if it means the result, %s" says name (advice name)
+    | _ -> raise (Mistake (pos, message)))
+
 let define world names functions ~library definition =
   let env = start world ~library in
   let another_name = "take another name for one of them" in
@@ -472,7 +492,8 @@ let define world names functions ~library definition =
       let requires = if library then List.map (fun c -> { c with T.advice = advice env name pos }) requires else sizes.requires @ List.map (Sizes.in_condition sizes) requires in
       let validates = List.map (fun one -> let test, bad = validated env own s.result one in (Sizes.within sizes test, Sizes.within sizes bad)) promises.validates in
       let names = names_of_result env result s.result promises.results in
-      let ensures = List.concat_map (promised env (own ^ " ensures") names s.result) promises.ensures in
+      let for_a_result = for_a_result ~names:promises.results ~parameters:(List.concat_map (fun ((_, names), _) -> List.map fst names) params) ~result:s.result ~has_limits:(s.sizes <> None) in
+      let ensures = List.concat_map (fun one -> for_a_result one (fun () -> promised env (own ^ " ensures") names s.result one)) promises.ensures in
       let ensures = sizes.ensures @ List.map (fun (one : T.promise) -> { one with holds = Sizes.in_condition sizes one.holds }) ensures in
       if body.e = Primitive && validates <> [] then error pos "what the runtime has cannot have validates";
       let body = if body.e = Primitive then None else Some (T.body_of (in_function ~other:(other_result s.id name promises) env.returns (fun () -> expr env s.result body))) in

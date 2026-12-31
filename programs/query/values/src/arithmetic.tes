@@ -38,12 +38,15 @@ worked(
   whole: (I64, I64) → Option I64,
   real: (F64, F64) → Option F64,
 ) → Result Value String ←
-  tooLarge ← f"{self.texts.shown(a)} {sign} {self.texts.shown(b)} is too large"
+  fitting(found: Option Value) → Result Value String ←
+    match found
+      Some(value) → Ok(value)
+      None → Err(f"{self.texts.shown(a)} {sign} {self.texts.shown(b)} is too large")
   match (a, b)
     (Null, _) | (_, Null) → Ok(Null)
-    (Whole(m), Whole(n)) → okOr(map(whole(m, n), Value.Whole), tooLarge)
+    (Whole(m), Whole(n)) → fitting(map(whole(m, n), Value.Whole))
     _ → match (toReal(a), toReal(b))
-      (Some(x), Some(y)) → okOr(map(real(x, y), Value.Real), tooLarge)
+      (Some(x), Some(y)) → fitting(map(real(x, y), Value.Real))
       _ → Err(f"{sign} is for numbers")
 
 toReal(value: Value) → Option F64 ←

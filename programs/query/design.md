@@ -8,7 +8,7 @@ A package has no folders inside, so each folder here is a package, and only what
 |---|---|---|
 | `values/` | value, order, key, arithmetic, rounding, casts, texts, characters, likes | `Value`, `Kind`; `compare(a, b)`; `keyOf(value)` for a `Dict`, the same for 1 and 1.0; `add(a, b) → Result Value String`; no file here stops for any input |
 | `sql/` | token, lexer, syntax, cursor, expressions, forms, from, clauses, query | `parsed(text) → Result Query Problem`; the types of the syntax. A `Problem` has a place in the text |
-| `src/` | main, arguments, header, load, scope, checked, names, kinds, operators, typing, plan, planner, sources, evaluate, run, join, sorting, functions, grouping, grouped, parts, aggregates, group, totals, output, aligned, objects | nothing |
+| `src/` | main, arguments, load, scope, checked, names, kinds, operators, typing, plan, planner, sources, evaluate, run, join, sorting, functions, grouping, grouped, parts, aggregates, group, totals, output, aligned, objects | nothing |
 
 **The way of a query:** text → tokens → `sql.Query` → (names and kinds: `typing`) → `Checked` expressions, whose columns are numbers → `Plan` → rows. **Walls:** `syntax.tes`, `checked.tes`, `names.tes` and `plan.tes` hold types only, for the whole
 of the language. Whoever reads a plan needs of `sql` only `Operator` and `JoinKind`, and no names.
@@ -25,6 +25,10 @@ joins (`from`, `scope`, `join`, `using`, `left join`, `a.*`); groups (`group by`
 `a.id = b.id`, only say where to look: `join` puts the right side into a `Dict` by them. So `keys` may leave out anything, and if one cannot be worked out, all pairs are tried. More of
 them come from `where`, for `from a, b where a.id = b.id`. If the last join is no left join, it asks the whole of `where` itself, without a `Filter`, so that nobody holds all pairs of both tables.
 Tables are joined in the order in which they stand: nobody looks for a better one.
+
+**One row after the other:** `run.folded` hands on the rows of a plan, and nobody keeps them but the right side of a join, `Sort` and `Distinct`; `Group` keeps its keys and what its aggregates have so far. A file is read twice, since the kind of a column is known only at its last row:
+`load.table` finds the kinds, `load.rows` gives the rows. So it has to be a file and no pipe, and one that changes in between is an error where the kinds do not fit any more. Only columns are kept whose names stand in the query.
+If a key of a join cannot be worked out for a row, only this row goes through all rows of the right side: so an error of another row does not come where the condition is false before it.
 
 **Behind `group by`** the same `typing.checked` is used, with `Names.group`: `grouping.replaced` says for each part of an expression, from the outside in, whether it is a key or an aggregate, and gives its column behind the `Group`. So `sum(a) + 1` and `having` need nothing
 of their own. `grouped.staged` finds the aggregates of `select`, `having` and `order by` before that, in the syntax (`parts.found`), and puts what stands in front of `as` in the place of its name. `typing` hands its `checked` to `grouping`, since two files may not use each other. Which aggregates there are and what they take stands in `aggregates`; `group` works out the steps `Group` and `Distinct`, and `totals` one aggregate. A call of anything else goes to `functions.checked`.
