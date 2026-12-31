@@ -58,7 +58,7 @@ lines(n: I64) → Array String
     Err(e) → [f"{e}"]
 
 run(word: String) → String
-  uses args, fs.write, process, stdout
+  uses args, fs.read, fs.write, process, stdout
   ← match word
     "order" →
       out ← std.task.mapConcurrent([3, 1, 2], 3, n ↦
@@ -186,15 +186,15 @@ run(word: String) → String
           say(must(sh(f"for i in $(seq 300); do kill -0 $(cat {file}) 2>/dev/null || {{ echo gone; break; }}; sleep 0.01; done")))
           n)
       f"{out}"
-    # The first two always have something to read, since they take long for each line, and the third one still gets its turn. Long lines, since what is in the pipe at
-    # the end is read too: lines of one letter were 5 of the 60 G instructions of the suite.
+    # The first two always have something to read, since they take long for each line, and the third one still gets its turn. They end as soon as it is done: until their
+    # shell sees that, they would read on for a G of instructions (bn-1c2o). Long lines, for the same reason.
     "turns" →
       out ← std.task.mapConcurrent([0, 1, 2], 3, n ↦
         own ← std.process.lines("sh", ["-c", if n < 2 then f"yes {join(map(0..<100, _ ↦ "y"), "")} & {waiting("2")}; kill $!" else "echo a"])
-        found ← tryFold(own, 0, (sum, line) ↦ Ok(sum + deep(20 × length(line))))
+        found ← tryFold(own, 0, (sum, line) ↦ if n < 2 ∧ isOk(std.fs.readText(f"{place()}/2")) then Err(NotFound) else Ok(sum + deep(10 × length(line))))
         say(if n = 2 then "done 2" else "")
         mark(f"{n}")
-        mark(f"sum {getOr(found, 0)}")
+        mark(f"sum {isOk(found)} {getOr(found, 0)}")
         n)
       f"{out}"
     # Ctrl-C reaches 1 as it reaches this program, since no bracket is open around it. That of 0 does not count.
@@ -245,10 +245,10 @@ run(word: String) → String
         length(getOr(sh(if n = 0 then f"exec >&- 2>&-; echo > '{place()}/closed'; sleep 20" else f"{waiting("closed")}; kill -INT $PPID; exec >&- 2>&-; sleep 20"), "")) + n))
       f"{out}"
     "many" →
-      out ← std.task.mapConcurrent(0..<200, 30, n ↦ length(must(sh(f"echo {n}"))))
+      out ← std.task.mapConcurrent(0..<200, 30, n ↦ length(must(std.process.run("echo", [f"{n}"]))))
       f"{sum(out)}"
     _ → "?"
 
 main() → Unit
-  uses args, fs.write, process, stdout
+  uses args, fs.read, fs.write, process, stdout
   ← say(run(std.cli.args()[0]))

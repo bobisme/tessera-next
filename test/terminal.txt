@@ -104,7 +104,7 @@ release: Err(Canceled)
 [ended by signal 2, the terminal is as before]
 == a stop
 ready
-stopped: line 116: index 1 is out of bounds, the length is 1
+stopped: line 124: index 1 is out of bounds, the length is 1
 release: Err(Canceled)
 release: Err(Failed)
 [code 101, the terminal is as before]

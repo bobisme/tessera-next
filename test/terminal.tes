@@ -10,6 +10,14 @@ show(text: String) → String
     Err(Exited(out)) → f"code {out.code}"
     other → f"{other}"
 
+## With the long PATH. A bash that is started as `sh` looks through it for itself: 300 M instructions, and more than we need for ours. (bn-1c2o)
+## Two of them sleep before `stty`: a key from the time of the start halts the shell, but not what it has started by then (bn-2wuq).
+showSlowly(text: String) → String
+  uses process
+  ← match std.process.show("env", ["/usr/bin/sh", "-c", text])
+    Err(Exited(out)) → f"code {out.code}"
+    other → f"{other}"
+
 ## With a release that says so.
 held(work: Unit → a) → a
   uses process, stdout
@@ -74,20 +82,20 @@ main() → Result Unit IOError
     "ctrl-z, missing, slowly" →
       say("ready")
       say(f"{std.process.show("no-such-program", [])}")
-      say(show("/usr/bin/stty raw -echo isig; read x; echo \"got $x\""))
+      say(showSlowly("/usr/bin/sleep 0.1; /usr/bin/stty raw -echo isig; read x; echo \"got $x\""))
     "ctrl-c, slowly" →
       say("ready")
-      say(show("exec sleep 20"))
+      say(showSlowly("exec sleep 20"))
       say("not reached")
     "ctrl-z, slowly" →
       say("ready")
-      say(show("/usr/bin/stty raw -echo isig; read x; echo \"got $x\""))
+      say(showSlowly("/usr/bin/sleep 0.1; /usr/bin/stty raw -echo isig; read x; echo \"got $x\""))
     "ctrl-z, several, slowly" →
       out ← std.task.mapConcurrent([0, 1], 2, n ↦
         if n = 0 then
-          show(f"/usr/bin/stty raw -echo isig; : > '{place}/1'; read x; echo \"got $x\"")
+          showSlowly(f"/usr/bin/stty raw -echo isig; : > '{place}/1'; read x; echo \"got $x\"")
         else
-          _ ← std.process.run("sh", ["-c", waiting("1")])
+          _ ← std.process.run("env", ["/usr/bin/sh", "-c", waiting("1")])
           say("ready")
           f"{map(0..<10, _ ↦ length(must(std.process.run("sleep", ["0"]))))}")
       say(f"{out}")

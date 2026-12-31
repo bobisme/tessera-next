@@ -101,6 +101,16 @@ unsafe fn end_too() {
     }
 }
 
+/// Ctrl-C can come while we are not deaf yet, or not any more. Outside of all brackets nobody else would look whether it did (bn-2yce).
+unsafe fn listen_no_more() {
+    unsafe {
+        task::listen_no_more();
+        if SIGNAL.load(SeqCst) != 0 && task::depth() == 0 && !tasks::are_several() {
+            task::end_by_signal()
+        }
+    }
+}
+
 /// This program has ended. Also called by a handler: so it only does what is allowed there.
 pub(crate) unsafe fn over(number: i32, by_signal: bool) {
     unsafe {
@@ -226,7 +236,7 @@ pub unsafe extern "C" fn tes_process_shown(words: *const Word) -> Word {
                     }
                 }
                 task::look();
-                task::listen_no_more();
+                listen_no_more();
                 crate::REASON = reason;
                 return code;
             }
@@ -241,7 +251,7 @@ pub unsafe extern "C" fn tes_process_shown(words: *const Word) -> Word {
             end_too()
         }
         task::look();
-        task::listen_no_more();
+        listen_no_more();
         if process::is_bad_end(code) {
             child.report();
         }
