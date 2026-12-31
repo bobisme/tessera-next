@@ -84,6 +84,8 @@ fitted(argument: Checked, wanted: values.Kind, name: String, at: I64) → Result
 pub value(function: Function, arguments: Array values.Value) → Result values.Value String ←
   match (function, arguments)
     (NullIfSame, [one, other]) → Ok(if values.isSame(one, other) then Null else one)
+    # Nothing to look for, so the third one is not asked, also if it is null.
+    (Replace, [Text(text), Text(""), _]) → Ok(Text(text))
     _ if Null ∈ arguments → Ok(Null)
     (Lower, [Text(text)]) → Ok(Text(lower(text)))
     (Upper, [Text(text)]) → Ok(Text(upper(text)))
@@ -104,4 +106,5 @@ test value
   NullIfSame, [Whole(1), Null] ⇒ Ok(Whole(1))
   Length, [Text("Åå")] ⇒ Ok(Whole(2))
   Replace, [Text("a"), Null, Text("b")] ⇒ Ok(Null)
+  Replace, [Text("a"), Text(""), Null] ⇒ Ok(Text("a"))
   Trim, [Text(" a\t ")] ⇒ Ok(Text("a\t"))

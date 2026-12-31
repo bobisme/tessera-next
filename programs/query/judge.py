@@ -20,7 +20,7 @@ import tempfile
 TEXTS = ["Oslo", "Bergen", "oslo", "a,b", 'say "x"', "it's", "50%", "a_b", "Åse", "", "x y", "10", "z"]
 KINDS = ["whole", "real", "text"]
 # Not 1.5e308: SQLite reads that one step too small.
-WIDE = {"whole": [2**63 - 1, -2**63, 2**53 + 1, 3037000500, 1], "real": [1e308, -1.25e308, 5e-324, 1e-200, 0.1]}
+WIDE = {"whole": [2**63 - 1, -2**63, 2**53, 2**53 + 1, 3037000500, 1], "real": [1e308, -1.25e308, 5e-324, 1e-200, 0.1]}
 
 
 class Table:
@@ -164,6 +164,12 @@ class Maker:
         made = f"({r.choice(parts[:4])} {r.choice('+-*/')} {r.choice(parts)})"
         if r.random() < 0.3:
             return f"{made} {r.choice(['<', '>=', '=', '<>'])} {r.choice(parts)}"
+        if self.has("expressions", 0.4):
+            a, b, whole = r.choice(parts), r.choice(parts), f"sum({self.column('whole')})"
+            text = f"{r.choice(['min', 'max'])}({self.column('text')})"
+            return r.choice([f"case when {a} > {b} then {whole} else count(*) end", f"coalesce({whole}, count(*))",
+                             f"{text} like '%o%'", f"{a} not between {b} and {r.choice(parts)}", f"{whole} in (1, null, count(*))",
+                             f"coalesce({text}, 'none')", f"nullif({whole}, count(*))", f"length({text})"])
         return f"-{made}" if r.random() < 0.1 else made
 
     def having(self, keys):
@@ -339,7 +345,7 @@ def typed(row, like):
     made = []
     for cell, kind in zip(row, like):
         try:
-            made.append(cell if cell is None or kind is str else float(cell) + 0.0)
+            made.append(cell if cell is None or kind is str else int(cell) if kind is int else float(cell) + 0.0)
         except ValueError:
             made.append({"true": 1, "false": 0}.get(cell, cell))
     return made
@@ -349,9 +355,10 @@ def equal(ours, theirs, ordered, is_json):
     if len(ours) != len(theirs) or any(len(a) != len(b) for a, b in zip(ours, theirs)):
         return False
     if not ordered and theirs:
-        kinds = [next((type(r[i]) for r in theirs if r[i] is not None), str) for i in range(len(theirs[0]))]
+        found = [{type(r[i]) for r in theirs} - {type(None)} for i in range(len(theirs[0]))]
+        kinds = [str if one <= {str} else int if one == {int} else float for one in found]
         ours = sorted(ours, key=lambda row: key(typed(row, kinds)))
-        theirs = sorted(theirs, key=lambda row: key([v if v is None or isinstance(v, str) else float(v) + 0.0 for v in row]))
+        theirs = sorted(theirs, key=lambda row: key([v if v is None or isinstance(v, str) else v if k is int else float(v) + 0.0 for v, k in zip(row, kinds)]))
     return all(same(a, b, is_json) for x, y in zip(ours, theirs) for a, b in zip(x, y))
 
 
@@ -399,6 +406,8 @@ def main():
                 if "not built yet" in why:
                     counts["not built yet"] += 1
                 elif "is too large" in why and (wide or "*" in text or "sum" in text or "/ 0." in text):
+                    counts["does not fit"] += 1
+                elif wide and "has too many digits" in why:
                     counts["does not fit"] += 1
                 elif is_json and "two columns are called" in why and len(set(names)) < len(names):
                     counts["two names in JSON"] += 1

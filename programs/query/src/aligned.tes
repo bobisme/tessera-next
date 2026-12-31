@@ -22,9 +22,14 @@ isOfNumbers(column: Array values.Value) → Bool ←
   any(column, value ↦ value ≠ Null)
     ∧ all(column, value ↦ value is Null ∨ value is Whole(_) ∨ value is Real(_))
 
-## The end of a line and a tab would break the table, so they are written as in a program.
+## The end of a line and a tab would break the table, so they are written as in a program. Other control characters could color or clear the terminal: a � stands for them.
 oneLine(cell: String) → String ←
-  replace(replace(replace(cell, "\n", "\\n"), "\r", "\\r"), "\t", "\\t")
+  plain ← replace(replace(replace(cell, "\n", "\\n"), "\r", "\\r"), "\t", "\\t")
+  String.from(map(toRunes(plain), r ↦ if isControl(r) then '�' else r))
+
+isControl(rune: Rune) → Bool ←
+  code ← codePoint(rune)
+  code < 32 ∨ 127 ≤ code < 160
 
 test text
   ["city", "price", "note"], [
@@ -32,3 +37,4 @@ test text
     [Text("Å"), Null, Text("a\nb")],
   ] ⇒ "city  price  note\n----  -----  ----\nOslo   12.5  \nÅ            a\\nb"
   ["a"], [] ⇒ "a\n-"
+  ["a"], [[Text("x\0y")]] ⇒ "a\n---\nx�y"

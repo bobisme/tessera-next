@@ -1,4 +1,4 @@
-# What a query can say: the types for all of it, also for what is not built yet. No functions here.
+# What a query can say: the types for all of it. No functions here.
 
 ## limit: as large as it can be if the query says none.
 pub type Query ← ⟨

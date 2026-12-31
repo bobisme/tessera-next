@@ -11,12 +11,12 @@ A package has no folders inside, so each folder here is a package, and only what
 | `src/` | main, arguments, header, load, scope, checked, names, kinds, operators, typing, plan, planner, sources, evaluate, run, join, sorting, functions, grouping, grouped, parts, aggregates, group, totals, output, aligned, objects | nothing |
 
 **The way of a query:** text → tokens → `sql.Query` → (names and kinds: `typing`) → `Checked` expressions, whose columns are numbers → `Plan` → rows. **Walls:** `syntax.tes`, `checked.tes`, `names.tes` and `plan.tes` hold types only, for the whole
-of the language, also for what is not built yet. Whoever reads a plan needs of `sql` only `Operator` and `JoinKind`, and no names.
+of the language. Whoever reads a plan needs of `sql` only `Operator` and `JoinKind`, and no names.
 
 A plan is always built in this order: `Scan`, `Join`, `Filter` (where), `Group`, `Filter` (having), `Project` (what is selected, and behind it what `order by` needs), `Distinct`, `Sort` (by the number of a column), `Slice` (limit), `First` (without the columns
 that were only for sorting). A row is an `Array Value`, as long as its plan is wide. A `Join` gives the columns of its left side and then of its right; a `Group` its keys and then its aggregates.
 
-**The first piece** goes from one end to the other: select, from one table, where, order by, limit, with comparisons, `and or not`, `+ - * / %`, `is null`. All else is parsed to "… is not built yet". **Then three parts at once:**
+**The first piece** went from one end to the other: select, from one table, where, order by, limit, with comparisons, `and or not`, `+ - * / %`, `is null`. **Then three agents built the rest at once,** and [showed.md](showed.md) says what got in their way:
 joins (`from`, `scope`, `join`, `using`, `left join`, `a.*`); groups (`group by`, `having`, `distinct`, aggregates, `keys`); expressions (`case`, `like`, `in`, `between`, `cast`, `||`, functions, and `--table` and `--json` as output).
 
 `judge.py` asks this program and SQLite the same random questions: `python3 judge.py QUERY --only joins`, with `QUERY` made by `tessera build src/main.tes -o QUERY`. By hand and before landings, never in the suite.
@@ -32,7 +32,7 @@ of their own. `grouped.staged` finds the aggregates of `select`, `having` and `o
 ## Where SQL surprises, and what we do
 
 - **null:** three-valued as in the standard and in SQLite: `null = null` is null, `false and null` is false, `where` and `on` keep only what is true. `group by` and `distinct` take all nulls as one, aggregates pass over them, `sum` of nothing is null and `count` 0. Without `group by` all rows are one group, also if there are none. In an order null comes first.
-- **A cell** is null if it is empty, also as `""`, which `std.csv` does not tell apart. A column is whole numbers if all its cells are, else numbers, else text. `007`, `+5` and what does not fit into 64 bits are text, so that nothing is lost; so are numbers with a point beside a whole one beyond 2⁵³, which an F64 would round. A null in an answer with one column is an empty line, which `std.csv` refuses to read again. A column with only empty cells is of the kind `Nothing`, which goes with every other one.
+- **A cell** is null if it is empty, also as `""`, which `std.csv` does not tell apart. A column is whole numbers if all its cells are, else numbers, else text. `007`, `+5` and what does not fit into 64 bits are text, so that nothing is lost; so are numbers with a point beside a whole one beyond 2⁵³, which an F64 would round. Digits behind the point that an F64 has no room for are lost: `1e-400` is 0.0. A null in an answer with one column is an empty line, which `std.csv` refuses to read again. A column with only empty cells is of the kind `Nothing`, which goes with every other one.
 - **Whole numbers and F64** mix, the result is an F64; they are compared exactly. `7 / 2` is 3, cut toward zero, and `x / 0` and `x % 0` are null: all as SQLite.
 - **Names behind `as`:** in `order by` such a name comes before a column of the same name, in `group by` and `having` behind it, as in SQLite. `=`, `<>`, `is`, `like`, `in`, `between` bind less than `<` and `>`.
 - **Ties** keep the order of the file. The order of texts is that of their characters, capitals first. Names of tables and columns have no large and small letters.
@@ -49,6 +49,8 @@ of their own. `grouped.staged` finds the aggregates of `select`, `having` and `o
 - `--json` refuses two columns of the same name, since most readers keep only the last one.
 - What does not fit is an error, never another number: SQLite turns `9223372036854775807 + 1` into an F64 without a word (only its `sum` fails), and an F64 that is too large into `Inf`.
 - Kinds are checked before anything runs: `price > 'a'`, `where price` and `1 + 'a'` are errors with a place. SQLite says that every text is larger than every number.
+- A whole number that an F64 would round is an error in `case`, `coalesce`, `round` and `cast` too, where it has to become one. In a sum such as `k + 0.5` it is rounded, as all F64 are.
+- `having` needs no `group by` and no aggregate, and `order by count(*)` none in `select`: then all rows are one group. SQLite refuses both.
 - `cast` of a text that is no number, or of a number that does not fit, is an error. SQLite makes 12 of `'12abc'` and 0 of `'abc'`. An F64 is cut toward zero, and so is a text such as `'12.9'`; `'1e3'` is 1000 and not 1.
 - A comparison gives `true` and `false`, not 1 and 0. `"citty"` is always a name, and an error if there is none; SQLite takes it for a text then.
 - A column beside an aggregate has to be in `group by`. SQLite takes the value of some row.
