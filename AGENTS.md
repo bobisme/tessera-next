@@ -40,7 +40,8 @@ where it matters (`bn-38j`).
 - A test program whose code for Cranelift, runtime, linker flags and inputs are the same as when it passed, within a day, does not run
   again (`test/results.ml`). Nor does the evaluator, if the checked program, the library and its own files (`src/eval.ml` and what that uses) are the
   same. After a failure of a native program all of them run again. `./check all` always runs
-  everything: use it before a merge, and when you measure tests.
+  everything: use it before a merge, and when you measure tests. Most files of `good/` and `programs/compiler` become machine code only there and where mistakes are planted
+  (`natively` in `test/parts/good.ml`), so if one of them fails natively, only `./check all` shows it again.
 - The suite and the random programs each have a limit of CPU time (`Cost.within_limit`): the suite 4 s after an edit, 8 s with
   `./check all` and where every program has to run again: the first run of all, or the first with another compiler; less if only a part has to (`Results.limit`; its last
   line says which limit counted and why). They count instructions, 10 G for a second, so a busy PC makes no difference. Only Bob raises one. If you hit it, make something
@@ -53,10 +54,10 @@ where it matters (`bn-38j`).
 - Each file in `test/parts/` is a part of the suite, for one program or one area, and says so itself in its last line (`part` in `test/harness.ml`, which has
   what they share). There is no list of them: for a new program or area add a file. Those with the same `~side` share a process; the longest process
   decides how long an edit takes, and `TESSERA_TEST_PARTS=1` shows the seconds of each.
-  One more program in `refused/` costs 0.5 M, one in `stops/` 4 M, a file in `good/` 100 M (2026-12-30: after an edit 27 G in all, or 21 G if the evaluator is not made of the changed file; 42 G for `./check all`, 60 G if no machine code is kept).
+  One more program in `refused/` costs 0.5 M, one in `stops/` 4 M, a file in `good/` 30 M, and 45 M more in `./check all` (2026-12-31: after an edit 23 G in all; 57 G for `./check all`, 70 G on a PC that has no machine code yet).
 - **Never run a program of a compiler that you are changing without limits.** `./check` sets them for memory and time, also in
   `./check tessera run FILE` and `./check random SEED COUNT`. Outside of it: `(ulimit -v 2097152 -t 10 && ./program)`. A mistake in the compiler once took 81 GB and Bob's desktop down with it.
-- Everything that runs, runs natively, natively with checked memory, and in the evaluator (`src/eval.ml`), with the same result.
+- Everything that runs, runs natively, natively with checked memory, and in the evaluator (`src/eval.ml`), with the same result: all of it in `./check all`.
 - Every new part gets two to five entries in `test/planted/`: mistakes that somebody could make there. `./check planted --changed main` has to find
   those of the changed files before a merge; all of them run twice a day on main (Bob, 2026-12-30). A test that never fails proves nothing.
 - Expected results come from the guide or from working them out, not from what the compiler printed.

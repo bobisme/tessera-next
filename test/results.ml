@@ -8,7 +8,7 @@
    Kept in ~/.cache/tessera/tests, for all workspaces, for a day at most. TESSERA_TEST_ALL=1 (./check all) runs everything.
 
    Only what passed is used again. When a native program fails, nothing counts any more that ran before with the same setup,
-   since the mistake may show only now and then. The program that failed runs every time for a day, and if it answers differently
+   since the mistake may show only now and then. The program that failed runs every time for a day (after an edit only if it is native there: `natively_now` in harness.ml), and if it answers differently
    then, the tests say so. They do not fail for it: the tests themselves may have been repaired. *)
 
 open Tessera

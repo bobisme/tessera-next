@@ -368,7 +368,12 @@ let apart ?about work =
 
 let all show outcomes = String.concat "\n" (List.map show outcomes)
 
-(* `slow`: not in the evaluator. `slow_native`: its native tests only in ./check all. *)
+(* With `slow_native` a program becomes machine code only in ./check all, which ./finish runs before a landing, and where mistakes are planted. After an edit the evaluator runs
+   it all the same. A new program costs a third of what it did, and 19 of 2,006 planted mistakes are not seen after an edit: all in what only native programs use. Properties get 25
+   rounds there instead of 100. *)
+let natively_now ~slow_native = everything || planted <> None || not slow_native
+
+(* `slow`: not in the evaluator. *)
 (* `checked`: what `mistakes` says of it, if somebody has asked already. *)
 let test_file ?helpers ?checked ?(slow = false) ?(slow_native = false) ?every path ~wanted =
   tested := path :: !tested;
@@ -376,7 +381,7 @@ let test_file ?helpers ?checked ?(slow = false) ?(slow_native = false) ?every pa
   | Error found -> check path ~got:found ~wanted:"a good program"
   | Ok program ->
       if not slow then tests_in_evaluator ?every program (fun o -> check (path ^ ", evaluator") ~got:(all show o) ~wanted);
-      if everything || not slow_native then
+      if natively_now ~slow_native then
         native path program tests [ "" ] (fun outcomes ->
             check (path ^ ", native") ~got:(String.concat "\n" (List.map show outcomes)) ~wanted)
 
@@ -447,8 +452,8 @@ let plain_text =
     | Error why -> failwith why)
 
 (* `judge`: what is wrong with the answers of `others`, if they are more than a text to compare. *)
-(* `slow_words`: the evaluator says this only in ./check all. *)
-let words where path ?checked ?(slow_words = fun _ -> false) ?(words_files = []) words_cases ?(others = fun _ _ -> []) ?(judge = all show) wanted_others =
+(* `slow_words`: the evaluator says this only in ./check all. `slow_native`: no native program after an edit, see `natively_now`. *)
+let words where path ?checked ?(slow_native = false) ?(slow_words = fun _ -> false) ?(words_files = []) words_cases ?(others = fun _ _ -> []) ?(judge = all show) wanted_others =
   let real = List.map (fun word -> if List.mem_assoc word words_files then Filename.concat where word else word) in
   let tidy (o : Eval.outcome) = { o with out = without (where ^ "/") o.out; err = without (where ^ "/") o.err } in
   let compare ?(words_cases = words_cases) how outcomes =
@@ -473,7 +478,7 @@ let words where path ?checked ?(slow_words = fun _ -> false) ?(words_files = [])
         Build.link_text (Lazy.force plain_text) plain;
         List.map run words_cases @ others base plain
       in
-      native_job path program ~made:"main" Lower.run_lowered ~inputs:(Digest.string (Lazy.force plain_text) :: contents) work
+      if natively_now ~slow_native then native_job path program ~made:"main" Lower.run_lowered ~inputs:(Digest.string (Lazy.force plain_text) :: contents) work
         (fun outcomes ->
           let mine = List.filteri (fun i _ -> i < List.length words_cases) outcomes in
           compare ", native" mine;
