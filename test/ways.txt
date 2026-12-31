@@ -1,0 +1,302 @@
+== an Err that a ? hands on
+half(n: I64) → Result I64 String ← if remainder(n, 2) = 0 then Ok(n // 2) else Err(f"{n} is odd")
+quarter(n: I64) → Result I64 String ←
+  once ← half(n)?
+  twice ← half(once)?
+  Ok(twice)
+
+test quarter
+  6 ⇒ Ok(2)
+-- shows
+p.tes:2 quarter(n: 6)
+  3  once ← half(n)?   # = 3
+p.tes:1 half(n: 3) = Err("3 is odd")
+  1  half(n: I64) → Result I64 String ← if remainder(n, 2) = 0 th…   # false
+== the arm that was taken, and why
+type Size ← Small | Large
+sizeOf(n: I64) → Size ← if n < 10 then Small else Large
+price(n: I64) → I64 ←
+  size ← sizeOf(n)
+  match size
+    Small → 1
+    Large → 5
+
+test price
+  10 ⇒ 1
+-- shows
+p.tes:3 price(n: 10) = 5
+  4  size ← sizeOf(n)   # = Size.Large
+  7  Large → 5   # is Size.Large
+p.tes:2 sizeOf(n: 10) = Size.Large
+  2  sizeOf(n: I64) → Size ← if n < 10 then Small else Large   # false
+== what a sum was made of
+end(start: I64, count: I64) → I64 ←
+  last ← start + count
+  unused ← 3 × count
+  last - 1 + unused - unused
+
+test end
+  2, 3 ⇒ 5
+-- shows
+p.tes:1 end(start: 2, count: 3) = 4
+  2  last ← start + count   # = 5
+  3  unused ← 3 × count   # = 9
+  4  last - 1 + unused - unused
+== a field of a state, of the step that made it wrong
+type State ← ⟨words: Array String, count: I64⟩
+step(state: State, word: String) → State ←
+  if startsWith(word, "x") then ⟨..state, count: state.count + 1⟩
+  else ⟨..state, words: [..state.words, upper(word)]⟩
+wordsOf(text: String) → Array String ←
+  start ← State⟨words: [], count: 0⟩
+  fold(split(text, " "), start, step).words
+
+test wordsOf
+  "a xb c" ⇒ ["A", "c"]
+-- shows
+p.tes:5 wordsOf(text: "a xb c") = ["A", "C"]
+  6  start ← State⟨words: [], count: 0⟩   # = ⟨words: [], count: 0⟩
+  7  fold(split(text, " "), start, step).words
+p.tes:2 step(state: ⟨words: ["A"], count: 1⟩, word: "c") = ⟨words: ["A", "C"], count: 1⟩
+  3  if startsWith(word, "x") then ⟨..state, count: state.count +…   # false
+  4  else ⟨..state, words: [..state.words, upper(word)]⟩
+== nothing where something should be
+found(lines: Array String) → Array String ← flatMap(lines, line ↦ match cut(line, "=")
+  Some((name, _)) → [name]
+  None → [])
+
+test found
+  ["a:1"] ⇒ ["a"]
+-- shows
+p.tes:1 found(lines: ["a:1"]) = []
+  1  found(lines: Array String) → Array String ← flatMap(lines, l…
+  3  None → [])
+== a function that calls itself: the last call on the way
+digits(n: I64, found: Array I64) → Array I64 ←
+  if n = 0 then found
+  else digits(n // 10, [..found, remainder(n, 10)])
+
+test digits
+  123, [] ⇒ [1, 2, 3]
+-- shows
+p.tes:1 digits(n: 12, found: [3]) = [3, 2, 1]
+  2  if n = 0 then found   # false
+  3  else digits(n // 10, [..found, remainder(n, 10)])
+== an assert without =
+isEven(n: I64) → Bool ← remainder(n, 2) = 1
+
+test "even"
+  two ← 1 + 1
+  assert isEven(two)
+-- shows
+p.tes:1 isEven(n: 2) = false
+  1  isEven(n: I64) → Bool ← remainder(n, 2) = 1
+== a ? inside of something larger ends the function
+half(n: I64) → Result I64 String ← if remainder(n, 2) = 0 then Ok(n // 2) else Err(f"{n} is odd")
+more(n: I64) → Result I64 String ← Ok(half(n)? + 1)
+
+test more
+  3 ⇒ Ok(2)
+-- shows
+p.tes:1 half(n: 3) = Err("3 is odd")
+  1  half(n: I64) → Result I64 String ← if remainder(n, 2) = 0 th…   # false
+== never more than 12 lines
+one(n: I64) → I64 ← if n > 1 then n + 1 else n
+two(n: I64) → I64 ← if n > 2 then one(n) + 1 else n
+three(n: I64) → I64 ← if n > 3 then two(n) + 1 else n
+four(n: I64) → I64 ← if n > 4 then three(n) + 1 else n
+five(n: I64) → I64 ← if n > 5 then four(n) + 1 else n
+six(n: I64) → I64 ←
+  a ← five(n)
+  b ← a + 1
+  c ← b + a
+  d ← c + b
+  e ← d + c
+  f ← e + d
+  g ← f + e
+  h ← g + f
+  i ← h + g
+  j ← i + h
+  k ← j + i
+  l ← k + j
+  m ← l + k
+  if m > 6 then m + a else n
+
+test six
+  9 ⇒ 1
+-- shows
+p.tes:6 six(n: 9) = 3420
+  7  a ← five(n)   # = 14
+  14  h ← g + f   # = 307
+  15  i ← h + g   # = 497
+  16  j ← i + h   # = 804
+  17  k ← j + i   # = 1301
+  18  l ← k + j   # = 2105
+  19  m ← l + k   # = 3406
+  20  if m > 6 then m + a else n   # true
+p.tes:5 five(n: 9) = 14
+  5  five(n: I64) → I64 ← if n > 5 then four(n) + 1 else n   # true
+…
+== the assert with ± that failed, not the one before it
+half(n: F64) → F64 ← n ÷ 2.0 + 1.0
+
+test "half"
+  assert half(8.0) = 5.0
+  assert half(3.0) = 1.5 ± 0.1
+-- shows
+p.tes:1 half(n: 3.0) = 2.5
+  1  half(n: F64) → F64 ← n ÷ 2.0 + 1.0
+== the mark of ∧ and ∨ is that of the whole condition
+inside(n: I64) → Bool ←
+  n > 3 ∧ n < 10
+
+test inside
+  12 ⇒ true
+-- shows
+p.tes:1 inside(n: 12) = false
+  2  n > 3 ∧ n < 10   # false
+== over several lines it has none
+clean(s: String) → Bool ←
+  isEmpty(s)
+    ∨ startsWith(s, "a")
+    ∨ endsWith(s, "z")
+
+test clean
+  "qz" ⇒ false
+-- shows
+p.tes:1 clean(s: "qz") = true
+  3  ∨ startsWith(s, "a")
+  4  ∨ endsWith(s, "z")
+== what a type parameter stands for
+best(xs: Array a, score: a → I64) → Option a ←
+  fold(xs, None, (now, x) ↦ match now
+    None → Some(x)
+    Some(old) → if score(x) ≥ score(old) then Some(x) else Some(old))
+
+test best
+  ["ab", "cd", "e"], length ⇒ Some("ab")
+-- shows
+p.tes:1 best(xs: ["ab", "cd", "e"], score: function) = Some("cd")
+  2  fold(xs, None, (now, x) ↦ match now
+  4  Some(old) → if score(x) ≥ score(old) then Some(x) else Some(…   # is Some("ab")
+== the limits of a parameter are not in the caller
+name(day: I64[1..=7]) → String ← ["mo", "tu", "we", "th", "fr", "sa", "su"][day - 1]
+after(n: I64) → String ←
+  names ← map([1, 2, 3], name)
+  names[n]
+
+test after
+  1 ⇒ "we"
+-- shows
+p.tes:2 after(n: 1)
+  3  names ← map([1, 2, 3], name)   # = ["mo", "tu", "we"]
+  4  names[n]
+p.tes:1 name(day: 2) = "tu"
+  1  name(day: I64[1..=7]) → String ← ["mo", "tu", "we", "th", "f…
+== lines of one round of a loop only
+collect(xs: Array I64) → Array I64 ← fold(xs, [], (all, x) ↦
+  y ← x × 2
+  if y > 6 then all
+  else [..all, y])
+
+test collect
+  [1, 2, 9] ⇒ [2]
+-- shows
+p.tes:1 collect(xs: [1, 2, 9]) = [2, 4]
+  1  collect(xs: Array I64) → Array I64 ← fold(xs, [], (all, x) ↦
+  2  y ← x × 2   # = 18
+  3  if y > 6 then all   # true
+== a value over several lines, below its name
+share(n: I64) → I64 ←
+  part ←
+    if n = 0 then 0
+    else n × 15
+  part
+
+test share
+  100 ⇒ 750
+-- shows
+p.tes:1 share(n: 100) = 1500
+  3  if n = 0 then 0   # false
+  4  else n × 15
+== a part of a line has no value there
+type State ← ⟨good: Array I64, bad: Array I64⟩
+step(s: State, x: I64) → State ←
+  if x > 5 then ⟨..s, bad: [..s.bad, x]⟩ else ⟨..s, good: [..s.good, x]⟩
+go(xs: Array I64) → State ← fold(xs, State⟨good: [], bad: []⟩, step)
+
+test go
+  [1, 7, 3] ⇒ ⟨good: [1, 3], bad: []⟩
+-- shows
+p.tes:4 go(xs: [1, 7, 3])
+  4  go(xs: Array I64) → State ← fold(xs, State⟨good: [], bad: []…
+p.tes:2 step(s: ⟨good: [1], bad: [7]⟩, x: 3) = ⟨good: [1, 3], bad: [7]⟩
+  3  if x > 5 then ⟨..s, bad: [..s.bad, x]⟩ else ⟨..s, good: [..s…   # false
+== what a match got is not what the function gives
+parse(s: String) → Result I64 String ← match I64.parse(s)
+  Ok(n) if n > 5 → Err(f"{n} too big")
+  Ok(n) → Ok(n)
+  Err(_) → Err(f"bad {s}")
+
+test parse
+  "7" ⇒ Ok(7)
+-- shows
+p.tes:1 parse(s: "7") = Err("7 too big")
+  1  parse(s: String) → Result I64 String ← match I64.parse(s)   # is Ok(7)
+  2  Ok(n) if n > 5 → Err(f"{n} too big")   # is Ok(7)
+== a for in a test
+half(n: I64) → I64 ←
+  other ← n × 2
+  if other > 6 then n else n // 2
+
+test "loop"
+  assert half(2) = 1
+  for i in 1..=6
+    for j in 1..=2
+      now ← half(i) + j
+      assert now = i // 2 + j
+-- shows
+p.tes:1 half(n: 4) = 4
+  2  other ← n × 2   # = 8
+  3  if other > 6 then n else n // 2   # true
+== a for with a condition
+twice(n: I64) → I64 ← n × 2
+
+test "loop"
+  for i in 1..=6
+    assert twice(i) < 7
+-- shows
+p.tes:1 twice(n: 4) = 8
+  1  twice(n: I64) → I64 ← n × 2
+== a Stream has no text
+evens(n: I64) → Stream I64 String ← Stream.unfold(0, i ↦ if i ≥ n then Ok(None) else Ok(Some((i × 2, i + 1))))
+some(n: I64) → Result (Array I64) String ←
+  all ← evens(n)
+  toArray(map(all, x ↦ x + 1))
+
+test some
+  2 ⇒ Ok([0, 2])
+-- shows
+p.tes:2 some(n: 2) = Ok([1, 3])
+  3  all ← evens(n)
+  4  toArray(map(all, x ↦ x + 1))
+p.tes:1 evens(n: 2) = …
+  1  evens(n: I64) → Stream I64 String ← Stream.unfold(0, i ↦ if …   # false
+== a condition in a part of a line has no mark there
+many(xs: Array I64) → Bool ←
+  count(xs, x ↦ x > 3 ∧ x < 10) > 3
+
+test many
+  [5, 12, 6] ⇒ true
+-- shows
+p.tes:1 many(xs: [5, 12, 6]) = false
+  2  count(xs, x ↦ x > 3 ∧ x < 10) > 3
+== nor in a comparison
+isAs(n: I64, b: Bool) → Bool ←
+  (n > 3 ∧ n < 10) = b
+
+test isAs
+  12, false ⇒ false
+-- shows
+p.tes:1 isAs(n: 12, b: false) = true
+  2  (n > 3 ∧ n < 10) = b

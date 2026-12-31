@@ -61,6 +61,7 @@ let command (tessera : ?check:bool -> string list -> wanted:string -> unit) _ ca
   git [ "commit"; "-qm"; "opaque" ];
   about 6;
   compare "about gives something else for 2 of 192 inputs:\n  about(Money(…)) was true, is false\n  so do its callers: main\n(code 0)";
+  if Fully.now then (
   write "main.tes" "main(n: I64) → String ← f\"{self.prices.price(n)}\"\n";
   write "prices.tes" "pub price(n: I64) → I64 ← n +\n";
   git [ "commit"; "-qam"; "c" ];
@@ -144,4 +145,4 @@ let command (tessera : ?check:bool -> string list -> wanted:string -> unit) _ ca
   git [ "add"; "." ];
   git [ "commit"; "-qm"; "link" ];
   link "v2";
-  compare "rates.rate gives something else for 1 of 158 inputs:\n  rates.rate(6) was 6, is 0\n  so do its callers: main\n(code 0)"
+  compare "rates.rate gives something else for 1 of 158 inputs:\n  rates.rate(6) was 6, is 0\n  so do its callers: main\n(code 0)")

@@ -120,6 +120,8 @@ test "it needs two items"
 ```
 
 `tessera test p.tes` runs the tests of this file and of all files that it uses. A test that stops counts as failed, and the others run on.
+Below the first one that fails stands how its wrong value came about: which calls, arms and conditions, with their lines and values, so there is no need to print them.
+More of it, or the same for any call: `tessera explain values p.tes parseLine -- '"heron marsh"'`.
 What passed before is left out as long as nothing that the test reaches has changed, and the last line says so:
 `3 tests run, 0 failed; 412 unchanged since they passed`. That is certain and no guess, so there is no need to run them again; `--all` would.
 

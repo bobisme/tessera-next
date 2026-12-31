@@ -8,7 +8,7 @@ let command () =
   let input, table = List.hd Birds.cases in
   let file name = Filename.concat folder name in
   let tessera check ?input ?check:memory words ~wanted =
-    check ("tessera " ^ String.concat " " words) ~got:(show (Build.execute ?input ?check:memory "../bin/main.exe" words)) ~wanted
+    check ("tessera " ^ String.concat " " words) ~got:(Values_explained.left_out (show (Build.execute ?input ?check:memory "../bin/main.exe" words))) ~wanted
   in
   (* All parts at the same time. One cache for them, in which the digests of the Rust parts stand already. *)
   let part about work = apart ~about (fun check -> work (check : Keys.check) (tessera check)) in
@@ -51,6 +51,7 @@ let command () =
       Looks.command (fun words ~wanted -> tessera words ~wanted) check (Filename.temp_dir ~temp_dir:folder "look" "");
       Looks.example check);
   part "test" (fun _ tessera -> tessera [ "test"; "failing.tes" ] ~wanted:(Failing.failing ~small:true));
+  part "explain values" (fun check _ -> Values_explained.command check (file "ways"));
   part "stock: check and run" (fun _ tessera ->
       let missing = file "missing" in
       tessera [ "check"; Stock.path ] ~wanted:"(code 0)";
@@ -97,7 +98,7 @@ let command () =
           ("check a.tes --fast", "check has no option --fast, only --all, --fix, --json: tessera check FILE");
           ("check --fix --json a.tes", "check does not take --fix, --json together: write tessera check FILE with one of them");
           ("places a.tes b c", "places takes a file and a commit, and here are a.tes, b, c: tessera places FILE [COMMIT]");
-          ("explain a.tes", "explain can say something only about memory: tessera explain memory FILE FUNCTION, or tessera explain memory FILE -- WORDS");
+          ("explain a.tes", "explain can say something only about memory and values: tessera explain memory FILE FUNCTION, tessera explain memory FILE -- WORDS, tessera explain values FILE FUNCTION -- ARGUMENTS, or tessera explain values FILE TEST");
           ("show --all", "show needs a name: tessera show NAME... [FILE]");
         ]);
   List.iter

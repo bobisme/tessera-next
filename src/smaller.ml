@@ -192,13 +192,21 @@ let apart program ~round ~seed ~budget test =
 
 (* The program puts lines around what it says of a property: \001 with the numbers of the test and the round and its random numbers, and \002 at the end. What
    stands between them is said better here. The rest goes through as it comes. *)
-let pass_on program tests from =
-  let left = ref most_for_all in
+let pass_on ?(way = fun ~said:_ _ -> []) program tests from =
+  let left = ref most_for_all and is_first = ref true in
   let better mark said =
     match Scanf.sscanf mark "\001%d %d %Ld%!" (fun i round seed -> (List.nth_opt tests i, round, seed)) with
     | exception (Scanf.Scan_failure _ | Failure _ | End_of_file) -> said
     | None, _, _ -> said
+    (* Neither draws anything. Of the first test that fails, and only of that: how its value came about. *)
+    | Some ((Row _ | Block _) as test), _, _ ->
+        let show = !is_first in
+        is_first := false;
+        let own = List.map (fun line -> if String.starts_with ~prefix:"  " line then String.sub line 2 (String.length line - 2) else line) (List.tl said) in
+        (* A stop names its line. *)
+        if show && not (List.exists (String.starts_with ~prefix:"stopped: ") own) then said @ List.map (( ^ ) "  ") (way ~said:own test) else said
     | Some test, round, seed -> (
+        is_first := false;
         let stops = List.exists (String.starts_with ~prefix:"  stopped: ") said in
         let put all = List.hd said :: List.map (fun line -> "  " ^ line) all in
         match (apart program ~round ~seed ~budget:(max 0 !left) test, said) with

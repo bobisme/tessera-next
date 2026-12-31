@@ -118,6 +118,7 @@ let command (tessera : tessera) (check : Keys.check) cache =
   git [ "commit"; "-qm"; "b" ];
   hints (count ~only:true 1);
   hints ~all:true (Printf.sprintf "%s  need requires n > 0: %s:5:19\n%s" head main repair);
+  if Fully.now then (
   (* Another definition above it: the old hint has other lines now. *)
   Build.write_file main (start ^ "h(n: I64) → I64 ← need(n - 1)\ng(n: I64) → I64 ← need(self.other.safe(n))\n");
   hints (Printf.sprintf "%s  need requires n > 0: %s:6:19\n%s%s" head main repair (count 1));
@@ -193,4 +194,4 @@ let command (tessera : tessera) (check : Keys.check) cache =
   Unix.putenv "PATH" (fake ^ ":" ^ path);
   hints first;
   Unix.putenv "PATH" path;
-  check "the program is still there" ~got:(string_of_bool (Sys.file_exists main)) ~wanted:"true"
+  check "the program is still there" ~got:(string_of_bool (Sys.file_exists main)) ~wanted:"true")

@@ -90,3 +90,11 @@ property "a for in a property"
   for n: I64[0..=100]
     for k in 0..<5
       assert n + k = n
+type Chain ← End | Link(Chain)
+links(c: Chain) → I64 ← match c
+  End → 0
+  Link(rest) → 1 + links(rest)
+# How deep a value is depends on the round.
+property "only long ones fail"
+  for c: Chain
+    assert links(c) < 4

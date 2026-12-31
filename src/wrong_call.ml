@@ -12,7 +12,7 @@ let commands =
     ("places", { form = "FILE [COMMIT]"; options = []; files = 2 });
     ("compare", { form = "FILE [COMMIT]"; options = []; files = 2 });
     ("show", { form = "NAME... [FILE]"; options = [ "--all"; "--json" ]; files = max_int });
-    ("explain", { form = "memory FILE FUNCTION, or tessera explain memory FILE -- WORDS"; options = [ "--all"; "--json"; "-o" ]; files = max_int });
+    ("explain", { form = "memory FILE FUNCTION, tessera explain memory FILE -- WORDS, tessera explain values FILE FUNCTION -- ARGUMENTS, or tessera explain values FILE TEST"; options = [ "--all"; "--json"; "-o" ]; files = max_int });
     ("core", { form = "FILE"; options = []; files = 1 });
     ("clif", { form = "FILE"; options = []; files = 1 });
   ]
@@ -67,7 +67,7 @@ let says words =
                   let path, target = if Filename.check_suffix one Files.ending then (one, other) else (other, one) in
                   if is_target target then write "build" [ path; "-o"; target ] else "write " ^ form
               | _ -> "write " ^ form)
-          | "explain", kind :: _ when kind <> "memory" -> Printf.sprintf "explain can say something only about memory: %s" form
+          | "explain", kind :: _ when kind <> "memory" && kind <> "values" -> Printf.sprintf "explain can say something only about memory and values: %s" form
           | _ when others = [] -> Printf.sprintf "%s needs %s: %s" name (if name = "show" then "a name" else "a file") form
           | _ when List.length others > command.files ->
               Printf.sprintf "%s takes %s, and here are %s: %s" name (if command.files = 1 then "one file" else "a file and a commit") (listed (List.map pasted others)) form

@@ -25,6 +25,8 @@ let usage =
    tessera explain memory FILE [--all] [--json] [-o REPORT] -- [WORDS]    runs it, with this input and output and its own code, and says at the end\n\
   \                              on stderr or in REPORT, in which lines it copied and allocated how much. Also if it is stopped with Ctrl-C.\n\
   \                              Such a run is several times slower\n\
+   tessera explain values FILE FUNCTION [-- ARGUMENTS]    how the function gets to its result: which arms and conditions, with their lines and values\n\
+   tessera explain values FILE TEST    the same for a test, by its name or a part of it. The first test that fails shows the start of that by itself\n\
    tessera core FILE             show it in the small language between the program and the machine code\n\
    tessera clif FILE             show what Cranelift gets\n\
    tessera help                  this text\n\n\
@@ -202,6 +204,20 @@ let with_a_limit () =
   let again = "ulimit -v 4194304 2>/dev/null; exec \"$0\" \"$@\"" in
   Unix.execv "/bin/sh" (Array.append [| "sh"; "-c"; again; Sys.executable_name |] (Array.sub Sys.argv 1 (Array.length Sys.argv - 1)))
 
+(* The arguments stand there as in a program, so they are read as the last lines of the file. *)
+let explain_values path name arguments =
+  let fail why = prerr_endline why; exit 1 in
+  let own = "tessera explain values" in
+  let program, texts =
+    match arguments with
+    | None -> load_with_texts ~all:true path
+    | Some arguments ->
+        let more = Printf.sprintf "\n\ntest \"%s\"\n  _ ← %s(%s)\n" own name (String.concat ", " arguments) in
+        let read file = match Build.disk.read file with Ok text when file = path -> Ok (text ^ more) | found -> found in
+        load_with_texts ~all:true ~disk:{ Build.disk with read } path
+  in
+  match Way.page program ~texts (if arguments = None then name else own) with Ok text -> print_string text | Error why -> fail why
+
 let show_compared ?since (program, texts) = print_string (Compare.after_change ?since ~keep:large program ~texts)
 
 let run_tests ~all path =
@@ -269,7 +285,7 @@ let run_tests ~all path =
     let functions = Unchanged.needed functions (List.map (fun (test : Lower.test) -> test.work) tests) in
     let folder = Leftovers.folder "test" in
     let results = Filename.concat folder "results" in
-    let code = start ~read:(Smaller.pass_on program given) folder [ results ] (Lower.test_program { made with tests; functions } ~unchanged) in
+    let code = start ~read:(Smaller.pass_on ~way:(Way.below_failed program ~texts) program given) folder [ results ] (Lower.test_program { made with tests; functions } ~unchanged) in
     let kept = try_promises () in
     (match Build.try_read results with
     | Ok found ->
@@ -337,6 +353,8 @@ let main () =
         let answer = Explain.memory program (Explain.wanted program name) in
         let callers = Explain.callers program answer in
         print_string (if List.mem "--json" options then Explain.json ~callers ~texts answer else Explain.show ~all:(List.mem "--all" options) ~callers ~texts answer)
+    | "explain" :: "values" :: path :: name :: "--" :: arguments -> explain_values path name (Some arguments)
+    | [ "explain"; "values"; path; name ] -> explain_values path name None
     | "show" :: words ->
         let options, words = List.partition (String.starts_with ~prefix:"-") words in
         let is_file word = Filename.check_suffix word Files.ending || String.contains word '/' in

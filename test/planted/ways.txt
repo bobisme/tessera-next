@@ -1,0 +1,81 @@
+== the evaluator explains its own answer, not that of the program
+src/way.ml
+--   if not same then Other
+++   if not (same || true) then Other
+
+== each test that fails shows its way
+src/smaller.ml
+--         is_first := false;
+--         let own
+++         is_first := true;
+++         let own
+
+== a page may be as long as it wants
+src/way.ml
+--       if !count + more > most - 1 then
+++       if !count + more > 1000 * most then
+
+== the end of a way that a ? took is not found
+src/way.ml
+--       | _ when ended -> only_below ()
+++       | _ when ended -> ()
+
+== the program does not say which row failed
+backend/runtime/src/lib.rs
+--     unsafe { WORDS.0 > 1 }
+++     unsafe { (*TESTS).round >= 0 && WORDS.0 > 1 }
+
+== an opaque type shows what is in it
+src/way.ml
+-- match Eval.show_from program pos ty value with text
+++ match (ignore pos; Eval.show ~made:true program ty value) with text
+
+== the last assert that is known is taken for the one that failed
+src/way.ml
+--           | Assert (test, _) when tolerated test <> None -> (
+++           | Assert (test, _) when tolerated test <> None && root test <> None -> (
+
+== a ∧ b has the mark of a
+src/way.ml
+-- when look node.ty = bool -> value = I 1L | _
+++ when look node.ty = unit -> value = I 1L | _
+
+== lines of several rounds stand side by side
+src/way.ml
+-- (known, other) -> known == body && other != one)
+++ (known, other) -> known == body && other != one && most > 1000)
+
+== a part of a line stands there as its value
+src/way.ml
+--           | `Value node when not (is_whole code node.e &&
+++           | `Value node when not ((is_whole code node.e || true) &&
+
+== a type that hides its text shows it in its own file
+src/way.ml
+--           | (`Is _ | `Value _ | `Asked _) when is_quiet -> None
+++           | (`Is _ | `Value _ | `Asked _) when is_quiet && most > 1000 -> None
+
+== and in what is called there
+src/way.ml
+--     let is_quiet = above_hides frame in
+++     let is_quiet = above_hides frame && most > 1000 in
+
+== limits of a parameter are lines of the caller
+src/way.ml
+--     if belongs then steps :=
+++     if belongs || true then steps :=
+
+== the first test with the name is explained, also if it passes
+src/way.ml
+-- match List.find_opt (fun (_, reasons) -> reasons <> [])
+++ match List.find_opt (fun (_, reasons) -> reasons = [])
+
+== a condition in a part of a line has a mark
+src/way.ml
+--     (is_written || is_whole code e)
+++     (is_written || is_whole code e || most > 0)
+
+== a function that makes a hidden value itself shows it
+src/way.ml
+-- (Compare.closed (substitute node.vars e.ty)) ()) (code id);
+++ (Compare.closed (substitute node.vars e.ty)) ()) (ignore (code id); Hashtbl.create 1);

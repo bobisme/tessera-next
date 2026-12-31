@@ -23,7 +23,8 @@ let failing ~small =
    FAILED \"a for\"\n  line 83: this does not hold\n  with wanted = 4\n\
    FAILED \"a for in a for\"\n  line 88: this does not hold: 1.0 = 2.0 ± 0.5\n  with start = 2.0\n  with i = 0\n  with x = 1.0\n\
    FAILED \"a for in a property\"\n  line 92: this does not hold: 1 = 0\n  with k = 1\n  with n = 0\n\
-   23 tests run, 21 failed\n(code 1)"
+   FAILED \"only long ones fail\"\n  line 100: this does not hold\n  with c = Chain.Link(Chain.Link(Chain.Link(Chain.Link(Chain.End))))\n\
+   24 tests run, 22 failed\n(code 1)"
 
 let failing_rules =
   "FAILED \"a rule in a test\"\n  stopped: line 4: 9223372036854775806 + 9223372036854775806 does not fit into 64 bits\n\

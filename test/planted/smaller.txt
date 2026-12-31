@@ -21,7 +21,7 @@ src/compare.ml
 == the program does not say which round failed
 backend/runtime/src/lib.rs
 --         (*TESTS).round = round;
-++         (*TESTS).round = -1 - round;
+++         (*TESTS).round = 0 * round;
 
 == the values of a stop are not shown
 src/smaller.ml

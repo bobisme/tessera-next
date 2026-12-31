@@ -892,7 +892,7 @@ pub extern "C" fn tes_testRound(round: Word) -> Word {
 
 /// Only `tessera test` gives the program a word, and only that takes these marks out again.
 unsafe fn is_marked() -> bool {
-    unsafe { (*TESTS).round >= 0 && WORDS.0 > 1 }
+    unsafe { WORDS.0 > 1 }
 }
 
 #[unsafe(no_mangle)]

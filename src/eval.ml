@@ -411,6 +411,9 @@ let calls = ref 0
 let with_call_name names = if !watch = None then names else a_call :: names
 let with_call locals = if !watch = None then locals else (incr calls; I (Int64.of_int !calls) :: locals)
 
+(* For way.ml: works out each expression that it wants to know of. It gets what the type parameters stand for, too. *)
+let around : (expr -> (string * ty) list -> ((unit -> value) -> value) option) option ref = ref None
+
 let rec nth values n = match values with value :: rest -> if n = 0 then value else nth rest (n - 1) | [] -> failwith "a name without a value"
 let place_of names name = match List.find_index (String.equal name) names with Some i -> i | None -> failwith ("no name " ^ name)
 
@@ -540,6 +543,8 @@ let rec code scope (e : expr) : code =
   if !known.counted then fun stops_as locals -> !step e; run stops_as locals
   else
     match Option.bind !watch (fun watch -> watch e) with
+    | None when !around <> None -> (
+        match (Option.get !around) e scope.vars with None -> run | Some within -> fun stops_as locals -> within (fun () -> run stops_as locals))
     | None -> run
     | Some see ->
         let places = List.filter_map Fun.id (List.mapi (fun i name -> if name = a_call then Some i else None) scope.names) in
