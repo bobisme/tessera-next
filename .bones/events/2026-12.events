@@ -842,3 +842,4 @@
 1798689069341219	tessera-6rf/sub-jwd	itc:AQ		item.move	bn-2y57	{"reason":"Landed as 1d0d92f0, reviewed: sort and sortBy in the runtime where the compiler makes the order","state":"done"}	blake3:vrJx6uqcE316fSuzZfJZmjLG0YQvkk1yNvzWMT1NXlg
 1798689395578930	tessera-6rf/sub-jwd	itc:AQ		item.move	bn-c9vj	{"state":"doing"}	blake3:cKjaLbFtLKTyqRcdY6qO7iqs6sHzMw1rs9vxa6SxxVE
 1798689395582747	tessera-6rf/sub-jwd	itc:AQ		item.assign	bn-c9vj	{"action":"assign","agent":"tessera-6rf/sub-jwd"}	blake3:vJKQsGYWy5JvsB-ZIvufiUjov9RMX88FjkpS_HjwCQ4
+1798689448947630	tessera-6rf/sub-bhv	itc:AQ		item.move	bn-zv8k	{"state":"done"}	blake3:sf58e-YXNZw-h3XPhgn0ZlI992mzmNjGKd-uNBkOchg
