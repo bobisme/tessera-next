@@ -1,6 +1,6 @@
 # Where a program with texts spends its time
 
-2026-12-30, `programs/tstat`, `tstat summary` over a table of 72.5 million rows, 1.07 GB, 100 groups, one core. Nothing is built yet: three changes are proposed at the end.
+2026-12-30, `programs/tstat`, `tstat summary` over a table of 72.5 million rows, 1.07 GB, 100 groups, one core. This is what it was then; the state of 2026-12-31 stands at the end.
 
 | | time | memory | instructions a row | cycles a row |
 |---|---:|---:|---:|---:|
@@ -40,3 +40,35 @@ A million texts of 11 bytes: 1,280 cycles an item for our sort, 793 with the sor
 **`sortWith` cannot take the sort of Rust:** that may panic if the order contradicts itself, and a program can write such an order. `sort` and `sortBy` only have orders of the library.
 
 The scripts, the version in Rust and the maker of the table (72,500,000 rows, 100 groups) lie outside of the project, in `~/.cache/tstat-speed`.
+
+## 2026-12-31
+
+`main` at 3eb02e67, the same table, ten runs of each in turns, the best of each, on a machine with other work (load 12 to 31):
+
+| | time | memory | instructions a row | cycles a row |
+|---|---:|---:|---:|---:|
+| Tessera | 12.4 s | 0.61 GB | 4,139 | 881 |
+| Rust | 3.9 s | 0.58 GB | 1,357 | 274 |
+
+So 3.2 times as long as Rust instead of 5.9. In between came the sort in the runtime, error texts only for an error, copies for known functions (`notes/known-functions.md`, 9 % of the cycles in this version) and the hash of a text (6 %).
+
+Cycles a row by purpose, from samples of a table of 4 million rows, three runs of each. The figures for Rust differ by up to a third from run to run:
+
+| | Tessera | Rust | difference |
+|---|---:|---:|---:|
+| make, free and grow objects, count holders | 251 | 0 | 251 |
+| put items behind arrays | 62 | 0 | 62 |
+| cut the rows | 176 | 81 | 95 |
+| texts to numbers | 121 | 31 | 90 |
+| find the group | 83 | 42 | 41 |
+| read lines, check UTF-8 | 70 | 37 | 33 |
+| sort, sum, median | 70 | 69 | 1 |
+| other | 43 | 14 | 29 |
+
+Next, calculated from the counted instructions, none of it tried:
+
+- **A case in a case in words** (bn-3ay4): `Ok(Some((row, state)))` is three objects. 4 of the 12 a row would go: about 65 cycles, and more in `programs/query`, where 40 of 65 are of this kind.
+- **Numbers in one pass** (bn-w3oq): `F64.parse` checks the form in Tessera, and Rust reads it once more: about 75 cycles.
+- **One array for the places of the cells** (bn-3ber) instead of a new one for each row, which grows once: about 70 cycles.
+
+All three together: about 670 cycles, 2.4 times Rust.
