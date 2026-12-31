@@ -386,3 +386,36 @@ test "the same with as many words, but of another kind"
   s2: Stream I64 String ←
     Stream.unfold((list, 0), ((q, i)) ↦ if i > 1 then Ok(None) else Ok(Some((i, (q, i + 1)))))
   assert f"{must(toArray(s1))}{must(toArray(s2))}{one}{list}" = "[0, 1][0, 1]OneNumber(2)ListWord([2, 5])"
+
+# In Lists the word is an array and an item of it has a name; in Pair, which is never reached there, it is a tuple. From random held 1206536.
+type Shapes ←
+  | Pair((Array I64, Array I64))
+  | Words1(Array String)
+  | Words2(Array String)
+  | Lists(Array (Array I64), Array I64)
+
+makeShapes(n: I64, ys: Array I64) → Shapes ← Shapes.Lists([[n, 4]], ys)
+
+lookShapes(x: Shapes, n: I64) → String ←
+  if n > 1000 then "z"
+  else match x
+    Words1(p) | Words2(p) →
+      m ← match x
+        Lists([r], _) →
+          k: Array I64 ← match x
+            Pair((q, _)) | Pair((_, q)) → q
+            _ → r
+          f"{k}{r}"
+        _ → "s"
+      f"{m}{p}"
+    _ → "a"
+
+oneShape(n: I64) → String ←
+  x ← makeShapes(n, [n, 3])
+  t ← match x
+    Pair(t) → t
+    _ → ([n], [n])
+  f"{lookShapes(x, n)}{[t]}"
+
+test "an array in the one case, a tuple in the other one"
+  assert map(4..=6, oneShape) = ["a[([4], [4])]", "a[([5], [5])]", "a[([6], [6])]"]

@@ -324,10 +324,11 @@ let taken w v key =
 
 let part w v i layout = List.nth (taken w v (key_of layout)) (if layout.always then i else i - 1)
 
-(* These were read from a case, so it has been tested. *)
-let sure layout words e =
+(* These were read from a case, so it has been tested. `all`: the words of the whole value; the number of the case is the first one. *)
+let sure all layout words e =
   let named = List.filter_map (function Var v -> Some v | _ -> None) words in
-  if layout.always || named = [] then e else Sure (named, e)
+  let tested = match all with Var tag :: _ -> Some (tag, Int64.of_int layout.case) | _ -> None in
+  if layout.always || named = [] then e else Sure ({ words = named; tested }, e)
 
 (* The object of these words, for one who knows only a function's address. *)
 let rec put_together w n all =
@@ -360,7 +361,7 @@ let made_here w n e =
       let key, words = match words with Int n :: words when case -> (Int64.to_int n, words) | words -> (product, words) in
       Some (filled n key (List.map leaves words))
   | Plain key -> Some (filled n key [])
-  | Part (Var v, i, layout) when group w v <> None -> let words = part w v i layout in Some (fun k -> sure layout words (k words))
+  | Part (Var v, i, layout) when group w v <> None -> let words = part w v i layout in Some (fun k -> sure (words_of w v) layout words (k words))
   | Case (Var v, layout) when group w v <> None -> Some (filled n (key_of layout) (taken w v (key_of layout)))
   | Case (v, layout) ->
       let own = List.init (layout.size - 1) (fun i -> (named w (if is_ref layout (i + 1) then Ref else Raw), i + 1)) in
@@ -389,7 +390,7 @@ let rec rewrite w ~result target e =
           | _, ((Var _ | Int _) as value) ->
               Table.replace w.names v value;
               let b = go target b in
-              (match a with Part (_, _, layout) when is_reference w.t v -> sure layout [ value ] b | _ -> b)
+              (match a with Part (Var x, _, layout) when is_reference w.t v && group w x <> None -> sure (words_of w x) layout [ value ] b | _ -> b)
           | _, a -> Let (v, a, go target b)))
   | If (a, b, c) -> (
       match go None a with

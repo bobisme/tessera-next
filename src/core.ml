@@ -51,6 +51,9 @@ type fixed =
   | Fields of fixed list (* the words of an object *)
   | Items of fixed list * int (* an array, and what the runtime has to know of its items *)
 
+(* `tested`: the variable that holds the number of the case, and that number. *)
+type sure = { words : int list; tested : (int * int64) option }
+
 type exp =
   | Var of int
   | Int of int64
@@ -65,7 +68,7 @@ type exp =
   | Closure of string * exp list * mark (* a function, and the values it takes along *)
   | Apply of exp * exp list * kind * Place.pos (* the same *)
   | Object of bool * exp list * mark (* its words, one behind the other. true: a case, whose first word is its number *)
-  | Sure of int list * exp (* from here on these words are those of the case that was tested. In front of it they may be of another one, so nobody may look into them there *)
+  | Sure of sure * exp (* from here on these words are those of the case that was tested. In front of it they may be of another one, so nobody may look into them there *)
   | Case of exp * layout (* the same value, which is known to be this case here. Flat takes it out again *)
   | Plain of int (* a case that holds nothing: an object with only the number of the case *)
   | Array of exp list * int * mark (* what the runtime has to know of the items: Lower.items_flag *)
@@ -207,7 +210,7 @@ let print func =
     | Runtime (f, es, _) -> Printf.sprintf "%%%s(%s)" f (all es)
     | Closure (f, es, _) -> Printf.sprintf "closure %s[%s]" f (all es)
     | Apply (f, es, _, _) -> Printf.sprintf "%s(%s)" (small f) (all es)
-    | Sure (vs, e) -> Printf.sprintf "(sure of %s; %s)" (names vs) (small e)
+    | Sure (s, e) -> Printf.sprintf "(sure of %s; %s)" (names s.words) (small e)
     | Words es -> Printf.sprintf "words %s" (all es)
     | Many (vs, a, b) -> Printf.sprintf "(%s ← %s; %s)" (names vs) (small a) (small b)
     | Case (e, layout) -> Printf.sprintf "%s as case %d" (small e) layout.case
@@ -251,7 +254,7 @@ let print func =
         line depth (names vs ^ " ←");
         go (depth + 1) a;
         go depth b
-    | Sure (vs, e) ->
+    | Sure ({ words = vs; _ }, e) ->
         line depth ("sure of " ^ names vs);
         go depth e
     | Many (vs, a, b) ->

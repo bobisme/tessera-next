@@ -204,7 +204,7 @@ let rec facts test =
   | If (a, b, Int 0L) -> facts a @ facts b
   | _ -> []
 
-(* `known`: the parts that have a name at this place, and the layout with which one was read. `is`: the cases that are known here. An arm for another case goes away: what is a number in the
+(* `known`: the parts that have a name at this place. `is`: the cases that are known here. An arm for another case goes away: what is a number in the
    one may be an object in the other, and they would get the same name. *)
 let rec share t is known names e =
   let atom = function Var v -> Var (match M.find_opt v names with Some other -> other | None -> v) | e -> e in
@@ -216,18 +216,14 @@ let rec share t is known names e =
           let case = if layout.always then None else M.find_opt (code own tag) is in
           (* Whoever has read a word of a case knows from there on that it is this one. *)
           let is = if layout.always then is else M.add (code own tag) (Int64.of_int layout.case) is in
-          let found = M.find_opt own known in
-          let parts = match found with Some (_, parts) -> parts | None -> M.empty in
-          let known = M.add own (layout, parts) known in
-          match found with
+          let parts = Option.value (M.find_opt own known) ~default:M.empty in
+          match () with
           (* Never reached: `Flat` leaves such a read where the number of an alternative says which one it is, and not the case. Whoever takes `own` apart would
              look for this word among those of the case that is there. *)
           | _ when case <> None && case <> Some (Int64.of_int layout.case) -> t.gone <- t.gone + 1; Stop no_test
-          (* And two cases with the same number, of two types: a value that travels as its words has an Option in this word in one case, and something else in another. *)
-          | Some (other, _) when other.size <> layout.size || other.refs <> layout.refs -> t.gone <- t.gone + 1; Stop no_test
           | _ when M.mem i parts -> share t is known (M.add v (M.find i parts) names) b
           | _ when not (is_ref layout i || Table.mem t.early v) -> Let (v, Part (x, i, layout), share t is known names b)
-          | _ -> Let (v, Part (x, i, layout), share t is (M.add own (layout, M.add i v parts) known) names b))
+          | _ -> Let (v, Part (x, i, layout), share t is (M.add own (M.add i v parts) known) names b))
       | _ -> Let (v, share t is known names part, share t is known names b))
   | Let (v, a, b) ->
       let a = share t is known names a in
@@ -241,7 +237,16 @@ let rec share t is known names e =
       in
       (match unfold a with Some e -> e | None -> Let (v, a, share t is known names b))
   | Many (vs, a, b) -> Many (vs, share t is known names a, share t is known names b)
-  | Sure (vs, a) -> Sure (vs, share t is known names a)
+  (* As a test for this case does. A word of a value that travels as its words is an array in one case and a tuple in another one. So an arm that is never reached has to
+     go away as a whole: a read that is left there would get the name of what the word is here, and `in_front` and `apart` would bring it in front of the arm (bn-3oaw). *)
+  | Sure (s, a) -> (
+      match s.tested with
+      | None -> Sure (s, share t is known names a)
+      | Some (v, n) -> (
+          let what = code (Option.value (M.find_opt v names) ~default:v) whole in
+          match M.find_opt what is with
+          | Some other when other <> n -> t.gone <- t.gone + 1; Stop no_test
+          | _ -> Sure (s, share t (M.add what n is) known names a)))
   | If (a, b, c) -> (
       let a = share t is known names a in
       let found = facts a in
@@ -303,9 +308,9 @@ let in_front t e =
         let b, in_b, inner_b = go b in
         let in_b = without v in_b in
         (before in_a in_b (Let (v, a, b)), both in_a in_b, S.union inner_a inner_b)
-    | Sure (vs, a) ->
+    | Sure (s, a) ->
         let a, reads, inner = go a in
-        (Sure (vs, a), List.fold_left (fun reads v -> without v reads) reads vs, inner)
+        (Sure (s, a), List.fold_left (fun reads v -> without v reads) reads s.words, inner)
     | Many (vs, a, b) ->
         let a, in_a, inner_a = go a in
         let b, in_b, inner_b = go b in
@@ -376,9 +381,9 @@ let early t e =
         let a, in_a = go a in
         let b, in_b = go b in
         (Block (l, a, b), both in_a in_b)
-    | Sure (vs, a) ->
+    | Sure (s, a) ->
         let a, reads = go a in
-        (Sure (vs, a), List.fold_left (fun reads v -> M.remove v reads) reads vs)
+        (Sure (s, a), List.fold_left (fun reads v -> M.remove v reads) reads s.words)
     | Return a ->
         let a, reads = go a in
         (Return a, reads)
@@ -530,7 +535,7 @@ let rec annotate t labels e =
         (S.union first.uses (without v rest.uses))
         (S.union (through rest.taken) (S.union first.taken (without v rest.taken)))
         (S.union first.makes rest.makes)
-  | Sure (vs, a) ->
+  | Sure ({ words = vs; _ }, a) ->
       List.iter (fun v -> Table.replace t.unsure v ()) vs;
       let a = annotate t labels a in
       { a with d = NSure (vs, a) }

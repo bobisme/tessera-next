@@ -1,7 +1,7 @@
 == a word of a case is looked into before the case is known
 src/flat.ml
---   if layout.always || named = [] then e else Sure (named, e)
-++   if true || layout.always || named = [] then e else Sure (named, e)
+--   if layout.always || named = [] then e else Sure ({ words = named; tested }, e)
+++   if true || layout.always || named = [] then e else Sure ({ words = named; tested }, e)
 
 == the counting does not care whether a word is sure
 src/memory.ml

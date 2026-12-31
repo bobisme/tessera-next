@@ -28,11 +28,6 @@ src/memory.ml
 --         | Let (w, x, y) -> Option.map (fun e -> Let (w, x, e)) (unfold y)
 ++         | Let (w, x, y) when false -> Option.map (fun e -> Let (w, x, e)) (unfold y)
 
-== known case: two shapes of one value on the same way
-src/memory.ml
---           | Some (other, _) when other.size <> layout.size || other.refs <> layout.refs ->
-++           | Some (other, _) when false && other.size <> layout.size ->
-
 == known case: whoever knows the case still reads a word of another one
 src/memory.ml
 --           | _ when case <> None && case <> Some (Int64.of_int layout.case) -> t.gone
@@ -57,3 +52,13 @@ src/flat.ml
 src/flat.ml
 --     Array.length words = layout.size - from && go 0
 ++     Array.length words = layout.size - from && (go 0 || true)
+
+== known case: a word that was read does not say which case it is of
+src/flat.ml
+--   let tested = match all with Var tag :: _ -> Some
+++   let tested = match all with Var tag :: _ when false -> Some
+
+== known case: whoever knows the case keeps the arm for another one of a value in words
+src/memory.ml
+--           | Some other when other <> n -> t.gone
+++           | Some other when false && other <> n -> t.gone
