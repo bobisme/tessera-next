@@ -22,6 +22,9 @@ let words_cases =
     ([ "over" ], "LimitExceeded: a line, or a file that is read or written whole, may have at most 8 MiB\n(code 1)");
     ([ "bad" ], "InvalidText\n(code 1)");
     ([ "bytes"; "bad" ], "[61, ff]\n(code 0)");
+    ([ "all"; "two" ], "one\ntwo\n\n\xc3\xa9\n1\n2\nBadLine(3)\n(code 1)");
+    ([ "all"; "bad" ], "InvalidText\n(code 1)");
+    ([ "all"; "nothing there" ], "NotFound\n(code 1)");
     ([ "pieces"; "bad" ], "1 Some(2) 8dd06b5ab6b594257e41b7d8dd440a4062eddc67fdab5c13b4dc300176896f6e\n(code 0)");
     ([ "pieces"; "empty" ], "0 None e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n(code 0)");
     ([ "pieces"; "wide" ], "4 Some(3389) 2287d207f24a941ff3b56c04c8a25ad56b63e3023207b3bb5b4ac0c9869d74be\n(code 0)");
@@ -44,13 +47,14 @@ let programs_with_words () =
     [
       Build.execute plain [ "a \"b\"\n" ];
       shell "\"$0\" \"$1\" > /dev/full";
+      shell "\"$0\" all \"$1\" > /dev/full";
       shell "\"$0\" quiet 2>&-; echo $?; \"$0\" 2> /dev/full; echo $?";
       (* It starts when nobody reads any more, however long that takes. *)
       shell "{ while (echo) 2> /dev/null; do sleep 0.01; done; \"$0\" \"$1\"; echo \"code $?\" >&2; } | true";
     ]
   in
   words where ~words_files "words.tes" words_cases ~others
-    "this program takes no words, but got \"a \\\"b\\\"\\n\"\n(code 2)\nDiskFull\n(code 1)\n3\n2\n(code 0)\nClosed\ncode 1\n(code 0)";
+    "this program takes no words, but got \"a \\\"b\\\"\\n\"\n(code 2)\nDiskFull\n(code 1)\nDiskFull\n(code 1)\n3\n2\n(code 0)\nClosed\ncode 1\n(code 0)";
   words where ~words_files "loops.tes"
     [
       ([], "(code 0)");
@@ -58,6 +62,8 @@ let programs_with_words () =
       ([ "loud"; "a"; "stop"; "b" ], "a!\n  a\nstopped at 1\n(code 1)");
       ([ "Loud"; "a" ], "\"Loud\" is none of plain, loud\n(code 2)");
     ] "";
+  words where ~words_files "print_kinds.tes"
+    [ ([], "0\n0\n1\nErr(Bad(1)) true false Err(Bad(2)) true Err(Bad(9))\nbad 1\nida\nErr(Table(line 3: the header has 2 cells, this row 1))\n0\nBad(1)\n(code 1)") ] "";
   words where ~words_files "never_fails.tes" [ ([], "a\n(code 0)") ] ""
 
 let odd_input () =

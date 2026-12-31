@@ -2495,6 +2495,21 @@ pub io.print(line: String) → Result Unit IOError
     0 → Ok(())
     number → Err(io.error(number))
 
+## Prints each line as soon as it is there, until the first error. A program gives it the stream alone: the errors of the result are those of the stream and IOError, and calls.ml
+## hands over how both become one of these.
+pub io.printAll(lines: Stream String e, written: IOError → f, read: e → f) → Result Unit f
+  uses stdout
+  ← io.printFrom(lines.state, lines.next, written, read)
+
+io.printFrom(state: String, next: String → StreamNext String e, written: IOError → f, read: e → f) → Result Unit f
+  uses stdout
+  ← match next(state)
+    Item(line, rest) → match io.print(line)
+      Ok(_) → io.printFrom(rest, next, written, read)
+      Err(why) → Err(written(why))
+    End → Ok(())
+    Failed(why) → Err(read(why))
+
 # The text waits in the runtime until fs.loaded takes it, once.
 fs.load(path: String) → I64
   uses fs.read

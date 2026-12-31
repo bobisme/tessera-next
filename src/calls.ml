@@ -104,6 +104,7 @@ let open_signature env pos (f : signature) =
 (* A function that is not called but handed on. *)
 let as_value env want pos (f : signature) =
   if f.id = Impossible.id then error pos "impossible is called at the place that cannot be reached, as in _ ↦ impossible(\"there is no such line\")";
+  if f.id = "io.printAll" && not env.in_library then error pos "std.io.printAll is called with its stream, as in std.io.printAll(lines)?";
   let global, params, result = open_signature env pos f in
   let ty = Fun (params, result) in
   expect pos want ty;
@@ -157,7 +158,37 @@ let apply_opened env want pos f (global, params, result) early arguments =
           { swapped with e = T.Let ({ T.p = T.PName own; pty = key.ty }, key, swapped) }
       | _ -> call global params arguments)
 
+(* std.io.printAll(lines): its errors are those of the stream and IOError, which no signature can say as long as a type parameter cannot stand among several kinds. *)
+let print_all env want pos f arguments =
+  let global, params, result = open_signature env pos f in
+  let arguments = fill env pos (short ~file:env.world.file f.id) [ List.hd params ] arguments in
+  let io_error = Con ("IOError", []) in
+  let read = match List.map look params with [ _; _; Fun ([ read ], _) ] -> read | _ -> failwith "std.io.printAll" in
+  (* Stream.from(names) fits all errors. *)
+  if is_unknown read then ignore (unify read io_error);
+  if is_open read then error pos "the errors of this stream are not known here as a whole, only %s; write its type in front, as in rows: Stream String IOError ← …" (show read);
+  (match variables read with
+  | name :: _ -> error pos "std.io.printAll adds IOError to the errors of its stream, and that is not built yet where these can be any type, as %s here; say in the signature which they are" name
+  | [] -> ());
+  let all =
+    match match kinds_in env read with [] -> [ read ] | some -> some with
+    | [ one ] when look one = io_error -> io_error
+    | some when List.exists (fun one -> look one = io_error) some -> read
+    | some -> Type_names.kinds env.world (List.map (fun one -> (pos, one)) (io_error :: some))
+  in
+  let into ty =
+    let own = made "why" in
+    let why = { T.e = T.Local own; ty; pos } in
+    { T.e = T.Lambda ([ ({ T.p = T.PName own; pty = ty }, ty) ], if look all = look ty then why else into_kinds env pos all why); ty = Fun ([ ty ], all); pos }
+  in
+  let given = match look result with Con ("Result", [ _; given ]) -> given | _ -> failwith "std.io.printAll" in
+  ignore (unify given all);
+  expect pos want result;
+  { T.e = T.Call ({ T.e = global; ty = Fun (params, result); pos }, arguments @ [ into io_error; into read ]); ty = result; pos }
+
 let apply env want pos f arguments =
+  if f.id = "io.printAll" && not env.in_library then print_all env want pos f arguments
+  else
   let ((_, _, result) as opened) = open_signature env pos f in
   let early = hint want result in
   apply_opened env want pos f opened early arguments

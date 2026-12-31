@@ -21,7 +21,7 @@
 | a function of your own as a condition: `where area(s) → F64` | hand it over: `totalArea(shapes, area)` |
 | patterns for lines: `p"{name: String}"` | `match words(line)`, `split`, `stripPrefix` |
 | `std.random.keys`, and a text as a label in `std.random.derive` | `std.random.split`, and a number as the label |
-| `std.io.lines`, `std.io.readText`, `std.io.printAll`, `std.fs.writeLines`, `Stream.cancel`, and more for streams: the section about them says what there is | go through the lines of a file, or keep them in an array |
+| `std.io.lines`, `std.io.readText`, `std.fs.writeLines`, `Stream.cancel`, and more for streams: the section about them says what there is | go through the lines of a file, or keep them in an array |
 | `std.fs.readAt`; single bytes of a `Bytes`, and a way from it to a text | `std.fs.chunks` reads any file in pieces, from its beginning |
 | `r"[a-z]+"`, a text in which a backslash is an ordinary character | `"\\d"`, with `\` written twice |
 | a main with other parameters than one text, which reads them as JSON | `main(input: String) → String`, and `(Array I64).fromJson(input)` |
@@ -1200,7 +1200,7 @@ std.fs.chunks(path, size) → Stream Bytes IOError itself     # any file, also o
 std.fs.writeLines(path, lines: Stream String e)                            # Err: IOError | e. The old file stays until all is written;
                                         # the new one keeps its permissions
 # std.io
-std.io.print(line)                  std.io.printAll(lines: Stream String e)
+std.io.print(line)                  std.io.printAll(lines: Stream String e)    # Err: IOError | e. Each line as soon as it is there
 std.io.printError(line)                 # to stderr
 std.io.readText() → String          std.io.lines() → Stream String IOError itself
 ```

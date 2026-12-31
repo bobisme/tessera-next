@@ -26,6 +26,11 @@ main() → Result Unit (std.cli.Exit | IOError | Problem)
       found ← map(std.fs.chunks(path, 65537), length) → toArray?
       sum ← std.hash.sha256(std.fs.chunks(path, 1000))?
       std.io.print(f"{length(found)} {last(found)} {sum}")
+    ["all", path] →
+      std.fs.lines(path) → std.io.printAll?
+      std.io.printAll(Stream.from(["", "é"]))?
+      numbers ← Stream.unfold(1, i ↦ if i = 3 then Err(Problem.BadLine(i)) else Ok(Some((f"{i}", i + 1))))
+      std.io.printAll(numbers)
     ["bytes", path] → std.io.print(f"{toArray(std.fs.chunks(path, 1))?}")
     [first, ..rest] →
       n ← show(first)?

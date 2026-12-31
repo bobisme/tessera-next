@@ -1,0 +1,37 @@
+# The errors of std.io.printAll belong to a type that the whole program shares: (IOError | Problem) is the same everywhere.
+
+type Problem ← Bad(I64) | Few
+
+numbers(till: I64) → Stream String Problem ←
+  Stream.unfold(0, i ↦ if i = till then Err(Problem.Bad(i)) else Ok(Some((f"{i}", i + 1))))
+
+unrelated(i: I64) → Result Unit (IOError | Problem) ← Err(Problem.Bad(i))
+
+last(till: I64) → Result Unit (IOError | Problem)
+  uses stdout
+  ← std.io.printAll(numbers(till))
+
+handed(till: I64) → Result Unit (IOError | Problem)
+  uses stdout
+  ←
+  numbers(till) → std.io.printAll?
+  Ok(())
+
+rowsOf(text: Array String) → Result Unit (IOError | std.csv.RowsError IOError)
+  uses stdout
+  ←
+  rows: Stream std.csv.Row (std.csv.RowsError IOError) ← std.csv.rows(Stream.from(text), ["name"])
+  std.io.printAll(rows → map(row ↦ row.cells[0]))
+
+main() → Result Unit (IOError | Problem)
+  uses stdout
+  ←
+  (a, b) ← (last(1), handed(2))
+  std.io.print(f"{a} {a = unrelated(1)} {a = unrelated(2)} {b} {b = unrelated(2)} {unrelated(9)}")?
+  std.io.print(
+    match a
+      Err(Problem.Bad(n)) → f"bad {n}"
+      _ → "something else"
+  )?
+  std.io.print(f"{rowsOf(["name,age", "ida,1", "b"])}")?
+  std.io.printAll(numbers(1))

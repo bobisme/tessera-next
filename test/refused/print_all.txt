@@ -1,0 +1,40 @@
+== the errors of the result are those of the stream and IOError
+type Problem ← Blank | Long
+a(lines: Stream String Problem) → Result Unit (IOError | Problem)
+  uses stdout
+  ← std.io.printAll(lines)
+b(lines: Stream String Problem) → Result Unit Problem
+  uses stdout
+  ← std.io.printAll(lines)
+c(lines: Stream String IOError) → Result Unit (IOError | Problem)
+  uses stdout
+  ← std.io.printAll(lines)
+-- 7:5: expected Result Unit Problem, got Result Unit (IOError | Problem)
+
+== a stream whose errors nobody knows
+a(lines: Stream String e) → Result Unit IOError
+  uses stdout
+  ← mapErr(std.io.printAll(lines), _ ↦ IOError.Closed)
+-- 3:12: std.io.printAll adds IOError to the errors of its stream, and that is not built yet where these can be any type, as e here; say in the signature which they are
+
+== not handed on, not with what the library adds, and not without the effect
+a(all: Array (Stream String IOError)) → Result (Array Unit) IOError
+  uses stdout
+  ← tryMap(all, std.io.printAll)
+b(lines: Stream String IOError) → Result Unit IOError
+  uses stdout
+  ← std.io.printAll(lines, x ↦ x, x ↦ x)
+-- 3:17: std.io.printAll is called with its stream, as in std.io.printAll(lines)?
+-- 6:5: std.io.printAll takes 1 arguments, not 3
+
+== without its effect
+a(lines: Stream String IOError) → Result Unit IOError ← std.io.printAll(lines)
+-- 1:57: std.io.printAll uses stdout, so a does too; its signature needs 'uses stdout'
+
+== a stream of which only a part of the errors is known
+a(text: Array String) → Result Unit (IOError | std.csv.RowsError IOError)
+  uses stdout
+  ←
+  rows ← std.csv.rows(Stream.from(text), ["name"])
+  std.io.printAll(rows → map(row ↦ row.cells[0]))
+-- 5:3: the errors of this stream are not known here as a whole, only std.csv.RowsError _; write its type in front, as in rows: Stream String IOError ← …

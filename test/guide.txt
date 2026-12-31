@@ -625,11 +625,9 @@ older(time: std.time.Timestamp) → Bool
   ← time < std.time.now()
 -- good
 
-== not built, `std.io.readText`, `std.io.printAll`: the input, and a stream to the screen
+== not built, `std.io.readText`: the input
 input() → Result String IOError ← std.io.readText()
-show(xs: Array String) → Result Unit IOError ← std.io.printAll(Stream.from(xs))
 -- 1:35: there is no std.io.readText, or it is not built yet
--- 2:48: there is no std.io.printAll, or it is not built yet
 
 == not built, `Stream.cancel`: a stream that nobody uses
 none(path: String) → Unit

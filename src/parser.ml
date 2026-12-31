@@ -466,7 +466,13 @@ let at_member p =
   &&
   let i = behind_brackets p in
   let token i = p.tokens.(min i (Array.length p.tokens - 1)).token in
-  token i = SIGN "." && match token (i + 1) with LOWER ("fromJson" | "fromJsonStrict" | "fromCsv" | "fromCsvStrict" | "fromCsvRows") -> true | _ -> false
+  (* As for every other value, the point may stand on the next line only where that goes on with this one: not behind match (Array Sale). *)
+  let is_seen () =
+    let here = p.i in
+    p.i <- i;
+    Fun.protect (fun () -> is p ".") ~finally:(fun () -> p.i <- here)
+  in
+  token i = SIGN "." && is_seen () && match token (i + 1) with LOWER ("fromJson" | "fromJsonStrict" | "fromCsv" | "fromCsvStrict" | "fromCsvRows") -> true | _ -> false
 
 let member p =
   let at = pos p in

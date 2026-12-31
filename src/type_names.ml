@@ -162,6 +162,8 @@ and kinds world all =
     | [] -> ()
   in
   twice all;
+  (* The table outlives this function, so no part may be one that was found out here: later nobody would know what it stands for. *)
+  let all = List.map (fun (pos, ty) -> (pos, substitute [] ty)) all in
   let exact (_, ty) = show ~exact:true ty in
   (match List.find_opt (fun (_, ty) -> variables ty <> []) all with
   | Some (pos, _) -> error pos "a type parameter among several kinds of errors is not built yet"

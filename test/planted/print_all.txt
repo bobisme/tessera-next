@@ -1,0 +1,14 @@
+== std.io.printAll takes a broken stream for its end
+lib/prelude.tes
+--     Failed(why) → Err(read(why))
+++     Failed(_) → Ok(())
+
+== std.io.printAll goes on where nobody can print any more
+lib/prelude.tes
+--       Err(why) → Err(written(why))
+++       Err(_) → io.printFrom(rest, next, written, read)
+
+== std.io.printAll leaves a type in the table that nobody can read later
+src/type_names.ml
+--   let all = List.map (fun (pos, ty) -> (pos, substitute [] ty)) all in
+++   let all = List.map (fun (pos, ty) -> (pos, ty)) all in

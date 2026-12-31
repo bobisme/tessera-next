@@ -132,3 +132,12 @@ write(rows: Array Row) → String ← toCsv(rows)
 two(rows: Array Two) → String ← toCsv(rows)
 -- 4:35: toCsv does not work for Row: field kind: a word of Kind has \r\n in it, and a table gives \n back for that
 -- 5:33: toCsv does not work for Two: the name of the field "a\r\nb" has \r\n in it, and a table gives \n back for that
+
+== behind match a point on the next line belongs to no value, also behind a type in brackets
+type Row ← ⟨a: I64, b: I64⟩
+f(text: String) → I64 ←
+  match (Array Row)
+        .fromCsv(text)
+    Ok(rows) → length(rows)
+    Err(_) → 0
+-- 3:16: expected , or ), found Row
