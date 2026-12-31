@@ -118,9 +118,7 @@ test "a library function"
 -- upper(text) >> lower(text): run - - -
 -- quotient(7, 2) >> remainder(7, 2): - run - -
 -- (["Ab"], upper) >> (["Ab"], lower): - - run -
--- # own >> reverse(xs: Array I64) → Array I64 ← xs: - - - run
--- # own >> reverse(xs: Array String) → Array String ← xs: - - - -
--- # own >> upper(t: String) → String ← t: run - run -
+-- # own >> reverse(n: I64) → I64 ← -n: - - - -
 
 == code that follows from a type; a test that compares also has the text of the type, for its message
 type Sale ← ⟨amount: I64, note: Option String⟩

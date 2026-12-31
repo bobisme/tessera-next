@@ -210,6 +210,13 @@ pub resultIntoKinds(scope: Scope, state: State, at: Place, good: Type, bad: Type
   arms ← [arm(value.ty, 0, own, good, ok), arm(value.ty, 1, error, from, failed)]
   Ok(((⟨shape: typed.ExprShape.Match(value, arms), ty: if handOn then good else all, at⟩, true), state))
 
+## A Result that was looked at before anybody knew that several kinds of errors are wanted.
+pub settle(scope: Scope, state: State, want: Type, value: Expr) → Result (Expr, State) Mistake ← match (look(state.store, want), look(state.store, value.ty))
+  (Con("Result", [good, bad]), Con("Result", _)) if ¬isEmpty(kindsIn(state.store, bad)) →
+    ((changed, _), state) ← resultIntoKinds(scope, state, value.at, good, bad, value, false)?
+    Ok((changed, state))
+  _ → Ok((value, state))
+
 # ---------------------------------------------------------------- tests
 
 here: Place ← ⟨line: 1, column: 1, ..⟩

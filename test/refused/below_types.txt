@@ -278,7 +278,7 @@ pub type Money ← Cents(I64)
 use self.report (size, half)
 === report.tes
 use self.money
-pub size(m: Array money.Money) → I64 ← 1
+pub size(m: (money.Money, I64)) → I64 ← 1
 pub half: I64 → I64 ← _ ↦ 1
 === money.tes
 pub type Money ← Cents(I64)
@@ -287,16 +287,16 @@ pub type Money ← Cents(I64)
 -- good
 
 == a function of a module that takes everything is not there, but one behind use for every type
-use self.report (size, half)
+use self.report (half, third)
 use self.money
 === report.tes
-pub size(m: a) → I64 ← 1
-pub half(m: Array a) → I64 ← 1
+pub half(m: a) → I64 ← 1
+pub third(m: Array a) → I64 ← 1
 === money.tes
 pub type Money ← Cents(I64)
-  pub size(m: Money) → I64 ← 2
   pub half(m: Money) → I64 ← 2
--- 1:18: size takes a value of type money.Money, and so does money.Money.size below that type, so size(…) could mean either; write 'use self.report' and then report.size
+  pub third(m: Money) → I64 ← 2
+-- 1:18: half takes a value of type money.Money, and so does money.Money.half below that type, so half(…) could mean either; write 'use self.report' and then report.half
 
 == a function of the library with the name of an own type
 type Set ← S(I64)

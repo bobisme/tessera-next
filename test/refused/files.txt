@@ -629,3 +629,13 @@ pub type Score ← ⟨points: I64, most: I64⟩
 type Hidden ← ⟨points: I64⟩
   requires points ≤ 9
 -- 4:5: Hidden has no pub in score.tes, so other files cannot use it
+
+== the name in front says which type a record has, also beside an imported function for another one
+use self.lib (size)
+type Q ← ⟨x: I64⟩
+  size(q: Q) → String ← f"{q.x}"
+f() → I64 ← size(Q⟨x: 5⟩)
+=== lib.tes
+pub type P ← ⟨x: I64⟩
+pub size(p: P) → I64 ← p.x
+-- 4:13: expected I64, got String

@@ -260,12 +260,12 @@ f(p: P, grid: Array (Array F64)) → Array (Array F64)
 type Bag ← Bag(I64)
   Bag(a) × (k: Array F64) → Array F64 ← map(k, x ↦ x × F64.from(a))
   (k: I64) × Bag(a) ← Bag.Bag(a × k)
-any(x: a) → a ← x
+same(x: a) → a ← x
 type Row ← Row(F64)
   Row(a) × (k: Array F64) → Array F64 ← a × k
 a(b: Bag, xs: Array F64) → Array F64 ← b × xs
-b(r: Row) → Array F64 ← r × any([1, 2])
-c(r: Row) → Array F64 ← r × any([[1.0], [2.0]])
+b(r: Row) → Array F64 ← r × same([1, 2])
+c(r: Row) → Array F64 ← r × same([[1.0], [2.0]])
 -- 8:29: expected Array F64, got I64
 -- 9:27: expected F64, got Array F64
 
@@ -285,9 +285,9 @@ g(n: I64) → Result Unit String ← okIf(n > 0, "a", "b")
 == the wanted type helps a call beside a line for a whole array
 type Row ← Row(F64)
   Row(a) × (k: Array F64) → Array F64 ← a × k
-any(x: a) → a ← x
-a(r: Row) → Array F64 ← r × any([1, 2])
-b(r: Row) → Array (Array F64) ← r × any([[1.0], [2.0]])
+same(x: a) → a ← x
+a(r: Row) → Array F64 ← r × same([1, 2])
+b(r: Row) → Array (Array F64) ← r × same([[1.0], [2.0]])
 -- good
 
 == 40 steps beside a line for a whole array: a mistake in the innermost one, and a right program (each look with a hint doubled or tripled the time)
@@ -297,3 +297,24 @@ id(x: a) → a ← x
 f(p: Q) → Array F64 ← id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × id(p × missing))))))))))))))))))))))))))))))))))))))))
 i(p: Q, g: Array (Array F64)) → Array (Array F64) ← p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then g else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g) else g)
 -- 4:303: there is no value missing
+
+== too many looks inside of each other: where they end hangs on how each kind of look is counted
+type Q ← Q(F64)
+  Q(a) × (k: Array F64) → Array F64 ← a × k
+id(x: a) → a ← x
+a(p: Q, g: Array (Array F64)) → (Array (Array F64), Array F64)
+  ← (p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then g else g) else g) else g) else g) else g) else g) else g) else g), p × id([1]))
+b(p: Q, g: Array (Array F64)) → (Array (Array F64), Array F64)
+  ← (p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then g else g) else g) else g) else g) else g) else g) else g) else g) else g), p × id([1]))
+c(p: Q, g: Array (Array F64)) → (Array (Array F64), Array F64)
+  ← (p × (if length(p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then p × (if true then g else g) else g) else g) else g) else g) else g) else g) else g)) > 0 then g else g), p × id([1]))
+-- 7:247: too many calls inside each other to find out which functions are meant; give this value a name and a type on a line of its own
+
+== a constant that is looked at for the first time while something is tried out keeps its whole type
+type Q ← Q(F64)
+  Q(a) × (k: Array F64) → Array F64 ← a × k
+f(p: Q) → Array F64 ← p × (if true then numbers else numbers)
+g() → Array String ← numbers
+numbers ← [4, 5]
+-- 3:28: expected Array F64, got I64
+-- 4:22: expected Array String, got Array I64

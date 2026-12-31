@@ -5,8 +5,8 @@ type Problem ← BadLine(I64) | Empty
 type Lost ← Lost(String)
 
 open(path: String) → Result String IOError ← if path = "" then Err(IOError.NotFound) else Ok(path)
-number(text: String) → Result I64 Problem ← mapErr(I64.parse(text), length(text))
-mapErr(x: Result I64 NumberError, line: I64) → Result I64 Problem ← match x
+number(text: String) → Result I64 Problem ← inLine(I64.parse(text), length(text))
+inLine(x: Result I64 NumberError, line: I64) → Result I64 Problem ← match x
   Ok(n) → Ok(n)
   Err(_) → Err(Problem.BadLine(line))
 

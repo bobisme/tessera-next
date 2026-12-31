@@ -200,7 +200,7 @@ let judge ?(words = []) name text inputs =
           in
           Hashtbl.iter own (Hashtbl.copy program.functions))
 
-let forms = [ "whole"; "guard"; "row"; "failing"; "fromStart"; "steps"; "swapped"; "over"; "round"; "ahead"; "fromEmpty"; "middle"; "relatives"; "flat"; "pairs"; "states"; "turning"; "lastOne"; "summed"; "rounds"; "main"; "hole"; "map"; "nothingLikeIt" ]
+let forms = [ "whole"; "guard"; "row"; "failing"; "fromStart"; "steps"; "swapped"; "over"; "round"; "ahead"; "fromEmpty"; "middle"; "relatives"; "flat"; "twoOf"; "states"; "turning"; "lastOne"; "summed"; "rounds"; "main"; "hole"; "map"; "nothingLikeIt" ]
 
 (* Its very words, for the forms in which programs copy. Not in the usual suite, which has no room for it: 200 M instructions. And what it says of the library. *)
 let words folder (file, names) =

@@ -35,17 +35,17 @@ f(n: I64) → I64 ← if Hour.from(n) is Some(d) then day(d) else 0
 -- 4:55: day wants d: Day, which is [1..=7]; nothing says that 1 ≤ d ≤ 7, and d is 0 to 23. Say it in front of this, as in: guard 1 ≤ d ≤ 7 else …
 
 == n of [n + 1] needs an item
-last(xs: Array a [n + 1]) → a ← xs[n]
+end(xs: Array a [n + 1]) → a ← xs[n]
 two(xs: Array I64 [n + 2]) → I64 ← xs[n] + xs[n + 1]
-a(xs: Array I64) → I64 ← last(xs)
+a(xs: Array I64) → I64 ← end(xs)
 b(xs: Array I64) → I64 ← if isEmpty(xs) then 0 else two(xs)
-c(xs: Array I64) → I64 ← last([])
+c(xs: Array I64) → I64 ← end([])
 both(xs: Array I64 [n + 1], ys: Array I64 [n + 2]) → I64 ← xs[n] + ys[n + 1]
 d(xs: Array I64) → I64 ← if length(xs) > 5 then both(xs, xs) else 0
 e(xs: Array a [n + 1]) → Array a [n] ← xs
--- 3:31: last wants xs: Array a [n + 1]; nothing says that 1 ≤ length(xs). Say it in front of this, as in: guard 1 ≤ length(xs) else …
+-- 3:30: end wants xs: Array a [n + 1]; nothing says that 1 ≤ length(xs). Say it in front of this, as in: guard 1 ≤ length(xs) else …
 -- 4:57: two wants xs: Array I64 [n + 2]; nothing says that 2 ≤ length(xs). Say it in front of this, as in: guard 2 ≤ length(xs) else …
--- 5:26: last wants xs: Array a [n + 1], but length(xs) = 0
+-- 5:26: end wants xs: Array a [n + 1], but length(xs) = 0
 -- 7:58: both wants ys: Array I64 [n + 2], but length(xs) is at least 6
 -- 8:40: e gives back Array a [n], but length(xs) is at least 1
 

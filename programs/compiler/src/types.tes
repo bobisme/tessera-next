@@ -101,16 +101,16 @@ pub opaque type Store ← ⟨slots: Array Slot⟩
   pub exact(store: Store, ty: Type) → String ← shown(store, ty, name ↦ name)
 
   shown(store: Store, ty: Type, name: String → String) → String ←
-    all(parts: Array Type) → String ← join(map(parts, part ↦ shown(store, part, name)), ", ")
+    listed(parts: Array Type) → String ← join(map(parts, part ↦ shown(store, part, name)), ", ")
     match look(store, ty)
       Var(own) → own
       Con(own, _) if isKinds(own) → name(own)
       Con(own, parts) → join([name(own), ..map(parts, part ↦ shownPart(store, part, name))], " ")
-      Tuple(parts) → f"({all(parts)})"
+      Tuple(parts) → f"({listed(parts)})"
       Fun(params, result) →
         before ← match map(params, look(store, _))
-          [Con(_, _) | Var(_) | Unknown(_)] → all(params)
-          _ → f"({all(params)})"
+          [Con(_, _) | Var(_) | Unknown(_)] → listed(params)
+          _ → f"({listed(params)})"
         f"{before} → {shownPart(store, result, name)}"
       Unknown(_) → "_"
 

@@ -85,6 +85,8 @@ let rec value t locals (e : expr) =
     | Local name -> Option.value (Names.find_opt name locals) ~default:Open
     | Constant name -> ( match t.constants with Some all when Hashtbl.mem all name ->
         let found : expr = Hashtbl.find all name in
+        (* For safety: a constant's text and the imports of its file count for those who use it anyway (Kept.header), and a function without pub cannot
+           stand in for one of the library since bn-2sew. *)
         t.looked found.pos.file;
         value t Names.empty found
       | _ -> Open)

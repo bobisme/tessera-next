@@ -2,11 +2,11 @@
 type Item ← ⟨price: I64, count: I64⟩
 total(items: Array Item) → I64 ← sum(map(items, i ↦ i.price × i.count))
 report(items: Array Item) → String ← f"total {total(items)}"
-size(items: Array Item) → String ← if total(items) > 1000000 then "large" else "small"
+inWords(items: Array Item) → String ← if total(items) > 1000000 then "large" else "small"
 -- i.price × i.count >> if i.price = 0 then i.count else i.price × i.count
 total gives something else for 37 of 123 inputs:
   total([⟨price: 0, count: 1⟩]) was 0, is 1
-  so do its callers: report, size
+  so do its callers: inWords, report
 -- i ↦ i.price × i.count >> item ↦ item.price × item.count
 no function differs that was there before
 -- i.price × i.count >> i.count × i.price
@@ -112,10 +112,10 @@ capped gives something else for 54 of 204 inputs:
   capped(1, 0) was 0, is 10
 
 == a stop instead of a value
-first(xs: Array I64) → I64 ← if length(xs) = 0 then 0 else xs[0]
+firstOf(xs: Array I64) → I64 ← if length(xs) = 0 then 0 else xs[0]
 -- if length(xs) = 0 then 0 else xs[0] >> xs[0]
-first gives something else for 1 of 103 inputs:
-  first([]) was 0, is stops: line 1: index 0 is out of bounds, the length is 0
+firstOf gives something else for 1 of 103 inputs:
+  firstOf([]) was 0, is stops: line 1: index 0 is out of bounds, the length is 0
 
 == no end, and too much
 down(n: I64) → I64 ← if n ≤ 0 then 0 else down(n - 1)
@@ -271,7 +271,7 @@ type Money ← Cents(I64)
   0 ← Money.Cents(0)
 total(ms: Array Money) → Money ← sum(ms)
 ordered(ms: Array Money) → Array Money ← sort(ms)
-count(ms: Array Money) → I64 ← length(ms)
+howMany(ms: Array Money) → I64 ← length(ms)
 -- a < b >> b < a
 Money.< gives something else for 80 of 103 inputs:
   Money.Cents(0) < Money.Cents(1) was true, is false

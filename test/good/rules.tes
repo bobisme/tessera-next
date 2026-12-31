@@ -89,10 +89,10 @@ test "lengths and limits"
   assert part(must(Span.make(⟨items: [1, 2, 3], from: 1, until: 3⟩))) = [2, 3]
   assert mapErr(Rgb.make(⟨r: 3, g: 256⟩), why ↦ f"{why}") = Err("g: I64[0..=255]") ∧ Rgb.make(⟨r: 3, g: 255⟩) is Ok(_)
   assert Own.make(3) is Some(_) ∧ Own.make(10) = None
-  table(names: Array String, values: Array I64, at: I64) → String ← match Table.make(⟨names, values, at⟩)
+  read(names: Array String, values: Array I64, at: I64) → String ← match Table.make(⟨names, values, at⟩)
     Ok(t) → f"{now(t)}"
     Err(why) → f"{why}"
-  assert table(["a", "b"], [1, 2], 1) = "2" ∧ table(["a", "b"], [1, 2], 2) = "0 ≤ at < n" ∧ table(["a", "b"], [1], 0) = "values: Array a [n]"
+  assert read(["a", "b"], [1, 2], 1) = "2" ∧ read(["a", "b"], [1, 2], 2) = "0 ≤ at < n" ∧ read(["a", "b"], [1], 0) = "values: Array a [n]"
 
 # ---- JSON ----
 type Team ← ⟨name: String, scores: Array Score, best: Option Score⟩

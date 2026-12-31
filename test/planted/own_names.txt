@@ -3,20 +3,6 @@ src/scope.ml
 -- let in_library_too env name = library_function env ("." ^ name) <> None || Lazy.force
 ++ let in_library_too env name = Lazy.force
 
-== one's own function is handed on for every type
-src/calls.ml
---   | Some f when fits f -> Some f
---   | Some _ as own
-++   | Some f when fits f || true -> Some f
-++   | Some _ as own
-
-== a hint is not tried when the argument alone is a mistake
-src/calls.ml
---           hints := before + looks_in env (fst mistake) first;
---           match hinted () with
-++           hints := before + looks_in env (fst mistake) first;
-++           match Error mistake with
-
 == a number that could be an F64 goes to the library
 src/calls.ml
 --   | Con ("F64", _), Con ("I64", _) | (Var _ | Unknown _), _ | _, Unknown _ -> true
@@ -32,12 +18,138 @@ src/calls.ml
 --       on_undo (swap_with (fun () -> Hashtbl.find_opt world.done_constants name) set None);
 ++       ignore set;
 
-== what the look without a hint learned stays known
-src/calls.ml
---               not_again !steps;
-++               steps := [];
-
 == a failed look counts as if everything in it had failed
 src/calls.ml
 --   match around e with Some n -> n | None -> all e
 ++   ignore around; all e
+
+== a name that the library has for the same type is not refused
+src/calls.ml
+--     | Some g when is_about key g -> also words
+++     | Some g when is_about key g -> None
+
+== a name that the library has below this type for something else is not refused
+src/calls.ml
+--     | Some _ -> has words key
+++     | Some _ -> None
+
+== an F64 beside a function for whole numbers is not refused
+src/calls.ml
+--     | None when key = "F64" && below "I64" <> None -> has words "I64"
+++
+
+== a function for a Bool beside one for any type is not refused
+src/calls.ml
+--     | None -> if of_any <> None && not (of_program env (Con (key, []))) then also words else None
+++     | None -> None
+
+== a type of one's own is not free beside a function for any type
+src/calls.ml
+--     | None -> if of_any <> None && not (of_program env (Con (key, []))) then also words else None
+++     | None -> if of_any <> None then also words else None
+
+== a tuple beside a function for any type is not refused
+src/calls.ml
+--       | Tuple _ -> if of_any = None then None else also "a tuple"
+++       | Tuple _ -> None
+
+== a function for any type beside one for some types is not refused
+src/calls.ml
+--           match List.sort compare (library_types_with env name) with key :: _ -> has any key
+++           match List.sort compare (library_types_with env name) with _ :: _ -> None
+
+== a local function is not refused
+src/expressions.ml
+--   List.iter is_alone (names_in b.target);
+++   List.iter is_alone [];
+
+== a local function is refused only if its type is known at once
+src/expressions.ml
+--     later env (fun () -> match look ty with Fun (first :: _, _) -> clash env pos name first ~instead:(own_name name) | _ -> ())
+++     (match look ty with Fun (first :: _, _) -> clash env pos name first ~instead:(own_name name) | _ -> ())
+
+== only a function with a name alone is refused, not one from a pattern
+src/expressions.ml
+--   List.iter is_alone (names_in b.target);
+++   if (match b.target.p with PName _ -> true | _ -> false) then List.iter is_alone (names_in b.target);
+
+== the name in front of a record does not say what it is
+src/calls.ml
+--   | Named (name, _, _) -> ( match
+++   | Named _ when true -> Look
+++   | Named (name, _, _) -> ( match
+
+== a case alone is a value, not a function
+src/calls.ml
+--       | Ok { parts = _ :: _; _ } when is_alone e -> Type (Fun ([], unit))
+++
+
+== a line that shows its type is not enough beside one that does not
+src/calls.ml
+--   let shows = function Type ty -> not (is_unknown ty
+++   let shows = function Type ty when false -> not (is_unknown ty
+
+== the second look for a value inside is made again for each one inside of it
+src/fit.ml
+--   | Some earlier when inside earlier.ty <> None && not !asks -> (
+++   | Some earlier when inside earlier.ty <> None -> (
+
+== a constant that holds a function is not refused
+src/definitions.ml
+--           one_meaning env name pos ~instead:another_name ~other:(own_name name);
+++           one_meaning env name pos ~instead:another_name;
+
+== a refused name of another file is said once more where it is used
+src/definitions.ml
+-- (if List.hd path = "self" then None else Some instead)
+++ (Some instead)
+
+== one's own function is meant for every type
+src/calls.ml
+--   if is_own then None else of_library env name first
+++   if is_own || name <> "" then None else of_library env name first
+
+== the library's is meant for a type that nobody knows yet
+src/calls.ml
+--     | Unknown _, _ | _, Var _ :: _
+++     | _, Var _ :: _
+
+== a whole number written out does not become the F64 of one's own
+src/calls.ml
+--   | Int _ -> Some i64
+++   | Int _ -> None
+
+== a calculation written out does not become the F64 of one's own
+src/calls.ml
+--   | Arithmetic (op, a, b) -> ( match (number a, number b) with Some a
+++   | Arithmetic (op, a, b) when false -> ( match (number a, number b) with Some a
+
+== a record written out for one's own type is looked at by its fields
+src/calls.ml
+--   | Record ((New | Defaults), _) when of_program env param -> Nothing
+++
+
+== only the first line of an if says what it is
+src/calls.ml
+--   | If (_, a, b) -> together (shown a) (shown b)
+++   | If (_, a, _) -> shown a
+
+== the lines of a match do not say what they are
+src/calls.ml
+--   | Match (_, arms) -> List.fold_left
+++   | Match (_, arms) when arms = [] -> List.fold_left
+
+== an error does not become one of several kinds for one's own function
+src/calls.ml
+--               let value = settle env want value in
+++
+
+== the first line of an if does not say the type of a record in the second
+src/calls.ml
+--   | Look, _ -> Look
+++   | Look, (Look | Type _) -> Look
+
+== a line that is impossible is looked at for its type
+src/calls.ml
+--   | Call ({ e = Name "impossible"; _ }, _) -> Type (fresh ())
+++

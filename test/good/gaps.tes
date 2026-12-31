@@ -8,8 +8,8 @@ contains(n: I64, digit: I64) → Bool ← n = digit
 checked(n: I64, limit: I64) → Result I64 (String | I64) ← if n > limit then Err(n) else Ok(n)
 limit(text: String) → Result I64 String ← if text = "" then Err("no limit") else Ok(length(text))
 
-# The ? belongs to all(...), and is asked also if there is no n.
-all(ns: Array I64, text: String) → Result (Array I64) String ← Ok(map(ns, minus(_, limit(text)?)))
+# The ? belongs to each(...), and is asked also if there is no n.
+each(ns: Array I64, text: String) → Result (Array I64) String ← Ok(map(ns, minus(_, limit(text)?)))
 within(ns: Array I64) → Result (Array I64) (String | I64) ← tryMap(ns, checked(_, 5))
 
 test "which function"
@@ -28,7 +28,7 @@ test "in a pipeline"
   assert ([[1], [2, 3]] → map(map(_, minus(_, 1))) → filter(contains(_, 0))) = [[0]]
 
 test "the other arguments are worked out once"
-  assert all([], "") = Err("no limit") ∧ all([5], "abc") = Ok([2])
+  assert each([], "") = Err("no limit") ∧ each([5], "abc") = Ok([2])
   k ← 3
   less ← minus(_, k × k)
   assert map([10, 20], less) = [1, 11]

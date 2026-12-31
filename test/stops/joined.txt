@@ -25,8 +25,8 @@ main(input: String) → String ←
 
 == so would a ? in a later argument
 start(n: I64) → Result I64 String ← if n = 0 then Err("none") else Ok(n)
-all(xs: Array I64) → Result I64 String ← Ok(fold(map(xs, x ↦ 6 // x), start(length(xs) - 1)?, (t, x) ↦ t + x))
-main(input: String) → String ← f"{all([length(input)])}"
+added(xs: Array I64) → Result I64 String ← Ok(fold(map(xs, x ↦ 6 // x), start(length(xs) - 1)?, (t, x) ↦ t + x))
+main(input: String) → String ← f"{added([length(input)])}"
 -- stopped: line 2: division by zero
 
 == an item that filter leaves out has been worked out

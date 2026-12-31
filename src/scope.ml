@@ -90,8 +90,8 @@ let finish env =
 
 let local_count = ref 0
 
-(* How often a first argument was looked at with a hint, in this definition. Such looks inside each other can double at each step.
-   Not a Mistake, since no attempt may catch it: the library's function would be taken in place of one's own. *)
+(* How often the right side of an operator was looked at with a hint, in this definition. Such looks inside each other can double at each step.
+   Not a Mistake, since no attempt may catch it. *)
 let hints = ref 0
 let most_hints = 5000
 

@@ -35,7 +35,7 @@ placed(items: Array Item) → Array Item ← map(enumerate(items[].stock), ((i, 
 # Sums and loops: what is true in front of a step is true behind it.
 total(items: Array Item) → I64[0..] ← sum(items[].stock)
 sums(rows: Array (Array Item)) → I64[0..] ← sum(map(rows, row ↦ sum(row[].stock)))
-count(xs: Array I64) → I64[0..] ← fold(xs, 0, (n, _) ↦ n + 1)
+counted(xs: Array I64) → I64[0..] ← fold(xs, 0, (n, _) ↦ n + 1)
 least(items: Array Item) → I64[1..] ← fold(items, 1, (n, i) ↦ n + i.stock)
 inPair(xs: Array I64) → I64[0..] ←
   (n, m) ← fold(xs, (0, 1), ((n, m), x) ↦ (n + 1, m × x))
@@ -76,7 +76,7 @@ test "items"
   assert again(checked([1, 2]))[].stock = [1, 2] ∧ checked([1, 101]) = [] ∧ byName([2, 3, 1, 4]) = 5 ∧ same([4, 9]) = 0
   assert total([a, b]) = 203 ∧ sums([[a], [], [a, b]]) = 206 ∧ least([a, b]) = 204
 test "loops"
-  assert count([7, 8]) = 2 ∧ inPair([2, 3]) = 2 ∧ inPair([0]) = 0 ∧ inRecord([5, 6, 7]) = 3
+  assert counted([7, 8]) = 2 ∧ inPair([2, 3]) = 2 ∧ inPair([0]) = 0 ∧ inRecord([5, 6, 7]) = 3
   assert histogram([0, 3, 4, -1], 3) = [2, 1, 1] ∧ settled([3, 1], [1, 5]) = [2, 4] ∧ inside([1], [2, 3]) = [26]
   t: Table ← ⟨names: ["a", "b"], ages: [1, 2]⟩
   assert older(t, [10, 20]).ages = [31, 32] ∧ twice(t).ages = [4, 8]

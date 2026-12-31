@@ -19,7 +19,7 @@ older(a: String, b: String) → Result Bool IOError
     (Some(i), Some(j)) → Ok(i.changed < j.changed)
     _ → Err(IOError.NotFound)
 
-all(names: Array String) → Result Unit IOError
+report(names: Array String) → Result Unit IOError
   uses env, fs.read, fs.write, stdout
   ←
   long ← join(map(0..<300, _ ↦ "x"), "")
@@ -47,4 +47,4 @@ all(names: Array String) → Result Unit IOError
 
 main() → Result Unit IOError
   uses args, env, fs.read, fs.write, stdout
-  ← all(cli.args())
+  ← report(cli.args())

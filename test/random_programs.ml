@@ -1064,7 +1064,15 @@ let one ~quick seed size =
         (all " " fst, { Eval.out = all "\n" (fun (_, (o : Eval.outcome)) -> o.out); err = ""; code = 0 })
       in
       let runs = if quick && List.length well > 1 then together :: stop else single in
+      let source = text in
       let text = Clif.program (Lower.run program) in
+      let with_own () =
+        match Check.program ~file:"random.tes" [ Check.single "random.tes" (Parser.program "random.tes" (Own_functions.behind source seed)) ] with
+        | exception Syntax.Mistake (pos, message) | Error ((pos, message) :: _) -> Some (Printf.sprintf "%d:%d: %s" pos.line pos.col message)
+        | Error [] -> assert false
+        | Ok program -> if Clif.program (Lower.run program) = text then None else Some "other machine code"
+      in
+      match if quick && seed mod 4 > 0 then None else with_own () with Some why -> bad ("with functions of one's own (Own_functions.behind): " ^ why) | None ->
       let key = Results.key ~setup ~text ~inputs:(List.map fst runs) in
       match if quick then Results.find ~setup key else None with
       | Some outcomes when outcomes = List.map snd runs -> unchanged

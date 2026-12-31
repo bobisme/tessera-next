@@ -60,7 +60,7 @@ groups(ds: Array Day) → Dict Day (Array Day [1..]) ← groupBy(ds, d ↦ d)
 counts(ds: Array Day) → Dict Day I64[1..] ← frequencies(ds)
 firsts(d: Dict Day (Array Day [1..])) → Dict Day Day ← Dict.mapValues(d, v ↦ v[0])
 added(d: Dict Day I64) → Dict Day I64 ← insert(Dict.merge(d, Dict.from([(1, 2), (7, 4)])), 3, 9)
-union(ds: Set Day) → Set Day ← Set.insert(Set.union(ds, Set.from([1, 2])), 3)
+joined(ds: Set Day) → Set Day ← Set.insert(Set.union(ds, Set.from([1, 2])), 3)
 more(ts: Array (Table [n]), t: Table [n]) → Array (Table [n]) ← [..ts, t]
 
 # ---- an array inside of an Option, a Result or a Dict ----
@@ -68,7 +68,7 @@ inOption(m: Option (Array Day)) → Array Day ← if m is Some(ds) then ds else 
 inResult(m: Result (Array Day) String) → Result I64 String ←
   ds ← m?
   Ok(week(ds))
-orElse(m: Option (Array Day)) → Array Day ← getOr(m, [1])
+orOne(m: Option (Array Day)) → Array Day ← getOr(m, [1])
 oneRow(rows: Array (Array Day)) → Array Day ← [..getOr(first(rows), []), ..(if last(rows) is Some(row) then row else [])]
 ofKey(d: Dict String (Array Day), k: String, day: Day) → Dict String (Array Day) ← insert(d, k, [..getOr(get(d, k), []), day])
 bothSides(xs: Array I64) → Array I64[1..] ←
@@ -92,7 +92,7 @@ test "what is made"
   assert where([5, 6], 6) = Some(1) ∧ after([1, 0, 2]) = [0, 2] ∧ maybe(8) = None ∧ next(Some(7)) = Some(1) ∧ tried([1, 8]) = Err("8 is no day") ∧ tried([1]) = Ok([1])
   assert halves([1, 2, 3]) = [[1, 2], [3]] ∧ grid([6]) = [[1, 7]] ∧ split([1, 2, 3], 1) = ([1], [2, 3]) ∧ swapped([1, 2]) = [(1, 2), (2, 1)]
   assert groups([1, 2, 1]) = Dict.from([(1, [1, 1]), (2, [2])]) ∧ counts([1, 2, 1]) = Dict.from([(1, 2), (2, 1)]) ∧ firsts(Dict.from([(1, [4, 5])])) = Dict.from([(1, 4)])
-  assert length(added(Dict.from([]))) = 3 ∧ length(union(Set.from([3]))) = 3 ∧ length(more([], ⟨names: [], ages: []⟩)) = 1
+  assert length(added(Dict.from([]))) = 3 ∧ length(joined(Set.from([3]))) = 3 ∧ length(more([], ⟨names: [], ages: []⟩)) = 1
 test "an array inside of an Option, a Result or a Dict"
-  assert inOption(Some([2])) = [2] ∧ inOption(None) = [] ∧ inResult(Ok([1, 2])) = Ok(2) ∧ inResult(Err("no")) = Err("no") ∧ orElse(None) = [1] ∧ oneRow([[1], [2]]) = [1, 2]
+  assert inOption(Some([2])) = [2] ∧ inOption(None) = [] ∧ inResult(Ok([1, 2])) = Ok(2) ∧ inResult(Err("no")) = Err("no") ∧ orOne(None) = [1] ∧ oneRow([[1], [2]]) = [1, 2]
   assert ofKey(Dict.from([("a", [1])]), "a", 2) = Dict.from([("a", [1, 2])]) ∧ bothSides([0, 2]) = [1, 2] ∧ steps([3, 4]) = [3, 4] ∧ onlyIf([2], true) = [2]

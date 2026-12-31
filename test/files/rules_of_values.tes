@@ -64,7 +64,7 @@ sums(xs: Array I64) → I64 ← sum(xs)
 lengths(xs: Array I64) → I64 ← length(fold(xs, [1], (ys, x) ↦ [..ys, x]))
 chunked(xs: Array I64) → Array I64 ← map(chunks(xs, 3), c ↦ length(c))
 floats(x: F64, y: F64) → (Bool, Bool, Bool) ← if x ≤ y then (x < y, x = y, y ≤ x) else (true, false, y < x)
-pairs(xs: Array I64, ys: Array I64) → Array I64 ← if length(xs) = length(ys) then map(zip(xs, ys), ((a, b)) ↦ a - b) else []
+apart(xs: Array I64, ys: Array I64) → Array I64 ← if length(xs) = length(ys) then map(zip(xs, ys), ((a, b)) ↦ a - b) else []
 joined(a: String, b: String) → (String, String) ← (f"{a}{b}", f"{b}{a}")
 
 test "holes"
@@ -73,4 +73,4 @@ test "holes"
   _ ← (later(⟨a: -4, b: 7⟩), notRun(4), notRun(12), sortedPlaces([3, 1, 2]), dropped([1, 2, 5, 1]), guarded((3, 1)), guarded((9, 1)), guarded((9, 2)))
   _ ← (arms(Some(5)), arms(Some(6)), arms(None), exact([1, 2]), exact([1, 2, 3]), exact([]), unequal(5, 1), unequal(4, 1), unequal(6, 1))
   _ ← (sameLength([1], [2]), sameLength([1], [1]), sameLength([], [2]), insertedTwice("z"), ranges(5), ranges(1), ranges(9), turnedPair(1, 2), some(3), some(7))
-  _ ← (loops([]), loops([9]), sums([-4, 2]), lengths([1, 2]), chunked([1, 2, 3, 4]), floats(1.0, 1.0), floats(1.0, 2.0), floats(2.0, 1.0), pairs([1], [2]), joined("a", "b"))
+  _ ← (loops([]), loops([9]), sums([-4, 2]), lengths([1, 2]), chunked([1, 2, 3, 4]), floats(1.0, 1.0), floats(1.0, 2.0), floats(2.0, 1.0), apart([1], [2]), joined("a", "b"))

@@ -1,0 +1,71 @@
+# The right side of an operator below a type is looked at with and without a hint (sides.tes). What that needs: how often it was tried, and whether it could
+# change anything.
+
+use self.lexer (Mistake, Place)
+use self.names (isBasic)
+use self.scope (Scope, fromRight, hasOwner, isNotBuilt, operator)
+use self.syntax
+use self.typed
+use self.types (Store, Type)
+
+pub tooManyHints ← "too many calls inside each other to find out which functions are meant; give this value a name and a type on a line of its own"
+
+## Looks with a hint, inside of each other, can double at each step.
+pub mostHints ← 5000
+
+## price × f(…): the right side, see lineOrItems in sides.tes. What does not know its type by itself is looked at three times.
+again(e: syntax.Expr, looks: I64) → I64 ← min(mostHints, if knowsItself(e) then 2 × looks + 1 else 3 × looks + 2)
+
+hasLine(scope: Scope, sign: syntax.Operation, right: syntax.Expr) → Bool ←
+  ¬isCalculation(right) ∧ hasOwner(scope.world, operator(sign)) ∧ ¬hasOwner(scope.world, fromRight(operator(sign)))
+
+pub isCalculation(e: syntax.Expr) → Bool ← e.shape is Arithmetic(_, _, _) | Negative(_) | Square(_) | Product(_, _)
+
+## How often a hint was tried in here, if the look failed with a mistake at this place: the right sides around the mistake were looked at twice each. What
+## stands beside them is not counted, since the way to the mistake is what doubles. If no expression has this place, as if everything in here had failed.
+## So the count hangs only on what stands there: a look that failed hands no state on. isWhole: what has this place can have failed as a whole, after all looks
+## in it.
+pub looksIn(scope: Scope, at: Place, e: syntax.Expr, isWhole: Bool) → I64 ← match looksAround(scope, at, e, isWhole)
+  Some(looks) → looks
+  None → allLooks(scope, e)
+
+allLooks(scope: Scope, e: syntax.Expr) → I64 ← match e.shape
+  Arithmetic(sign, a, b) if hasLine(scope, sign, b) → min(mostHints, allLooks(scope, a) + again(b, allLooks(scope, b)))
+  _ → fold(syntax.inside(e), 0, (sum, one) ↦ min(mostHints, sum + allLooks(scope, one)))
+
+## None: the mistake is not in here.
+looksAround(scope: Scope, at: Place, e: syntax.Expr, isWhole: Bool) → Option I64 ←
+  among(all: Array syntax.Expr) → Option I64 ←
+    found ← fold(all, None, (found, one) ↦ if isSome(found) then found else looksAround(scope, at, one, isWhole))
+    if isNone(found) ∧ e.at = at then Some(if isWhole then allLooks(scope, e) else 0) else found
+  match e.shape
+    Arithmetic(sign, a, b) if hasLine(scope, sign, b) → match looksAround(scope, at, b, isWhole)
+      Some(looks) → Some(again(b, looks))
+      None → among([a])
+    _ → among(syntax.inside(e))
+
+## No attempt may hide this.
+pub stops(why: Mistake) → Bool ← isNotBuilt(why) ∨ why.message = tooManyHints
+
+## Could a value of this type have been one of the wanted type, if that had been known? 3 can be an F64, a record another one with the same fields, and an
+## error one of several kinds.
+pub near(store: Store, want: Type, got: Type) → Bool ←
+  each(xs: Array Type, ys: Array Type) → Bool ← length(xs) = length(ys) ∧ all(zip(xs, ys), ((x, y)) ↦ near(store, x, y))
+  match (look(store, want), look(store, got))
+    (Con("F64", _), Con("I64", _)) | (Var(_) | Unknown(_), _) | (_, Unknown(_)) → true
+    (Con(a, xs), Con(b, ys)) if a = b → each(xs, ys)
+    (Con(a, _), Con(b, _)) → ¬(isBasic(a) ∨ isBasic(b))
+    (Tuple(xs), Tuple(ys)) → each(xs, ys)
+    (Fun(_, _), Fun(_, _)) → true
+    _ → false
+
+## The result of a function without type parameters is the same whatever is wanted.
+pub takesHint(value: typed.Expr) → Bool ← match value.shape
+  Call(function, _) → function.shape is not Global(_, [])
+  _ → true
+
+## Nearly always these know their type by themselves.
+pub knowsItself(e: syntax.Expr) → Bool ← e.shape is
+  Call(_, _) | Try(_) | Value(_) | Field(_, _) | Part(_, _) | Index(_, _) | Each(_, _) | Quote(_)
+  | Filled(_) | Arithmetic(_, _, _) | Below(_, _) | Through(_, _) | Negative(_) | Square(_) | Product(_, _)
+  | Compare(_, _) | In(_, _)

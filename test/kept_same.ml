@@ -264,8 +264,8 @@ let one_change =
     ("the type of a constant", "base", "→ Array I64 ← \\[\\]", "→ Array String ← []", "base side middle far main", false);
     (* middle.never then calls first(xs, 0 - 1), although nothing has changed in middle. *)
     ("a promise by a body in another file", "base", "∧ false", "∨ true", "base", false);
-    (* high in main then breaks `requires lowest ≤ n`. *)
-    ("a promise by a constant in another file", "side", "type Own", "abs(n: I64) → I64 ← n + 10\ntype Own", "side", false);
+    (* high in main then breaks `requires lowest ≤ n`: the constant says the same words, but they mean another function. *)
+    ("a promise by a constant in another file", "side", ", twice)", ")\n\ntwice(n: I64) → I64 ← n + 10", "side main", false);
     ("a limit in a type", "base", "I64\\[1..=9\\]", "I64[1..=3]", "base side middle far main", false);
     (* code in main then breaks the rule of side.Code, although nothing has changed in main and side. *)
     ("a value that breaks a rule by a body in another file", "base", "n ≥ 100", "n ≥ 300", "base", false);

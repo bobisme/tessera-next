@@ -79,10 +79,10 @@ test "any type"
 
 # Its own name comes before that of the library, as everywhere.
 own(xs: Array I64) → I64 ←
-  length(ys: Array I64) → I64 ← match ys
+  howMany(ys: Array I64) → I64 ← match ys
     [] → 100
-    [_, ..rest] → 1 + length(rest)
-  length(xs)
+    [_, ..rest] → 1 + howMany(rest)
+  howMany(xs)
 
 test own
   "two": [5, 6] ⇒ 102

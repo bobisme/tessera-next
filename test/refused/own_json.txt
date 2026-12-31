@@ -152,9 +152,10 @@ f(m: Option Maybe) → String ← toJson(m)
 -- good
 
 == a name that means something else inside of a function
+type Mark ← ⟨n: I64⟩
 f(n: I64) → String ←
-  toJson(x: I64) → String ← f"<{x}>"
-  toJson(n)
+  toJson(x: Mark) → String ← f"<{x.n}>"
+  toJson(⟨n⟩)
 -- good
 
 == only a toJson, behind a file between

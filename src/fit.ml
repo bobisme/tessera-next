@@ -166,13 +166,17 @@ let waits (e : expr) want =
   | _ -> false
 
 (* A value whose type an earlier one says. If only the earlier one is an Option or a Result, that is the mistake. *)
+let asks = ref false (* in the second look here, where one more for each of those inside would double at each step *)
+
 let after env (earlier : T.expr option) want (e : expr) =
   match earlier with
-  | Some earlier when inside earlier.ty <> None -> (
+  | Some earlier when inside earlier.ty <> None && not !asks -> (
       match attempt env (fun () -> expr env want e) with
       | Ok value -> value
       | Error (pos, message) ->
-          (match attempt env (fun () -> expr env (fresh ()) e) with Ok value when inside value.ty = None -> need_inside earlier | _ -> ());
+          asks := true;
+          let alone = Fun.protect ~finally:(fun () -> asks := false) (fun () -> attempt env (fun () -> expr env (fresh ()) e)) in
+          (match alone with Ok value when inside value.ty = None -> need_inside earlier | _ -> ());
           error pos "%s" message)
   | _ -> expr env want e
 
@@ -241,3 +245,9 @@ let result_into_kinds ?hand_on env pos good bad (value : T.expr) =
     let ok = match hand_on with Some _ -> local own good | None -> { T.e = T.Case (0, [ local own good ]); ty = all; pos } in
     let failed = match hand_on with Some hand_on -> hand_on failed | None -> failed in
     ({ T.e = T.Match (value, [ arm 0 own good ok; arm 1 error from failed ]); ty = (if hand_on = None then all else good); pos }, true)
+
+(* A Result that was looked at before anybody knew that several kinds of errors are wanted. *)
+let settle env want (value : T.expr) =
+  match (look want, look value.ty) with
+  | Con ("Result", [ good; bad ]), Con ("Result", _) when kinds_in env bad <> [] -> fst (result_into_kinds env value.pos good bad value)
+  | _ -> value

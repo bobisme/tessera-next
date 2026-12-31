@@ -24,18 +24,18 @@ test "a day of a number"
 sums(xs: Array I64 [n]) → Array I64 [n + 1] ← [0, ..scan(xs, 0, (sum, x) ↦ sum + x)]
 total(sums: Array I64 [n + 1]) → I64 ← sums[n]
 between(sums: Array I64 [n + 1], low: I64[0..=n], high: I64[low..=n]) → I64 ← sums[high] - sums[low]
-last(xs: Array a [n + 1]) → a ← xs[n]
+lastOf(xs: Array a [n + 1]) → a ← xs[n]
 two(xs: Array I64 [n + 2]) → I64 ← xs[n] + xs[n + 1]
 less(xs: Array I64 [n - 1]) → I64 ← n
 widths(borders: Array I64 [n + 1], names: Array String [n]) → Array (String, I64) ← map([..0..<n], i ↦ (names[i], borders[i + 1] - borders[i]))
 counted(n: I64[0..], borders: Array I64 [n + 1]) → I64 ← borders[n]
 withoutLast(xs: Array a [n + 1]) → Array a [n] ← dropLast(xs, 1)
-call(xs: Array I64) → I64 ← if isEmpty(xs) then 0 else last(xs) + total(sums(xs)) + length(withoutLast(xs))
+call(xs: Array I64) → I64 ← if isEmpty(xs) then 0 else lastOf(xs) + total(sums(xs)) + length(withoutLast(xs))
 
 test "one more than n"
   s ← sums([1, 2, 3])
   assert s = [0, 1, 3, 6] ∧ total(s) = 6 ∧ between(s, 1, 3) = 5
-  assert last([7]) = 7 ∧ two([1, 2, 3]) = 5 ∧ less([4, 5]) = 3 ∧ counted(1, [3, 4]) = 4 ∧ call([1, 2]) = 6
+  assert lastOf([7]) = 7 ∧ two([1, 2, 3]) = 5 ∧ less([4, 5]) = 3 ∧ counted(1, [3, 4]) = 4 ∧ call([1, 2]) = 6
   assert widths([0, 2, 5], ["a", "b"]) = [("a", 2), ("b", 3)]
 
 type Sale ← ⟨shop: String, price: F64⟩
@@ -56,11 +56,11 @@ test "no group is empty"
 # A pattern at a parameter: each name has the limits of its part.
 at((day, minute): (Day, I64)) → String ← f"{name(day)} {minute}"
 deep((day, (hours, _)): (Day, (Array I64 [1..], I64))) → I64 ← day + hours[0]
-all(times: Array (Day, I64)) → Array String ← map(times, at)
+dayNames(times: Array (Day, I64)) → Array String ← map(times, at)
 one(n: I64) → String ← if 1 ≤ n ≤ 7 then at((n, 5)) else at((1, 0))
 twice(xs: Array I64) → Array String ←
   some ← filter(xs, x ↦ 1 ≤ x ≤ 7)
   map(zip(some, some), at)
 
 test "a pattern at a parameter"
-  assert at((2, 3)) = "Tu 3" ∧ deep((2, ([5], 1))) = 7 ∧ all([(1, 2)]) = ["Mo 2"] ∧ one(9) = "Mo 0" ∧ twice([2, 9]) = ["Tu 2"]
+  assert at((2, 3)) = "Tu 3" ∧ deep((2, ([5], 1))) = 7 ∧ dayNames([(1, 2)]) = ["Mo 2"] ∧ one(9) = "Mo 0" ∧ twice([2, 9]) = ["Tu 2"]

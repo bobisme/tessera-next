@@ -21,7 +21,7 @@ type Day ← I64[1..=7]
 name(day: Day) → String ← f"day {day}"
 found(n: I64) → Option Day ← Day.from(n)
 shown(n: I64) → String ← if Day.from(n) is Some(day) then name(day) else "none"
-all(numbers: Array I64) → Array Day ← filterMap(numbers, Day.from)
+days(numbers: Array I64) → Array Day ← filterMap(numbers, Day.from)
 read(n: I64) → Result Day String ←
   day ← okOr(Day.from(n), "no day")?
   Ok(day)
@@ -29,12 +29,12 @@ read(n: I64) → Result Day String ←
 test "from"
   assert found(8) = None
   assert shown(3) = "day 3"
-  assert all([0, 1, 7, 8]) = [1, 7]
+  assert days([0, 1, 7, 8]) = [1, 7]
   assert read(0) = Err("no day")
 -- good
 
 == `Array I64 [3]`, `dot(a: Array I64 [n], b: Array I64 [n]) → I64`, `[n]`
-first(xs: Array I64 [3]) → I64 ← xs[0]
+start(xs: Array I64 [3]) → I64 ← xs[0]
 dot(a: Array I64 [n], b: Array I64 [n]) → I64 ← sum(a × b)
 asked(a: Array I64, b: Array I64) → I64 ← if length(a) = length(b) then dot(a, b) else 0
 owed(a: Array I64, b: Array I64) → I64
@@ -42,13 +42,13 @@ owed(a: Array I64, b: Array I64) → I64
   ← dot(a, b)
 
 test "lengths"
-  assert first([1, 2, 3]) + dot([1, 2], [3, 4]) + asked([1], [2]) + owed([1], [2]) = 16
+  assert start([1, 2, 3]) + dot([1, 2], [3, 4]) + asked([1], [2]) + owed([1], [2]) = 16
 -- good
 
-== `last(xs: Array a [n + 1]) → a ← xs[n]`, `[n + 1]`
-last(xs: Array a [n + 1]) → a ← xs[n]
+== `end(xs: Array a [n + 1]) → a ← xs[n]`, `[n + 1]`
+end(xs: Array a [n + 1]) → a ← xs[n]
 
-test last
+test end
   [1, 2, 3] ⇒ 3
 -- good
 
@@ -394,7 +394,7 @@ use std.io
 …
 -- good
 
-== not built, `loopDecreasing`: block `gcd(a: I64, b: I64) → I64 ←`
+== not built, `loopDecreasing`: block `divisor(a: I64, b: I64) → I64 ←`
 …
 -- 2:3: there is no function loopDecreasing
 
@@ -509,11 +509,11 @@ number(Cents(n): Cents) → I64[0..] ← n
 bound(c: Cents) → I64[0..] ←
   Cents(n) ← c
   n
-all(cs: Array Cents) → Array (I64[0..]) ← map(cs, (Cents(n)) ↦ n)
+each(cs: Array Cents) → Array (I64[0..]) ← map(cs, (Cents(n)) ↦ n)
 age(⟨name: _, age⟩: Person) → I64[0..=150] ← age
 -- 3:38: number gives back I64[0..]; nothing says that 0 ≤ n. Say it in front of this, as in: guard 0 ≤ n else …
 -- 6:3: bound gives back I64[0..]; nothing says that 0 ≤ n. Say it in front of this, as in: guard 0 ≤ n else …
--- 7:43: all gives back Array I64[0..]; nothing says that 0 ≤ item for each item. Ask first, as in: if all(…, item ↦ 0 ≤ item) then … else …, or keep only those with filter
+-- 7:44: each gives back Array I64[0..]; nothing says that 0 ≤ item for each item. Ask first, as in: if all(…, item ↦ 0 ≤ item) then … else …, or keep only those with filter
 -- 8:46: age gives back I64[0..=150]; nothing says that 0 ≤ age ≤ 150. Say it in front of this, as in: guard 0 ≤ age ≤ 150 else …
 
 == not built, `@`, `toGrid`, `reshape`, `size(a) = size(b)`: rows that are equally long
@@ -523,7 +523,7 @@ read(rows: Array (Array I64)) → Result I64 Uneven ←
   grid ← toGrid(rows)?
   Ok(if length(grid) ≥ 2 then both(grid[0], grid[1]) else 0)
 three(xs: Array I64, rows: I64[0..]) → Array (Array I64 [3]) [rows] ← reshape(xs, [rows, 3])
-first(a: Array (Array I64), b: Array (Array I64)) → I64 ← if size(a) = size(b) ∧ length(a) > 0 then both(a[0], b[0]) else 0
+start(a: Array (Array I64), b: Array (Array I64)) → I64 ← if size(a) = size(b) ∧ length(a) > 0 then both(a[0], b[0]) else 0
 -- 2:99: times gives back Array (Array I64 [n]) [n]; nothing says that length(a) = length(item) for each item. Ask first, as in: if all(…, item ↦ length(a) = length(item)) then … else …, or keep only those with filter
 -- 5:49: both wants b: Array I64 [n]; nothing says that length(grid[0]) = length(grid[1]). Say it in front of this, as in: guard length(grid[0]) = length(grid[1]) else …
 -- 6:71: three gives back Array (Array I64 [3]) [rows]; nothing says that length(item) = 3 for each item. Ask first, as in: if all(…, item ↦ length(item) = 3) then … else …, or keep only those with filter

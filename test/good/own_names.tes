@@ -1,15 +1,14 @@
-# Functions of one's own with names that the library has too. They come first, also if the first argument needs the type of
-# their parameter.
+# Functions of one's own with names that the library has for other types. The first argument gets the type of their parameter.
 type P ← Bad | Worse
 type Q ← Odd | Even
 
 context(rule: String → Bool, text: String) → Bool ← rule(text)
 mapErr(x: F64, words: String) → String ← f"{words} {x}"
-okOr(x: Result I64 (P | Q), other: I64) → I64 ← match x
+keys(x: Result I64 (P | Q), other: I64) → I64 ← match x
   Ok(n) → n
   Err(Bad) → 0
   Err(_) → other
-tryMap(xs: Array F64, x: F64) → F64 ← sum(xs) + x
+trim(xs: Array F64, x: F64) → F64 ← sum(xs) + x
 
 given(n: I64) → Result I64 P ← if n = 0 then Err(P.Bad) else Ok(n)
 
@@ -17,15 +16,14 @@ test "one's own function comes first"
   assert context(w ↦ length(w) > 2, "abc")
   assert mapErr(3, "w") = "w 3.0"
   assert mapErr(-1 + 3, "w") = "w 2.0"
-  assert okOr(Err(P.Worse), 3) = 3
-  assert okOr(Err(Q.Odd), 4) = 4
-  assert okOr(given(0), 5) = 0
-  assert okOr(given(7), 5) = 7
-  assert tryMap([], 1) = 1.0
-  assert tryMap([1, 2], 1) = 4.0
+  assert keys(Err(P.Worse), 3) = 3
+  assert keys(Err(Q.Odd), 4) = 4
+  assert keys(given(0), 5) = 0
+  assert keys(given(7), 5) = 7
+  assert trim([], 1) = 1.0
+  assert trim([1, 2], 1) = 4.0
 
 test "for another type it is that of the library"
-  some: Option I64 ← None
-  assert okOr(some, "none") = Err("none")
+  assert keys(Dict.from([("a", 1)])) = ["a"] ∧ trim(" a") = "a"
   assert mapErr(given(0), e ↦ f"{e}") = Err("Bad")
   assert context(given(0), "a") = Err("a: Bad")

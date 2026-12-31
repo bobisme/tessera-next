@@ -305,6 +305,7 @@ pub bind(scope: Scope, state: State, binding: syntax.Binding) → Result (Bindin
     ()
   instead ← if target.shape is Named(_) then Instead.AsLine else Instead.InPlace
   ((pattern, locals), state) ← sure(scope, state, ⟨free: map(again, one ↦ one.name), instead, ..⟩, ty, target)?
+  state ← fold(names(target), state, (before, (name, at)) ↦ askLater(before, Later.IsAlone(at, name, must(find(locals, one ↦ one.name = name)).ty)))
   Ok((⟨pattern, value, locals, again⟩, state))
 
 rebound(name: String, old: String, at: Place) → Rebound ← ⟨name, old, at⟩

@@ -6,7 +6,7 @@ use self.cover (anything, isReached)
 use self.fit (kindsIn)
 use self.impossible (together)
 use self.lexer (Mistake, Place, once)
-use self.own_first (stops)
+use self.looks (stops)
 use self.patterns (Rules, fewCombinations, fitted, sure)
 use self.scope (Checked, Local, Scope, Signature, State, World, bound, inTurn, short)
 use self.syntax

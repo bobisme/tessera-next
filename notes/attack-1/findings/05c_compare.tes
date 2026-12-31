@@ -1,4 +1,4 @@
-compare(a: a, b: a) → Bool
+isBelow(a: a, b: a) → Bool
   where Ord a
   ← a < b
-main(input: String) → String ← f"{compare((1, 2), (1, 3))}"
+main(input: String) → String ← f"{isBelow((1, 2), (1, 3))}"

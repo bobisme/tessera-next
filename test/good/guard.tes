@@ -33,14 +33,14 @@ test shown
   "both": Token.Name("a"), Some(5) ⇒ "a 25"
 
 # The value is worked out only if the condition is false, and what stands below only if it is true.
-first(ns: Array I64) → I64 ←
+firstOf(ns: Array I64) → I64 ←
   guard length(ns) > 0 else 0
   guard ns[0] ≠ 0 else length(ns) // 1000
   n ← 100 // ns[0]
   guard 0 ≤ n ≤ 99 else 99
   n
 
-test first
+test firstOf
   "none": [] ⇒ 0
   "0": [0] ⇒ 0
   "3": [3] ⇒ 33

@@ -328,15 +328,24 @@ where each calls the last grow with their number, too. Copies: 25 arrays for eac
 Functions handed on by their name, with a type or a module in front (`Array.length`, `State.parse`, `fs.readText`), cases as functions, one's own function with a name that the library has too,
 `.price`, `items[].price`, and a gap in a call. Of the checker's own 873 definitions **869 are checked, all the same as in OCaml**. The other four: three with `ensures`, one property.
 
-New files: `functions.tes` (which function does a name mean), `arguments.tes` (a function that is known, and its arguments; from `calls.tes`), `own_first.tes`, `short_functions.tes`.
+New files: `functions.tes` (which function does a name mean), `arguments.tes` (a function that is known, and its arguments; from `calls.tes`), `own_first.tes` (`looks.tes` since bn-2sew), `short_functions.tes`.
 
 ### One's own function beside the library's
 
-`own_or_library` in OCaml tries the first argument out, takes back what that has learned, and sometimes does it once more. Here an attempt is a state that is not handed on, so nothing has to be taken back.
+**Since 2026-12-30 (bn-2sew) the outer type of the first argument decides, and it is looked at once.** Bob: a definition means the same whatever else stands in the file. Before, an own `abs(x: I64)` changed every
+`abs` of the file. Now a function of one's own that takes what the library's takes is refused where it stands, in both checkers: `clash` in `functions.tes` and `calls.ml`.
 
-One thing was harder: OCaml stops after 5,000 looks with a hint, and counted them in a variable, in looks that fail too. Here a look that fails hands no state on. My first answer, a limit of 8 for failed looks inside
-of each other, was wrong: 40 calls of one's own `abs` around one wrong `+` took minutes. Now a failed look counts as if everything in it had been tried, which hangs only on what stands there.
-**OCaml counts the same way since then**, so the message comes at the same place. Only programs with about 12 such calls inside of each other can notice.
+- Refused: the same outer type (`Array Row` counts as `Array`), any type (`length(x: a)`), and a type of the library or a tuple beside one for any type (`min(a: Bool, …)`). Also an `F64` beside a function for `I64` only, as
+  `gcd`: `gcd(4, 6)` could mean both. The same for functions inside of functions, once their type is known, and for constants that hold one. Parameters are free.
+- Types of the program are free, also beside `min` and `compare`, which take any type. **That is the one place where a new function changes what a call means:** `min(p, q)` of two `P` is one's own as soon as
+  there is a `min(a: P, b: P)`.
+- At a call: what is written out shows its type (`[1, 2]`, `Some(3)`, `1 + 2`, also in the lines of an `if`), and one's own function gives it a hint. All else is looked at without one. If nobody knows the type yet, one's own
+  is meant. A wrong guess cannot change the meaning, since the types never overlap: it does not fit, and that is said. `test/own_functions.ml` holds this against files with tests and against random programs.
+- A record without a name in front is one for one's own function. Of the lines of an `if` or a `match` one that shows its type is enough; `1` beside a line that shows nothing is not.
+- The names in a pattern in front of ← count as definitions too: `(abs, k) ← …`. Those in a `match` are free, as parameters are.
+- So `trim(same(3))` with a `trim(x: F64)` of one's own is refused, while `shorten(same(3))` is not. Of 684 programs of agents none does this; 6 of them have a function that is refused for its name.
+
+Looks with a hint, counted up to 5,000, are left only on the right side of an operator: `looks.tes`, and `looks_in` in `calls.ml`.
 
 ### How it is compared
 
@@ -519,7 +528,7 @@ not built now.**
 - `grid @ [1, 2]` with a grid of `F64` was refused, while `grid × [1, 2]` was not. `grid @ 2` advised `F64.from(2)`, which does not help.
 - `do not have the same shape` wrote `row ÷÷ xs` for `row // xs`. `÷÷` is only the name of the sign inside of the compiler; programs have always written `//`.
 - The review found the doubling again: `id(p × id(p × … missing))` with 25 steps did not end, in both, and `p × (if … then p × …)` not even as a right program. Looks with a hint are counted
-  there now as in `own_first.tes`. When there were too many, the look without a hint decides, so the message is still the mistake itself. 40 steps cost 0.1 G in OCaml and 0.3 G here.
+  there now (`looks.tes`). When there were too many, the look without a hint decides, so the message is still the mistake itself. 40 steps cost 0.1 G in OCaml and 0.3 G here.
 - `[1, 2] + [1, 2] + …` still costs 11 to 13 times as much for 4 times the signs: each step takes the lines in front of the loop out and puts them back (bn-2rpx).
 
 **Sharper comparison:** names that only the compiler has made have a `?` in front, and calls that surely break a promise are looked for behind them. The comparison took that sign away before; now both have to agree on it. Three places were wrong.

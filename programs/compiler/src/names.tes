@@ -10,13 +10,13 @@ pub basic ← [("I64", 0), ("F64", 0), ("Bool", 0), ("Rune", 0), ("String", 0), 
 pub isBasic(name: String) → Bool ← any(basic, ((own, _)) ↦ own = name)
 
 pub resolve(world: World, written: syntax.Type) → Result Type Mistake ←
-  all(parts: Array syntax.Type) → Result (Array Type) Mistake ← tryMap(parts, resolve(world, _))
+  each(parts: Array syntax.Type) → Result (Array Type) Mistake ← tryMap(parts, resolve(world, _))
   match written.shape
     TupleOf([]) → Ok(unit)
-    TupleOf(parts) → Ok(Type.Tuple(all(parts)?))
+    TupleOf(parts) → Ok(Type.Tuple(each(parts)?))
     Kinds(_) → Err(⟨at: written.at, message: "several kinds stand only in the errors of a Result, as in Result I64 (A | B)"⟩)
     FunctionOf(params, result) →
-      params ← all(params)?
+      params ← each(params)?
       Ok(Type.Fun(params, resolve(world, result)?))
     Applied(name, []) if ¬isUpperName(name) → Ok(Type.Var(name))
     Applied(name, parts) → resolveName(world, written.at, name, parts)

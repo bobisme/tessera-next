@@ -162,11 +162,12 @@ let definitions_swapped text =
 (* A function of one's own in the place of one of the library. *)
 let own =
   [
-    "length(xs: Array a) → I64 ← 7"; "length(text: String) → I64 ← 3"; "sum(xs: Array I64) → I64 ← 1"; "reverse(xs: Array a) → Array a ← xs"; "trim(text: String) → String ← text";
-    "join(xs: Array String, by: String) → String ← by"; "abs(n: I64) → I64 ← n"; "sort(xs: Array I64) → Array I64 ← xs"; "map(xs: Array a, f: a → b) → Array b ← []";
-    "filter(xs: Array a, f: a → Bool) → Array a ← xs"; "contains(xs: Array I64, x: I64) → Bool ← true"; "words(text: String) → Array String ← [text]"; "lines(text: String) → Array String ← []";
-    "getOr(x: Option a, other: a) → a ← other"; "isEmpty(xs: Array a) → Bool ← false"; "isBlank(text: String) → Bool ← false"; "min(a: I64, b: I64) → I64 ← a"; "quotient(a: I64, b: I64) → I64 ← a";
-    "take(xs: Array a, n: I64) → Array a ← xs"; "fold(xs: Array a, start: b, f: (b, a) → b) → b ← start"; "enumerate(xs: Array a) → Array (I64, a) ← []"; "upper(text: String) → String ← text";
+    "length(n: I64) → I64 ← 7"; "length(b: Bool) → I64 ← 3"; "sum(n: I64) → I64 ← 1"; "reverse(n: I64) → I64 ← n"; "trim(xs: Array I64) → Array I64 ← xs"; "trim(x: F64) → F64 ← x";
+    "join(n: I64, by: I64) → I64 ← by"; "abs(text: String) → String ← text"; "sort(text: String) → String ← text"; "map(n: I64, f: I64 → b) → b ← f(n)"; "filter(n: I64, f: I64 → Bool) → Bool ← f(n)";
+    "contains(n: I64, x: I64) → Bool ← true"; "words(xs: Array I64) → Array I64 ← xs"; "lines(x: Option a) → Array a ← []"; "getOr(n: I64, other: I64) → I64 ← other"; "isEmpty(n: I64) → Bool ← false";
+    "isBlank(xs: Array a) → Bool ← false"; "quotient(text: String, b: I64) → I64 ← b"; "take(f: a → b, x: a) → b ← f(x)"; "fold((n, m): (I64, I64)) → I64 ← n"; "upper(n: I64) → I64 ← n";
+    (* Refused for its name. *)
+    "abs(n: I64) → I64 ← n"; "length(x: a) → I64 ← 7";
   ]
 
 let name_of definition = String.sub definition 0 (String.index definition '(')

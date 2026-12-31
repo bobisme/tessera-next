@@ -1,7 +1,7 @@
 == a number behind an Option is blamed
 src/fit.ml
---   | Some earlier when inside earlier.ty <> None -> (
-++   | Some earlier when inside earlier.ty <> None && e.pos.line < 0 -> (
+--   | Some earlier when inside earlier.ty <> None && not !asks -> (
+++   | Some earlier when inside earlier.ty <> None && not !asks && e.pos.line < 0 -> (
 
 == a message in a lambda offers the ? of the function around it
 src/expressions.ml

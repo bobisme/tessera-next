@@ -110,7 +110,7 @@ let operands ?(known = (None, None)) ?(by_item = false) ?(own = fun ~right:_ _ -
             in
             attempt env as_wanted
           in
-          (* As in Calls.own_or_library: looks inside of each other can double at each step, so they are counted. When there were too many, only the look
+          (* Looks inside of each other can double at each step, so they are counted. When there were too many, only the look
              without a hint is left, and its mistake is the one that is said. *)
           let is_over () = !hints >= most_hints in
           let is_early = may_take_array && (not (knows_itself b)) && not (is_over ()) in

@@ -3,18 +3,17 @@
 use self.arguments (Argument, Opened, apply, asValue, construct, fill, fits, goOn, hinted, openedValue)
 use self.cases (findCase)
 use self.cover (checkCover)
-use self.fit (inside, isMet, needInside)
-use self.functions (choose, jsonType, member, moduleFunction, noLog, noReturn, noSuchFunction)
+use self.fit (inside, isMet, isOfProgram, needInside)
+use self.functions (choose, clash, insteadOf, jsonType, member, moduleFunction, noLog, noReturn, noSuchFunction, ownName)
 use self.impossible (checkImpossible)
 use self.lexer (Mistake, Place)
-use self.names (resolve, resolveIn, variables)
-use self.own_first (ownOrLibrary)
+use self.names (inFront, resolve, resolveIn, variables)
 use self.scope (
   Checked, Later, Local, Locals, Scope, Signature, Source, State, bound, elsewhere, hasOwner, imported, inFile, inLibraryToo, isFunctionLocal,
   isModule, isUpperName, libraryFunction, needPub, noState, ofLibrary, ownFunction, typesWith, usedFile)
 use self.syntax
 use self.typed
-use self.types (Type, isDefault, plain, result, splitFile, string)
+use self.types (Type, f64, i64, isDefault, plain, result, splitFile, string, unit)
 use self.unused (unused)
 
 # ---------------------------------------------------------------- constants
@@ -72,6 +71,7 @@ pub allMet(scope: Scope, state: State) → Result Unit Mistake ←
   for one in state.later
     match one
       Meets(demand) → isMet(demand, scope, state.store)?
+      IsAlone(at, name, ty) → if look(state.store, ty) is Fun([first, .._], _) then clash(scope, state.store, at, name, first, ownName(name))? else ()
       IsWhole(at, ty, name) →
         guard ¬isOpen(final(state.store, ty)) else
           Err(⟨at, message: f"the type {show(state.store, ty)} is not known here as a whole; write it in brackets, as in (Pair I64).{name}(text)"⟩)
@@ -217,6 +217,71 @@ callValue(scope: Scope, state: State, at: Place, want: Type, f: syntax.Expr, arg
     _ →
       needInside(scope, state.store, function)?
       Err(⟨at, message: f"{show(state.store, function.ty)} is no function"⟩)
+
+## What the first argument says about its outer type without being looked at, if one's own function wants this param. Nothing: the type of the parameter is needed for it.
+type Shown ← Nothing | OfType(Type) | Look
+
+## 1 + 2, but not n + 2: it can still become an F64.
+number(e: syntax.Expr) → Option Type ← match e.shape
+  Whole(_) → Some(i64)
+  Decimal(_) → Some(f64)
+  Negative(a) | Square(a) → number(a)
+  Arithmetic(sign, a, b) → match (number(a), number(b))
+    (Some(x), Some(y)) → Some(if x = f64 ∨ y = f64 ∨ sign is Divide then f64 else i64)
+    _ → None
+  _ → None
+
+shown(scope: Scope, state: State, param: Option Type, e: syntax.Expr) → Shown ← match e.shape
+  Record(New | Defaults, _) if param is Some(Con(key, _)) ∧ isOfProgram(scope, key) → Shown.Nothing
+  Named(name, _, _) → match inFront(scope.world, e.at, name)
+    Ok((ty, _)) → Shown.OfType(ty)
+    Err(_) → Shown.Nothing
+  Lambda(_, _) | Reads(_) → Shown.Nothing
+  Call(_, _) if syntax.hasGap(e) → Shown.Nothing
+  Value(name) | Call(⟨shape: Value(name), at: _⟩, _) if isUpperName(name) →
+    (open, state) ← unknown(state)
+    match findCase(scope.world, state.store, e.at, open, name)
+      # Some alone is a function.
+      Ok(case) if e.shape is Value(_) ∧ ¬isEmpty(case.parts) → Shown.OfType(Type.Fun([], unit))
+      Ok(case) → Shown.OfType(Type.Con(case.owner, []))
+      Err(_) → Shown.Nothing
+  List(_) → Shown.OfType(Type.Con("Array", []))
+  Tuple(_) → Shown.OfType(Type.Tuple([]))
+  If(_, a, b) → together([shown(scope, state, param, a), shown(scope, state, param, b)])
+  Match(_, arms) → together(map(arms, arm ↦ shown(scope, state, param, arm.body)))
+  Let(_, body) | Line(_, body) | Guard(_, _, body) → shown(scope, state, param, body)
+  _ → match number(e)
+    # A whole number written out can become an F64.
+    Some(ty) → Shown.OfType(if param = Some(f64) then f64 else ty)
+    None → Shown.Look
+
+## All lines have one type, so one that shows it is enough; only a whole number can still become an F64 beside another line.
+together(all: Array Shown) → Shown ←
+  if find(all, one ↦ one is OfType(ty) ∧ ty ≠ i64) is Some(one) then one
+  else if Shown.Nothing ∈ all then Shown.Nothing
+  else if Shown.Look ∈ all then Shown.Look
+  else getOr(first(all), Shown.Nothing)
+
+## A call of a name that f, one's own, and the library have. The first argument is looked at once: with the type that f wants if its outer type can be seen
+## before, and else without.
+ownOrLibrary(scope: Scope, state: State, at: Place, want: Type, name: String, f: Signature, first: syntax.Expr, others: Array syntax.Expr) → Checked ←
+  given ← map(others, Argument.Given)
+  own(now: State, argument: Argument) → Checked ← apply(scope, now, at, want, f, [argument, ..given])
+  isFunction(one: String) → Bool ← ¬(isUpperName(one) ∨ isSome(find(scope.locals, one)) ∨ one ∈ scope.world.file.names.constants)
+  says ← match (first.shape, f.params)
+    (_, [Var(_), .._]) → Shown.Nothing
+    (Value(called), [Fun(_, _), .._]) if isFunction(called) → Shown.Nothing
+    _ → shown(scope, state, get(f.params, 0), first)
+  match says
+    Nothing → own(state, Argument.Given(first))
+    OfType(ty) if isNone(insteadOf(scope.world, state.store, name, f, ty)) → own(state, Argument.Given(first))
+    _ →
+      (open, state) ← unknown(state)
+      (value, state) ← expr(scope, state, open, first)?
+      ty ← if says is OfType(ty) then ty else value.ty
+      match insteadOf(scope.world, state.store, name, f, ty)
+        None → own(state, Argument.Done(value))
+        Some(other) → apply(scope, state, at, want, other, [Argument.Done(value), ..given])
 
 callName(scope: Scope, state: State, at: Place, want: Type, name: String, place: Place, arguments: Array syntax.Expr) → Checked ←
   world ← scope.world

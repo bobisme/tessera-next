@@ -508,6 +508,11 @@ and binding env (b : binding) =
   List.iter allowed again;
   let instead = match b.target.p with PName _ -> Some "leave it out, or write _ ← …" | _ -> None in
   let target, names = sure env ~free:(List.map fst again) ?instead ty b.target in
+  let is_alone (name, pos) =
+    let ty = snd (List.assoc name names) in
+    later env (fun () -> match look ty with Fun (first :: _, _) -> clash env pos name first ~instead:(own_name name) | _ -> ())
+  in
+  List.iter is_alone (names_in b.target);
   let value = Sizes.at_binding env ~name:(match names_in b.target with [] -> "this" | [ (name, _) ] -> name | all -> "(" ^ String.concat ", " (List.map fst all) ^ ")") ty limits value in
   (target, value, names, List.map (fun (name, pos) -> (name, old name, fst (List.assoc name names), pos)) again)
 

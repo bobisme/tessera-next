@@ -2,12 +2,12 @@ use std.cli
 use std.fs
 use std.io
 use self.moves
-use self.report (enough, table)
+use self.report (enough, overview)
 use self.stock
 
 summary(text: String) → Result String moves.Problem ←
-  rows ← stock.count(moves.parse(text)?)?
-  Ok(table(rows))
+  rows ← stock.tally(moves.parse(text)?)?
+  Ok(overview(rows))
 
 main() → Result Unit (cli.Exit | IOError)
   uses args, fs.read, stdout

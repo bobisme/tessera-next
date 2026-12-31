@@ -296,14 +296,14 @@ down requires 0 ≤ n now. These use it, and no test that passed reaches them:
   2 use1
 
 == a function with shrinks stands here once
-size(xs: Array I64) → (n: I64)
+taken(xs: Array I64) → (n: I64)
   requires length(xs) < 5
   ← length(xs)
 down(xs: Array I64) → I64
-  shrinks size(xs)
+  shrinks taken(xs)
   ← if isEmpty(xs) then 0 else down(drop(xs, 1))
 -- length(xs) < 5 >> length(xs) < 4
-size requires length(xs) < 4 now. These use it, and no test that passed reaches them:
+taken requires length(xs) < 4 now. These use it, and no test that passed reaches them:
   5 down
 
 == what the rule of a type calls

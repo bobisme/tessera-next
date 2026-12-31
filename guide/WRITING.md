@@ -187,10 +187,14 @@ as in `map(rows, join(_, ", "))`; for more, as in `_ × 2`, write a function: `x
 The other arguments are worked out once, right away, also if the function is never called: in `map(xs, f(_, g(y)))`, `g` runs once, in `map(xs, x ↦ f(x, g(y)))`
 once for each item.
 
-A function of your own file, or one that you import, comes first: if it takes a first argument of this type, the built-in
-one is not looked at, and a mistake in the other arguments is an error. Your own types come first too: a
-`type Date` of yours goes on working if there is a built-in one some day. A value called `count` or `lines` does
-not get in the way of the function `count(...)` or `lines(...)`.
+A function of your own may have the name of a built-in one if its first argument has another type: `abs(m: Money)` stands beside `abs` of numbers, and
+`abs(x)` means yours for a `Money`. For the same type, as in `abs(n: I64)`, or for any type, as in `length(x: a)`, it is refused, wherever it stands:
+take another name. The same beside a built-in one that takes any type, as `min(a: Bool, b: Bool)`; only for your own types there is no such limit. And for F64 beside one
+for I64, as `gcd(x: F64)`, since a 4 can be both. A function with a name of its own inside of another one, as in `lines ← x ↦ …`, takes that name for the rest of the
+block, so there `lines(text)` means yours too. Parameters, and names in the patterns of a `match`, can have any name. If nobody knows yet what `x` is, as in `x ↦ abs(x)`, yours is meant.
+To find out which one is meant, a call or a calculation in the first place is looked at by itself, without the type that yours wants there: beside `trim(xs: Array F64)`
+write `trim([1.0, 2.0] × 2)`, not `trim([1, 2] × 2)`. A `type Date` of yours goes on working if there is a built-in one some
+day. A value called `count` or `lines` does not get in the way of the function `count(...)` or `lines(...)`.
 
 ## Definitions and expressions
 
@@ -235,7 +239,7 @@ not get in the way of the function `count(...)` or `lines(...)`.
 - An array may state its length: `Array I64 [3]`, or a name for it: `dot(a: Array I64 [n], b: Array I64 [n]) → I64` takes two
   arrays of equal length. If the compiler cannot know that they are equal, compare them first:
   `if length(a) = length(b) then dot(a, b) else 0`, or write `requires length(a) = length(b)` in your own signature.
-  `[n + 1]` can stand alone too: in `last(xs: Array a [n + 1]) → a ← xs[n]`, `n` is one less than the length, and `xs` has an item.
+  `[n + 1]` can stand alone too: in `end(xs: Array a [n + 1]) → a ← xs[n]`, `n` is one less than the length, and `xs` has an item.
   A length or limit in a type has to be proven, or the call is refused. A `requires` that cannot be proven is a hint, and `xs[i]` is checked when the
   program runs. What the call itself shows to be wrong is refused in all three cases: `[1, 2][5]`.
   Equal lengths do not say that the items belong together: two columns that were sorted one by one are equally long.
@@ -522,7 +526,7 @@ greet(names: Array String) → Result Unit IOError
   does not get smaller:
 
 ```tessera
-gcd(a: I64, b: I64) → I64 ←
+divisor(a: I64, b: I64) → I64 ←
   loopDecreasing((a, b), ((_, y)) ↦ abs(y), ((x, y)) ↦
     if y = 0 then Step.Stop(x) else Step.Continue((y, remainder(x, y))))
 ```

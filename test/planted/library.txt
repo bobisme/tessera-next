@@ -170,23 +170,6 @@ src/proven.ml
 --"Array.scan"; "Array.update"; "Array.stencil";
 ++"Array.scan"; "Array.stencil";
 
-== the message is about the library's function though neither takes the call
-src/calls.ml
---                 | _ -> own (`Done value))
-++                 | _ -> raise_again mistake)
-
-== a mistake in an argument is hidden behind one's own function
-src/calls.ml
---                 | Error other when other = mistake -> raise_again mistake
-++                 | Error other when other = mistake && false -> raise_again mistake
-
-== a function that is handed on: the library's, though it does not fit
-src/calls.ml
---       | Some f when fits f -> Some f
---       | _ -> own)
-++       | Some f -> Some f
-++       | _ -> own)
-
 == transpose and gridStencil give hints again
 src/proven.ml
 --   | Call ({ e = Global ("Array.all", _); _ }, _) -> true

@@ -79,12 +79,14 @@ main(input: String) → String ← f"{f(length(input))}"
 -- stopped: line 2: this cannot happen: l
 
 == one's own function comes first
-impossible(why: String) → I64 ← quotient(length(why), 0)
-main(input: String) → String ← f"{impossible(input)}"
--- stopped: line 1: division by zero
+type Why ← ⟨text: String⟩
+impossible(why: Why) → I64 ← quotient(length(why.text), 0)
+main(input: String) → String ← f"{impossible(⟨text: input⟩)}"
+-- stopped: line 2: division by zero
 
 == but not for another type
-impossible(n: I64) → I64 ← n
+type P ← ⟨n: I64⟩
+impossible(p: P) → I64 ← p.n
 f(n: I64) → I64 ← impossible("m")
-main(input: String) → String ← f"{impossible(1)}{f(2)}"
--- stopped: line 2: this cannot happen: m
+main(input: String) → String ← f"{impossible(⟨n: 1⟩)}{f(2)}"
+-- stopped: line 3: this cannot happen: m

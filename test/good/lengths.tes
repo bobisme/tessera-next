@@ -41,7 +41,7 @@ read(text: String) → Result I64 String ←
   day ← I64.parse(text) → context("a day")?
   guard 1 ≤ day ≤ 7 else Err("no day")
   Ok(nextDay(day))
-last(xs: Array I64) → I64 ← if isEmpty(xs) then 0 else at(xs, length(xs) - 1)
+lastOf(xs: Array I64) → I64 ← if isEmpty(xs) then 0 else at(xs, length(xs) - 1)
 ofGrown(xs: Array I64) → I64 ← at(grown(xs, 5), length(xs))
 ofJoined(xs: Array I64) → I64 ← sum(joined(xs, [1, 2])) + at(joined(xs, [1, 2]), length(xs) + 1)
 week() → Array I64 ← map(1..=7, nextDay)
@@ -90,7 +90,7 @@ test "calls"
   assert compared([1.0, 2.0], [3.0, 4.0]) = 11.0 ∧ compared([1.0], []) = 0.0 ∧ twice([1.0, 2.0]) = 10.0
   assert (later(3), later(7), third) = (5, 1, 3)
   assert read("6") = Ok(7) ∧ read("8") = Err("no day")
-  assert (last([]), last([4, 5]), ofGrown([1]), ofJoined([7])) = (0, 5, 5, 12)
+  assert (lastOf([]), lastOf([4, 5]), ofGrown([1]), ofJoined([7])) = (0, 5, 5, 12)
   assert week() = [2, 3, 4, 5, 6, 7, 1] ∧ good([0, 3, 9]) = [4]
   assert (leads([]), leads(["a", "b"])) = ("nobody", "a")
   assert left(3, -2) = [1, 1, 1, 1, 1] ∧ since(1735430400000) = 1735430400 ∧ fifth = 6

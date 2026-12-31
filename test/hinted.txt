@@ -641,7 +641,7 @@ next(state: State) → (String, State) ← (state.text, ⟨..state, at: state.at
 maybe(state: State) → Option (String, State) ← if state.at > 3 then Some(next(state)) else None
 put(state: State) → Result State State ← if state.at > 3 then Ok(state) else Err(state)
 both(state: State) → (State, State) ← (state, state)
-split(text: String) → (String, String) ← (text, text)
+twice(text: String) → (String, String) ← (text, text)
 look(tree: Tree) → Tree ← tree
 size(tree: Tree) → I64 ← 1
 taken(state: State) → I64 ←
@@ -667,7 +667,7 @@ every(state: State) → I64 ← match put(state)
   Err(_) → state.at
   _ → state.at
 simple(text: String) → I64 ←
-  (first, _) ← split(text)
+  (first, _) ← twice(text)
   length(first) + length(text)
 counted(text: String) → (I64, String) ← (1, text)
 simpler(text: String) → I64 ←

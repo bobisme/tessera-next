@@ -67,7 +67,7 @@ src/definitions.ml
 
 == a constant that holds a function takes the calls of one below a type
 src/definitions.ml
---           one_meaning env name pos ~instead:another_name;
+--           one_meaning env name pos ~instead:another_name ~other:(own_name name);
 ++
 
 == a name behind use takes the calls of one below a type

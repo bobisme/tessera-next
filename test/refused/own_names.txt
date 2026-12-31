@@ -1,15 +1,82 @@
+== one's own function with a name of the library, for the same type, whatever else it takes and gives
+type P ← ⟨x: I64⟩
+abs(x: I64) → I64 ← x + 100
+trim(text: String) → I64 ← length(text)
+find(xs: Array P) → I64 ← xs[0].x
+context(r: Result P P, n: I64) → I64 ← n
+keys(d: Dict I64 a) → Array I64 ← []
+-- 2:1: abs takes an I64 first, and so does abs of the library, so abs(…) could mean either; take another name, such as ownAbs
+-- 3:1: trim takes a String first, and so does trim of the library, so trim(…) could mean either; take another name, such as ownTrim
+-- 4:1: find takes an Array first, and so does find of the library, so find(…) could mean either; take another name, such as ownFind
+-- 5:1: context takes a Result first, and so does context of the library, so context(…) could mean either; take another name, such as ownContext
+-- 6:1: keys takes a Dict first, and so does keys of the library, so keys(…) could mean either; take another name, such as ownKeys
+
+== the library has it for the type, though it takes something else first; and a whole number written out can be an F64
+repeat(xs: Array I64, n: I64) → Array I64 ← xs
+gcd(x: F64, y: F64) → F64 ← x + y
+round(n: I64) → I64 ← n
+-- 1:1: repeat takes an Array first, and the library has Array.repeat, so repeat(…) could mean either; take another name, such as ownRepeat
+-- 2:1: gcd takes an F64 first, and the library has I64.gcd, so gcd(…) could mean either; take another name, such as ownGcd
+
+== the library's takes any type, or one's own does
+type P ← ⟨x: I64⟩
+compare(a: Bool, b: Bool) → I64 ← 0
+descending((a, b): (P, P)) → I64 ← a.x + b.x
+iterate(f: I64 → I64) → I64 ← f(1)
+min(a: P, b: P) → P ← a
+max(a: a, b: a) → a ← a
+impossible(x: a) → a ← x
+someOther(x: a) → a ← x
+-- 2:1: compare takes a Bool first, and so does compare of the library, so compare(…) could mean either; take another name, such as ownCompare
+-- 3:1: descending takes a tuple first, and so does descending of the library, so descending(…) could mean either; take another name, such as ownDescending
+-- 4:1: iterate takes a function first, and so does iterate of the library, so iterate(…) could mean either; take another name, such as ownIterate
+-- 6:1: max takes a value of any type first, and the library has Array.max, so max(…) could mean either; take another name, such as ownMax
+-- 7:1: impossible takes a value of any type first, and so does impossible of the library, so impossible(…) could mean either; take another name, such as ownImpossible
+
+== a function inside of a function, as soon as its first type is known, and a constant that holds one
+f(n: I64) → I64 ←
+  abs(x: I64) → I64 ← x + 100
+  abs(n)
+g(n: I64) → I64 ←
+  abs ← x ↦ x + 1
+  abs(n)
+h(n: I64) → I64 ←
+  trim ← x ↦ x + 1
+  trim(n)
+i(xs: Array I64, sum: Array I64 → I64) → I64 ← sum(xs)
+j() → String ←
+  trim ← x ↦ x
+  trim("a")
+words ← String.lines
+lines ← ["a"]
+first: I64 → I64 ← _ + 1
+-- 2:3: abs takes an I64 first, and so does abs of the library, so abs(…) could mean either; take another name, such as ownAbs
+-- 5:3: abs takes an I64 first, and so does abs of the library, so abs(…) could mean either; take another name, such as ownAbs
+-- 12:3: trim takes a String first, and so does trim of the library, so trim(…) could mean either; take another name, such as ownTrim
+-- 14:1: words takes a String first, and so does words of the library, so words(…) could mean either; take another name, such as ownWords
+-- 16:20: _ leaves a gap only if it is a whole argument of a call, as in join(_, ", "); here write a function, as in x ↦ x × 2
+
+== of another file: it is said where it stands
+use self.report (abs, size)
+f(n: I64) → I64 ← abs(n)
+=== report.tes
+pub abs(n: I64) → I64 ← n
+pub size((n, _): (I64, I64)) → I64 ← n
+-- report.tes:1:5: abs takes an I64 first, and so does abs of the library, so abs(…) could mean either; take another name, such as ownAbs
+
+== a type of one's own with the name of one of the library is another type
+type Dict ← ⟨n: I64⟩
+keys(d: Dict) → I64 ← d.n
+f() → I64 ← keys(⟨n: 1⟩)
+-- good
+
 == one's own function that takes the first argument is the only one looked at
 type P ← ⟨x: I64⟩
 min(a: P, b: P) → P ← a
-max(a: a, b: a) → a
-  where Num a
-  ← a
 f(p: P) → P ← min(p, 3)
 g(p: P) → P ← min(p)
-h() → String ← max("a", "b")
--- 6:22: expected P, got I64
--- 7:15: min takes 2 arguments, not 1
--- 8:16: max does not work for String
+-- 3:22: expected P, got I64
+-- 4:15: min takes 2 arguments, not 1
 
 == a first argument that nobody takes
 type P ← ⟨x: I64⟩
@@ -21,9 +88,28 @@ i() → P ← trim(⟨x: "a"⟩)
 j() → P ← trim(⟨y: 1⟩)
 -- 3:16: expected P, got I64
 -- 4:16: there is no value missing
--- 5:17: there is no value missing
+-- 5:16: expected P, got Array _
 -- 6:20: expected I64, got String
 -- 7:20: P has no field y
+
+== the F64 of one's own is wanted of what is written out, not of what says its type by itself
+trim(x: F64) → F64 ← x + 0.5
+same(x: a) → a ← x
+a(n: I64) → F64 ← trim(3) + trim(1 + 2) + trim(if n > 1 then 1 else 2)
+b(n: I64) → F64 ← trim(n)
+c() → F64 ← trim(same(3))
+d(n: I64) → F64 ← trim(if n > 1 then 1 else n)
+-- 4:24: expected F64, got I64; write F64.from(...)
+-- 5:18: expected F64, got I64; write F64.from(...)
+-- 6:45: expected F64, got I64; write F64.from(...)
+
+== a type that nobody knows yet means one's own; if that was wrong, it does not fit
+type P ← ⟨x: I64⟩
+trim(p: P) → P ← p
+f() → String ←
+  g ← x ↦ trim(x)
+  g("a")
+-- 5:5: expected P, got String
 
 == a function of another file that `use` did not bring here
 use self.other
@@ -33,43 +119,20 @@ pub type P ← ⟨x: I64⟩
 pub find(p: P) → I64 ← p.x
 -- 2:13: there is no find for P, only for Array
 
-== if neither one's own function nor that of the library takes it, the message is about one's own
-type State ← ⟨n: I64⟩
-cells(row: Array String) → String ← join(row, "|")
-update(state: State, line: String) → State ← ⟨n: state.n + length(line)⟩
-take(xs: Array String, n: I64) → Array String ← xs
-map(xs: Array String, f: String → I64) → I64 ← 0
-a() → String ← cells([1])
-b() → State ← update([1], "a")
-c() → State ← update([1], 2, "a")
-d() → Array String ← take([1], "a")
-e() → I64 ← map([1], (x, y) ↦ x)
-f() → Array String ← map([[1]], cells)
-g(rows: Array String) → Array String ← map(rows, cells)
--- 6:22: expected Array String, got Array I64
--- 7:22: expected State, got Array I64
--- 8:15: update takes 2 arguments, not 3
--- 9:27: expected Array String, got Array I64
--- 10:17: expected Array String, got Array I64
--- 11:26: expected Array String, got Array (Array I64)
--- 12:50: expected String → I64, got Array String → String
-
-== but what is wrong inside of another argument is said as it is, and the library's is called where it fits
+== the type of the first argument decides, and what is wrong behind it is said about that function
 type State ← ⟨n: I64⟩
 update(state: State, line: String) → State ← ⟨n: state.n + length(line)⟩
 a() → Array I64 ← update([1], 0, x ↦ x + 1)
 b() → Array I64 ← update([1], 0, x ↦ x + missing)
 c() → Array I64 ← update([1], missing, x ↦ x + 1)
-d() → Array I64 ← update([1], 0, x ↦ x + "a")
+d() → State ← update([1], "a")
+e() → State ← update(⟨n: 1⟩, 2, "a")
+g(rows: Array State) → Array String ← map(rows, update)
 -- 4:42: there is no value missing
 -- 5:31: there is no value missing
--- 6:42: expected I64, got String
-
-== the same for a function that is handed on
-cells(row: Array String) → String ← join(row, "|")
-a() → Array String ← map([[1]], cells)
-b() → Array (Array ((I64, I64), I64)) ← map([[[1]]], cells)
--- 2:33: expected Array I64 → String, got Array String → String
+-- 6:15: update takes 3 arguments, not 2
+-- 7:15: update takes 2 arguments, not 3
+-- 8:49: expected State → String, got (State, String) → State
 
 == what is wrong at the start of a lambda is said as it is too
 type S ← ⟨n: I64⟩
@@ -77,10 +140,29 @@ map(s: S, f: I64 → I64) → S ← ⟨n: f(s.n)⟩
 a() → Array I64 ← map([1], x ↦ length(map([2], x ↦ x + 1)))
 b() → Array I64 ← map([1], (x, y) ↦ x)
 -- 3:48: x already has a value here; take another name
--- 4:23: expected S, got Array I64
+-- 4:28: expected I64 → I64, got (_, _) → _
 
 == if the library's takes the arguments, and only its result does not fit, that is said
 type S ← ⟨n: I64⟩
 take(s: S, n: I64) → S ← s
 a() → String ← take([1], 2)
 -- 3:16: expected String, got Array I64
+
+== functions of one's own that a pattern gives their names
+a() → I64 ←
+  (abs, k) ← (x ↦ x + 100, 1)
+  abs(-3) + k
+b() → I64 ←
+  (n, (trim, _)) ← (1, (s ↦ if s = "" then 0 else 1, 2))
+  trim("") + n
+-- 2:4: abs takes an I64 first, and so does abs of the library, so abs(…) could mean either; take another name, such as ownAbs
+-- 5:8: trim takes a String first, and so does trim of the library, so trim(…) could mean either; take another name, such as ownTrim
+
+== a mistake far inside of lines of an if, each of which could need a value in it
+f(n: I64) → Option I64 ← orElse(if n > 1 then Some(1) else orElse(if n > 1 then Some(1) else orElse(if n > 1 then Some(1) else orElse(if n > 1 then Some(1) else orElse(if n > 1 then Some(1) else orElse(if n > 1 then Some(1) else orElse(if n > 1 then Some(1) else orElse(if n > 1 then Some(1) else orElse(if n > 1 then Some(1) else orElse(if n > 1 then Some(1) else orElse(if n > 1 then Some(1) else orElse(if n > 1 then Some(1) else orElse(if n > 1 then Some(1) else orElse(if n > 1 then Some(1) else orElse(if n > 1 then Some(1) else orElse(if n > 1 then Some(1) else orElse(if n > 1 then Some(1) else orElse(if n > 1 then Some(1) else orElse(if n > 1 then Some(1) else orElse(if n > 1 then Some(1) else orElse(if n > 1 then Some(1) else orElse(if n > 1 then Some(1) else orElse(if n > 1 then Some(1) else orElse(if n > 1 then Some(1) else missing, None), None), None), None), None), None), None), None), None), None), None), None), None), None), None), None), None), None), None), None), None), None), None), None)
+type A ← A1 | A2
+type B ← B1 | B2
+keys(_: Result I64 (A | B)) → Result I64 A ← Err(A.A1)
+g(n: I64) → Result I64 A ← keys(if n > 1 then Ok(1) else keys(if n > 1 then Ok(1) else keys(if n > 1 then Ok(1) else keys(if n > 1 then Ok(1) else keys(if n > 1 then Ok(1) else keys(if n > 1 then Ok(1) else keys(if n > 1 then Ok(1) else keys(if n > 1 then Ok(1) else keys(if n > 1 then Ok(1) else keys(if n > 1 then Ok(1) else keys(if n > 1 then Ok(1) else keys(if n > 1 then Ok(1) else keys(if n > 1 then Ok(1) else keys(if n > 1 then Ok(1) else keys(if n > 1 then Ok(1) else keys(if n > 1 then Ok(1) else keys(if n > 1 then Ok(1) else keys(if n > 1 then Ok(1) else keys(if n > 1 then Ok(1) else keys(if n > 1 then Ok(1) else keys(if n > 1 then Ok(1) else keys(if n > 1 then Ok(1) else keys(if n > 1 then Ok(1) else keys(if n > 1 then Ok(1) else missing))))))))))))))))))))))))
+-- 1:842: there is no value missing
+-- 5:748: there is no value missing

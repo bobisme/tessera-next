@@ -306,9 +306,9 @@ let rec not_the_same_text params (e : T.expr) =
   | _ -> List.iter (not_the_same_text params) (T.children e)
 
 (* A name without a type in front that would take a value of a type with a function of this name below it. Whichever of the two a call took,
-   a new one of the other kind would silently change it. *)
-let one_meaning env name pos ~instead =
-  if has_owner env name then
+   a new one of the other kind would silently change it. The same for those of the library, with `other` as the advice: Calls.clash. *)
+let one_meaning ?other env name pos ~instead =
+  if has_owner env name || in_library_too env name then
     let first =
       match (imported_function env name, own_function env name) with
       | Some f, _ | None, Some f -> List.nth_opt f.ptypes 0
@@ -317,7 +317,7 @@ let one_meaning env name pos ~instead =
     let could_be = match Option.map look first with Some (Con (key, _)) when is_there env name key -> [ key ] | Some (Var _) -> types_with_own env name | _ -> [] in
     match List.filter (takes_first env name) could_be with
     | key :: _ -> error pos "%s takes a value of type %s, and so does %s.%s below that type, so %s(…) could mean either; %s" name (type_name env key) (type_name env key) name name instead
-    | [] -> ()
+    | [] -> ( match (first, other) with Some first, Some instead -> clash env pos name first ~instead | _ -> ())
 
 (* Does somebody who draws values of this type need those of an opaque type of another file? What a type is declared with is looked at once, with its
    parameters as they stand there, since what they stand for is looked at where it is written. So this ends for type T a ← E | N(a, T (a, a)) too. *)
@@ -421,7 +421,7 @@ let shrinking (s : signature) own (c : condition) ~params ~number ~before body =
 let define world names functions ~library definition =
   let env = start world ~library in
   let another_name = "take another name for one of them" in
-  (match definition with Function { name; pos; _ } when not library && not (String.contains name '.') -> one_meaning env name pos ~instead:another_name | _ -> ());
+  (match definition with Function { name; pos; _ } when not library && not (String.contains name '.') -> one_meaning env name pos ~instead:another_name ~other:(own_name name) | _ -> ());
   match definition with
   | Function { name; params; result; uses; promises; body; pos; _ } ->
       let s = Hashtbl.find names.functions (if library then function_id world ~library name else name) in
@@ -492,7 +492,7 @@ let define world names functions ~library definition =
       Option.iter
         (fun (value : T.expr) ->
           if pub then need_open world pos name value.ty;
-          one_meaning env name pos ~instead:another_name;
+          one_meaning env name pos ~instead:another_name ~other:(own_name name);
           match value.e with T.Constant key -> Unused.check [] [ Hashtbl.find world.done_constants key ] | _ -> ())
         (constant env name);
       []
@@ -559,7 +559,9 @@ let define world names functions ~library definition =
       (* A constant with a mistake: that is said for its own file. *)
       let one (name, pos) =
         if not (is_upper_name name) then
-          match one_meaning env name pos ~instead:(Printf.sprintf "write 'use %s' and then %s.%s" (String.concat "." path) m name) with
+          let instead = Printf.sprintf "write 'use %s' and then %s.%s" (String.concat "." path) m name in
+          (* In a file of the program it is refused where it stands. *)
+          match one_meaning ?other:(if List.hd path = "self" then None else Some instead) env name pos ~instead with
           | () -> ()
           | exception Mistake (at, _) when at <> pos -> ()
       in

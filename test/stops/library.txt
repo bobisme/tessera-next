@@ -53,8 +53,8 @@ main(input: String) → String ← f"{zip(words(input), ["a"])}"
 -- stopped: line 1: zip requires length(xs) = length(ys), but length(xs) = 0, length(ys) = 1; for neighbors write pairs(xs)
 
 == zip of quite different lengths
-pairs(xs: Array I64) → Array (I64, I64) ← zip(xs, takeLast(xs, 1))
-main(input: String) → String ← f"{pairs([1, 2, 3])}"
+twoOf(xs: Array I64) → Array (I64, I64) ← zip(xs, takeLast(xs, 1))
+main(input: String) → String ← f"{twoOf([1, 2, 3])}"
 -- stopped: line 1: zip requires length(xs) = length(ys), but length(xs) = 3, length(ys) = 1
 
 == Dict.zip says where it was called

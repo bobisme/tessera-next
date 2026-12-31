@@ -118,3 +118,13 @@ test "a divisor that is written down"
   assert map([-7, 7, 0, -8], x ↦ x // 4) = [-2, 1, 0, -2] ∧ map([-7, 7, 0, -8], x ↦ modulo(x, 4)) = [1, 3, 0, 0]
   assert map([-7, 7], x ↦ x // -4) = [1, -2] ∧ map([-7, 7], x ↦ modulo(x, -4)) = [-3, -1]
   assert lowest(1) // 1 = lowest(1) ∧ lowest(1) // 2 = -4611686018427387904 ∧ lowest(0) // -1 = 9223372036854775807
+
+type Odd ← TooOdd | NotOdd
+type Far ← TooFar | NotFar
+type Tries ← Tries(I64)
+  Tries(n) × (tried: Array (Result I64 (Odd | Far))) → I64 ← n + length(tried)
+failed() → Result I64 Odd ← Err(Odd.TooOdd)
+asItIs(x: a) → a ← x
+
+test "an error in an array on the right becomes one of several kinds"
+  assert Tries(1) × asItIs([failed()]) = 2

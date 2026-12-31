@@ -51,7 +51,7 @@ twice(xs: Array I64) → Array I64 ← map(xs, x ↦
   x ← x × 2
   x)
 
-count(xs: Array I64) → I64 ←
+counted(xs: Array I64) → I64 ←
   go(i: I64, sum: I64) → I64 ←
     if i = length(xs) then sum
     else
@@ -71,7 +71,7 @@ show(xs: Array I64) → Result Unit IOError
 test twice
   "each": [1, 2] ⇒ [4, 6]
 
-test count
+test counted
   "all": [1, 2, 3] ⇒ 6
 
 # A function made from the old one.

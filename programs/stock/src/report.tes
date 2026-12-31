@@ -12,7 +12,7 @@ rowLine(row: stock.Row) → String ←
   mark ← if stock.left(row) < enough then " low" else ""
   f"{numbers(row.item, row.came, row.went)}{mark}"
 
-pub table(rows: Array stock.Row) → String ←
+pub overview(rows: Array stock.Row) → String ←
   total ← numbers("total", sum(rows[].came), sum(rows[].went))
   join([line("item", ["in", "out", "left"]), ..map(rows, rowLine), total], "\n")
 

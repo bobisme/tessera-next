@@ -1,6 +1,6 @@
-# A constant that holds a function is called, and handed on, instead of one of the library.
-length: String → I64 ← _ ↦ 77
+# A constant that holds a function is called, and handed on, where the library has one of its name for other types.
+length: I64 → I64 ← _ ↦ 77
 words ← words("a b")
 
 test "a constant that holds a function"
-  assert length("ab") = 77 ∧ map(["ab"], length) = [77] ∧ words = ["a", "b"] ∧ words("c d") = ["c", "d"]
+  assert length(2) = 77 ∧ map([2], length) = [77] ∧ words = ["a", "b"] ∧ words("c d") = ["c", "d"]

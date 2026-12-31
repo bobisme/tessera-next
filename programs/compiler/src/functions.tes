@@ -1,32 +1,60 @@
 # Which function does a name mean? One of this file or of another one, of a module, or one below a type; and what is said if there is none. Its arguments
 # are looked at in calls.tes.
 
+use self.fit (isOfProgram)
 use self.lexer (Mistake, Place)
 use self.names (named, resolve, variables)
 use self.scope (
-  Later, Scope, Signature, State, World, below, elsewhere, imported, libraryFunction, modules, needModule, needPub, ofLibrary, ownFunction, ownersOf,
+  Later, Scope, Signature, State, World, below, elsewhere, imported, isAbout, libraryFunction, libraryTypesWith, modules, needModule, needPub, ofLibrary, ownFunction, ownersOf,
   recordWords, typeName, typesWith, usedFile)
 use self.syntax
-use self.types (Type, belowId, isUnknown, plain, splitFile)
+use self.types (Store, Type, belowId, isUnknown, plain, splitFile)
 use self.words (parseOf)
 
 # ---------------------------------------------------------------- by a short name
 
-## Could this be its first argument?
-pub takesFirst(state: State, f: Signature, ty: Type) → Bool ← match f.params
-  [] → isUnknown(state.store, ty)
-  _ if isUnknown(state.store, ty) → true
-  [param, .._] →
-    (types, state) ← unknowns(state, length(f.vars))
-    isOk(unify(state.store, substitute(state.store, zip(f.vars, types), param), ty))
+## The function of the library, or below a type, that a name means although f, one's own, has this name too. Only the outer type of the first argument
+## decides: `clash` refuses an f that takes what they take. So a type that is not known yet can mean one's own, and if that was wrong, it does not fit.
+pub insteadOf(world: World, store: Store, name: String, f: Signature, first: Type) → Option Signature ←
+  isOwn ← match (look(store, first), get(f.params, 0))
+    (Unknown(_), _) | (_, Some(Var(_))) | (Tuple(_), Some(Tuple(_))) | (Fun(_, _), Some(Fun(_, _))) → true
+    (Con(key, _), Some(Con(other, _))) → key = other
+    _ → false
+  if isOwn then None else ofLibrary(world, store, name, first)
 
-## The function that a name means if its first argument has this type: one's own if it takes such an argument.
 pub choose(scope: Scope, state: State, name: String, first: Type) → Option Signature ← match ownFunction(scope.world, name)
-  Some(f) if takesFirst(state, f, first) → Some(f)
+  Some(f) → orElse(insteadOf(scope.world, state.store, name, f, first), Some(f))
   None → ofLibrary(scope.world, state.store, name, first)
-  own → match ofLibrary(scope.world, state.store, name, first)
-    Some(f) if takesFirst(state, f, first) → Some(f)
-    _ → own
+
+## A function of one's own, whose first parameter has this type, against those of the library: could name(value) mean either? Types of the program are
+## free, also where the library's takes any type. A whole number written out can be an F64, so that one goes for both.
+pub clash(scope: Scope, store: Store, at: Place, name: String, first: Type, instead: String) → Result Unit Mistake ←
+  world ← scope.world
+  hasAny ← isSome(libraryFunction(world, f".{name}"))
+  also(words: String) → Option (String, String) ← Some((words, f"and so does {name} of the library"))
+  has(words: String, key: String) → Option (String, String) ← Some((words, f"and the library has {plain(key)}.{name}"))
+  ofAny(words: String) → Option (String, String) ← if hasAny then also(words) else None
+  one(key: String) → Option (String, String) ←
+    words ← f"{if any(["A", "E", "F", "I", "O"], startsWith(key, _)) then "an" else "a"} {plain(key)}"
+    match libraryFunction(world, belowId(key, name))
+      Some(f) → if isAbout(key, f) then also(words) else has(words, key)
+      None if key = "F64" ∧ isSome(libraryFunction(world, belowId("I64", name))) → has(words, "I64")
+      None → if isOfProgram(scope, key) then None else ofAny(words)
+  found ← if world.inLibrary then None else match look(store, first)
+    Con(key, _) → one(key)
+    Tuple(_) → ofAny("a tuple")
+    Fun(_, _) → ofAny("a function")
+    Var(_) →
+      words ← "a value of any type"
+      match first(libraryTypesWith(world, name))
+        Some(key) → has(words, key)
+        None → ofAny(words)
+    Unknown(_) → None
+  match found
+    Some((takes, too)) → Err(⟨at, message: f"{name} takes {takes} first, {too}, so {name}(…) could mean either; {instead}"⟩)
+    None → Ok(())
+
+pub ownName(name: String) → String ← f"take another name, such as own{upper(slice(name, 0, 1))}{slice(name, 1, length(name))}"
 
 # ---------------------------------------------------------------- with a module or a type in front
 

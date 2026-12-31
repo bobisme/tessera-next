@@ -30,7 +30,7 @@ insertSorted(xs: Array I64, item: I64) → (out: Array I64)
   ensures isSorted(out)
   ← insertAt(xs, lowerBound(xs, item), item)
 
-find(xs: Array I64, wanted: I64) → Option I64
+findPlace(xs: Array I64, wanted: I64) → Option I64
   requires isSorted(xs)
   ←
   at ← lowerBound(xs, wanted)
@@ -38,7 +38,7 @@ find(xs: Array I64, wanted: I64) → Option I64
 
 removeSorted(xs: Array I64, item: I64) → Array I64
   requires isSorted(xs)
-  ← match find(xs, item)
+  ← match findPlace(xs, item)
     Some(at) → removeAt(xs, at)
     None → xs
 
@@ -57,7 +57,7 @@ answer((xs, out): (Array I64, Array String), line: String) → (Array I64, Array
     (Err(_), _) → (xs, [..out, f"{line}?"])
     (Ok(n), true) → (insertSorted(xs, n), out)
     (Ok(n), false) →
-      text ← match find(xs, n)
+      text ← match findPlace(xs, n)
         Some(at) → f"{n} at {at}"
         None → if isEmpty(xs) then f"{n}: the list is empty" else f"{n}: nearest is {nearest(xs, n)}"
       (xs, [..out, text])

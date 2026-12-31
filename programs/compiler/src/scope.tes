@@ -73,12 +73,12 @@ pub type Locals ← NoLocals | Bound(Local, Locals)
 ## What does not change on the way through an expression. vars: the type parameters of the function around it. given: Ord a, from its signature.
 ## returns: what the function or lambda around it returns. ends: what a ? or a guard has to give here; that is the same, but the lines of a `for` are a
 ## function of their own, with an error of their own. rounds: they are, and have a guard in them, see `leave` in fit.tes. outside: the names in front of
-## that `for` or lambda, and around: which of the two it is, for messages. untyped: the local functions around this place that do not state their types.
+## that `for` or lambda, and around: which of the two it is, for messages. asks: see `after` in arguments.tes. untyped: the local functions around this place that do not state their types.
 ## check: `expr` of expressions.tes. Calls, records and operators have expressions in
 ## them, and no file can use itself through others, so the function comes along here.
 pub type Scope ← ⟨
   world: World, locals: Locals, vars: Array String, given: Array (String, String), returns: Option Type,
-  ends: Option Type ← None, rounds: Bool ← false, outside: Locals ← Locals.NoLocals, around: String ← "for", untyped: Array String ← [],
+  ends: Option Type ← None, rounds: Bool ← false, asks: Bool ← false, outside: Locals ← Locals.NoLocals, around: String ← "for", untyped: Array String ← [],
   check: (Scope, State, Type, syntax.Expr) → Result (typed.Expr, State) Mistake⟩
   ## The type of an expression, and the expression with it. want: the type that is wanted at this place, or an unknown one.
   pub expr(scope: Scope, state: State, want: Type, e: syntax.Expr) → Checked ← scope.check(scope, state, want, e)
@@ -88,7 +88,7 @@ pub type Checked ← Result (typed.Expr, State) Mistake
 ## What does change. names: how many locals have got a name. later: what can only be checked when all types of the definition are known. constants:
 ## those that are worked out, with their final types. open: those that are being worked out. again: names that were bound again, the last one last. tried: was there a ? or a guard in this `for` so far?
 ## notes: the names that patterns have bound in this definition, or in this constant.
-## hints: how often a first argument was looked at with a hint, in this definition (own_first.tes).
+## hints: how often the right side of an operator was looked at with a hint, in this definition (looks.tes).
 ## fields: for records without a type, made when the first one asks (records.tes).
 pub type State ← ⟨
   store: Store, names: I64, later: Array Later, constants: Dict String Worked, open: Array String, again: Array Rebound,
@@ -122,7 +122,8 @@ pub type ByField ← ⟨file: String, among: I64, seen: Dict String (Array Strin
 ## What is asked when all types of a definition are known, one after the other as they came. Covers: do these patterns take every value of the type?
 ## IsWhole: the type in front of Page.fromJson, and that name.
 ## MayBeImpossible: the lines of a `match`, each with its place, if one of them says that it cannot happen.
-pub type Later ← Meets(Demand) | IsWhole(Place, Type, String) | Covers(Place, Type, Array typed.Pattern) | MayBeImpossible(Type, Array (Place, typed.Arm))
+## IsAlone: a local function of this name, against those of the library.
+pub type Later ← Meets(Demand) | IsAlone(Place, String, Type) | IsWhole(Place, Type, String) | Covers(Place, Type, Array typed.Pattern) | MayBeImpossible(Type, Array (Place, typed.Arm))
 
 ## `why` works only for types of this group. The group "÷": whole numbers there become an F64, so it has to be known what they are.
 pub type Demand ← ⟨at: Place, group: String, ty: Type, why: String⟩
@@ -315,7 +316,8 @@ pub isAbout(key: String, f: Signature) → Bool ← f.params is [Con(first, _), 
 ## All types with a function of this name that takes one of them first.
 pub typesWith(world: World, name: String) → Array String ←
   sort([..libraryTypesWith(world, name), ..map(filter(ownersOf(world, name), key ↦ takesFirst(world, name, key)), key ↦ typeName(world, key))])
-libraryTypesWith(world: World, name: String) → Array String ←
+## Those of the library, by their names.
+pub libraryTypesWith(world: World, name: String) → Array String ←
   filter(getOr(world.library.owners[name], []), owner ↦ isSome(libraryFunction(world, belowId(owner, name))))
 takesFirst(world: World, name: String, key: String) → Bool ← isAbout(key, must(below(world, key, name)))
 

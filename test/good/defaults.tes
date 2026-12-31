@@ -35,11 +35,11 @@ test "the dots in front copy, the dots at the end reset"
   assert ⟨..mine, json: false⟩.path = Some("p")
 
 show(flags: Flags, n: I64) → String ← f"{flags.json} {flags.count} {n}"
-last(all: Array Flags) → Option Flags ← get(all, length(all) - 1)
+lastOf(all: Array Flags) → Option Flags ← get(all, length(all) - 1)
 
 test "where the type is known"
   assert show(⟨..⟩, 1) = "false -1 1" ∧ show(⟨count: 7, ..⟩, 2) = "false 7 2"
-  assert last([⟨..⟩, ⟨json: true, ..⟩]) = Some(Flags⟨json: true, path: None, count: -1⟩)
+  assert lastOf([⟨..⟩, ⟨json: true, ..⟩]) = Some(Flags⟨json: true, path: None, count: -1⟩)
   assert map([1, 2], n ↦ show(⟨count: n, ..⟩, n)) = ["false 1 1", "false 2 2"]
   assert plain = ⟨..⟩ ∧ plain ≠ ⟨json: true, ..⟩
 

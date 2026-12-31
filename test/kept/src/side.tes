@@ -1,10 +1,10 @@
-use self.base (Pair, isCode, step)
+use self.base (Pair, isCode, step, twice)
 
 pub type Kind ← Small | Large(Pair I64)
 
 pub kind(n: I64) → Kind ← if n < step then Kind.Small else Kind.Large(⟨one: n, two: n + step⟩)
 pub sum2(pair: Pair I64) → I64 ← pair.one + pair.two
-pub lowest: I64 ← abs(0 - 1)
+pub lowest: I64 ← twice(0 - 1)
 pub above(n: I64) → I64
   requires lowest ≤ n
   ← n

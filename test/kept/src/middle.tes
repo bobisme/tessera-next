@@ -8,12 +8,12 @@ pub type Failure ← TooBig | Odd(I64)
     Odd(n) → toJson(("odd", n))
 
 pub item(name: String, cents: I64) → Item ← ⟨name, price: ⟨cents⟩, level: if base.isBig(cents) then Level.High else Level.Low⟩
-pub start ← base.first([1, 2, 3], base.twice(1))
+pub start ← base.firstOf([1, 2, 3], base.twice(1))
 pub settings: base.Settings ← ⟨name: "a", ..⟩
 pub half ← twice(base.limit)
-pub some ← base.first(base.none, 1)
+pub some ← base.firstOf(base.none, 1)
 
-pub never(xs: Array I64) → Array I64 ← if base.isNever(1) then base.first(xs, 0 - 1) else base.first(xs, base.step)
+pub never(xs: Array I64) → Array I64 ← if base.isNever(1) then base.firstOf(xs, 0 - 1) else base.firstOf(xs, base.step)
 
 at(xs: Array I64 [n], i: I64[0..<n]) → I64 ← xs[i]
 pub placed(xs: Array I64) → I64 ← at(base.ranked(xs, 4), length(xs))

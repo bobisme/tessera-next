@@ -9,16 +9,16 @@ f(b: Bool) → I64 ← length(b)
 -- 2:27: expected I64, got Bool
 
 == but not a value that is an I64
-abs(x: F64) → F64 ← x + 0.5
-f(n: I64) → F64 ← abs(n)
--- 2:19: expected F64, got I64; write F64.from(...)
+trim(x: F64) → F64 ← x + 0.5
+f(n: I64) → F64 ← trim(n)
+-- 2:24: expected F64, got I64; write F64.from(...)
 
 == a mistake inside of the first argument
-length(xs: Array F64) → I64 ← 7
-f() → I64 ← length([nothing, 2])
-g() → I64 ← length(length(nothing))
--- 2:21: there is no value nothing
--- 3:27: there is no value nothing
+trim(xs: Array F64) → I64 ← 7
+f() → I64 ← trim([nothing, 2])
+g() → I64 ← trim(trim(nothing))
+-- 2:19: there is no value nothing
+-- 3:23: there is no value nothing
 
 == a record that is no Point
 type Point ← ⟨x: I64, y: I64⟩
@@ -35,9 +35,9 @@ g(s: Size) → Size ← min(s, s)
 -- 5:21: min does not work for Size; it needs (a: Size) < (b: Size) ← … below the type
 
 == the empty array
-sort(xs: Array I64) → Array I64 ← [1, ..xs]
-f() → Array I64 ← sort([])
-g() → Array String ← sort([])
+trim(xs: Array I64) → Array I64 ← [1, ..xs]
+f() → Array I64 ← trim([])
+g() → Array String ← trim([])
 -- 3:22: expected Array String, got Array I64
 
 == a function as the first argument
@@ -51,8 +51,12 @@ i(xs: Array I64) → Array I64 ← map(double, xs)
 
 == a type parameter takes everything
 length(x: a) → String ← "mine"
-f(xs: Array I64) → I64 ← length(xs)
--- 2:26: expected I64, got String
+min(a: a, b: a) → a ← b
+size() → I64 ← 3
+f(xs: Array I64) → I64 ← length(xs) + size()
+-- 1:1: length takes a value of any type first, and the library has Array.length, so length(…) could mean either; take another name, such as ownLength
+-- 2:1: min takes a value of any type first, and the library has Array.min, so min(…) could mean either; take another name, such as ownMin
+-- 4:39: expected String, got I64
 
 == no parameters at all
 count() → I64 ← 5
@@ -185,17 +189,17 @@ h() → Bool ← double = double
 == an error as one of several kinds in one's own function
 type A ← A1 | A2
 type B ← B1 | B2
-okOr(x: Result I64 (A | B), other: I64) → I64 ← other
-f(r: Result I64 A) → I64 ← okOr(r, 3)
-g(r: Result I64 String) → I64 ← okOr(r, 3)
-h(r: Option I64) → Result I64 A ← okOr(r, A.A1)
-i() → I64 ← okOr(if 1 > 2 then Err(A.A1) else Err(B.B1), 3)
--- 5:33: expected I64, got Result I64 I64; take the value out with getOr(…, other) or match
+keys(x: Result I64 (A | B), other: I64) → I64 ← getOr(x, other)
+f(r: Result I64 A) → I64 ← keys(r, 3)
+g(r: Result I64 String) → I64 ← keys(r, 3)
+h(r: Dict String I64) → Array String ← keys(r)
+i() → I64 ← keys(if 1 > 2 then Err(A.A1) else Err(B.B1), 3)
+-- 5:38: expected (A | B), got String
 
 == demands of a look that did not count are forgotten
 type P ← ⟨x: I64⟩
-sort(xs: Array F64) → Array F64 ← xs
-f(ps: Array P) → I64 ← length(sort(sort([2, 1])))
+trim(xs: Array F64) → Array F64 ← xs
+f(ps: Array P) → I64 ← length(trim(trim([2, 1])))
 g(ps: Array P) → Array P ← sort(ps)
 -- 4:28: sort does not work for P; it needs (a: P) < (b: P) ← … below the type
 
@@ -215,13 +219,6 @@ pub type Money ← Cents(I64)
   pub cents(Cents(n): Money) → I64 ← n
 -- 2:21: Money.half has no pub in report.tes, so other files cannot use it
 -- 3:42: Money.half has no pub in report.tes, so other files cannot use it
-
-== too many looks inside of each other: where they end hangs on how each kind of look is counted
-min(a: F64, b: F64) → F64 ← a
-abs(x: F64) → F64 ← x
-first(xs: Array F64) → F64 ← 0.25
-f(n: I64) → (I64, F64) ← (min(min(min(min(min(min(min(min(min(min(min(n, 1), 1), 1), 1), 1), 1), 1), 1), 1), 1), 1), abs(first([abs(first([abs(first([abs(first([abs(first([abs(first([n + 1.5]))]))]))]))]))])))
--- 4:183: too many calls inside each other to find out which functions are meant; give this value a name and a type on a line of its own
 
 == a ? in an index behind [], in a for that has one, too
 type Item ← ⟨sizes: Array I64⟩

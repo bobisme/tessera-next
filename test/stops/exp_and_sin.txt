@@ -53,9 +53,10 @@ main(input: String) → String ←
 -- stopped: line 3: the result is too large for an F64
 
 == a function of one's own with the name of such a function
-abs(x: F64) → F64 ← x × x
-main(input: String) → String ← f"{abs(1.0e300 + F64.from(length(input)))}"
--- stopped: line 1: the result is too large for an F64
+type V ← ⟨x: F64⟩
+abs(v: V) → F64 ← v.x × v.x
+main(input: String) → String ← f"{abs(⟨x: 1.0e300 + F64.from(length(input))⟩)}"
+-- stopped: line 2: the result is too large for an F64
 
 == an x below zero to a power that is too large
 main(input: String) → String ← f"{pow(-10.0 - F64.from(length(input)), 309.0)}"

@@ -50,12 +50,12 @@ shownValue(store: Store, value: Expr) → String ←
 
 shownShape(table: Table, store: Store, name: String, arguments: Array Type) → String ←
   defaults ← defaultsOf(table, name)
-  all(types: Array Type) → String ← join(map(types, showPart(store, _)), " ")
+  listed(types: Array Type) → String ← join(map(types, showPart(store, _)), " ")
   shape ← match shapeOf(table, store, name, arguments)
     Basic → "basic"
     Record(fields) → join(["record", ..map(fields, ((field, ty)) ↦ f"{fieldText(field)}{if field ∈ defaults then "=" else ""}: {show(store, ty)}")], "; ")
     Cases(cases) →
-      join(["cases", ..map(enumerate(cases), ((tag, (case, parts))) ↦ f"{quoted(wordOf(table, name, tag, case), '"')} {all(parts)}")], "; ")
+      join(["cases", ..map(enumerate(cases), ((tag, (case, parts))) ↦ f"{quoted(wordOf(table, name, tag, case), '"')} {listed(parts)}")], "; ")
   f"{if hasOrder(table, name) then "ordered " else ""}{if isOpaque(table, name) then "opaque " else ""}{shape}"
 
 shownNames(text: String) → String ←

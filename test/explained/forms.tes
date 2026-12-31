@@ -53,7 +53,7 @@ relatives(xs: Array I64) → Array I64 ← fold(0..<3, xs, (all, i) ↦ filter(s
 flat(xs: Array (Array I64)) → Array I64 ← flatten(xs)
 
 # 12: a state that has no name of its own is not called as in the library
-pairs(xs: Array I64) → (Array I64, Array I64) ← fold(0..<3, (xs, xs), ((a, b), i) ↦ (must(set(a, 0, i)), [..a, length(b)]))
+twoOf(xs: Array I64) → (Array I64, Array I64) ← fold(0..<3, (xs, xs), ((a, b), i) ↦ (must(set(a, 0, i)), [..a, length(b)]))
 
 # 13: a state that the program names nowhere, held by the array of all states
 raised(xs: Array I64, i: I64) → Array I64 ← must(set(xs, 0, i))
@@ -86,4 +86,4 @@ main(input: String) → String ←
   n ← length(input) + 1
   s ← S⟨items: [1, 2, 3], more: [n], rows: [[n], [2]], errors: []⟩
   s ← round(steps(failing(row(guard(s, n), 5), n - 1), 7))
-  f"{s.items} {s.more} {s.rows} {s.errors} {fromStart(1)} {swapped([1, 2], 1, n)} {over([[1]], x ↦ [..x, n])} {ahead([1], n)} {fromEmpty([n])} {middle([1, 2], 1)} {relatives([3, 1, 2])} {flat([[n], [1]])} {pairs([n]).0} {states([n])} {turning(n)} {length(counted(Dict.from([(input, n)])))} {length(Set.items(both(Set.from([input]), Set.from(["b"]))))} {length(numbered([input]))} {lastOne([n]).1} {summed(s).items} {rounds([n, 1, 2])}"
+  f"{s.items} {s.more} {s.rows} {s.errors} {fromStart(1)} {swapped([1, 2], 1, n)} {over([[1]], x ↦ [..x, n])} {ahead([1], n)} {fromEmpty([n])} {middle([1, 2], 1)} {relatives([3, 1, 2])} {flat([[n], [1]])} {twoOf([n]).0} {states([n])} {turning(n)} {length(counted(Dict.from([(input, n)])))} {length(Set.items(both(Set.from([input]), Set.from(["b"]))))} {length(numbered([input]))} {lastOne([n]).1} {summed(s).items} {rounds([n, 1, 2])}"

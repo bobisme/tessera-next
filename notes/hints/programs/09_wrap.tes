@@ -29,9 +29,9 @@ fill(parts: Array String, width: I64) → Array (Array String)
 
 fits(line: Array String, part: String, width: I64) → Bool
   requires width ≥ 1
-  ← isEmpty(line) ∨ size(line) + length(line) + length(part) ≤ width
+  ← isEmpty(line) ∨ letters(line) + length(line) + length(part) ≤ width
 
-size(line: Array String) → I64 ← sum(map(line, length))
+letters(line: Array String) → I64 ← sum(map(line, length))
 
 ## The blanks for the gap with this index, more in the first ones.
 gap(index: I64, gaps: I64, all: I64) → I64
@@ -42,12 +42,12 @@ gap(index: I64, gaps: I64, all: I64) → I64
 
 justify(line: Array String, width: I64) → String
   requires ¬isEmpty(line)
-  requires size(line) + length(line) - 1 ≤ width
+  requires letters(line) + length(line) - 1 ≤ width
   ← match line
     [only] → only
     _ →
       gaps ← length(line) - 1
-      all ← width - size(line)
+      all ← width - letters(line)
       middle ← map(enumerate(dropLast(line, 1)), ((i, word)) ↦ f"{word}{blanks(gap(i, gaps, all))}")
       f"{join(middle, "")}{must(last(line))}"
 

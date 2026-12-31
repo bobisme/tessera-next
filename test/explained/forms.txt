@@ -97,7 +97,7 @@ flat(xs)  explained/forms.tes:53
     line 53  flatten(xs)  always: its items are written into another array
   new memory
     line 53  flatten(xs)  always
-pairs(xs)  explained/forms.tes:56
+twoOf(xs)  explained/forms.tes:56
   copies
     line 56  set(a, 0, i)      always: a is used again in line 56; b is still needed behind it
     line 56  [..a, length(b)]  depends on the length: only if something in front of it was left out and there is no room behind its last item
@@ -144,7 +144,7 @@ main(input)  explained/forms.tes:85
     line 89  middle([1, 2], 1)            depends on the length in middle, line 51: only if it is less than a quarter of an array with room for more than 16
     line 89  middle([1, 2], 1)            depends on the length in middle, line 51: only if it is less than a quarter of an array with room for more than 16
     line 89  relatives([3, 1, 2])         depends on the length in relatives, line 52: only if it is less than a quarter of an array with room for more than 16
-    line 89  pairs([n]).0                 always in pairs, line 56: a is used again in line 56; b is still needed behind it
+    line 89  twoOf([n]).0                 always in twoOf, line 56: a is used again in line 56; b is still needed behind it
     line 89  states([n])                  unknown in raised, line 59: perhaps something else still holds it
     line 89  lastOne([n]).1               always in lastOne, line 72: xs is used again in line 73
     line 89  summed(s).items              always in summed, line 77: s.items is used again in line 78

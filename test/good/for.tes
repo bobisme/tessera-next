@@ -4,14 +4,14 @@ use std.fs
 check(n: I64) → Result Unit String ← if n < 10 then Ok(()) else Err(f"{n} is too large")
 nothing(n: I64) → Unit ← ()
 
-all(ns: Array I64) → Result I64 String ←
+allEven(ns: Array I64) → Result I64 String ←
   for n in ns
     twice ← n × 2
     check(n)?
     check(twice)?
   Ok(length(ns))
 
-test all
+test allEven
   "no item": [] ⇒ Ok(0)
   "good": [1, 2] ⇒ Ok(2)
   "the first error counts": [1, 7, 12] ⇒ Err("14 is too large")

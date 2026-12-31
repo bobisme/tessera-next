@@ -1,7 +1,7 @@
-# The arguments of a function that is known, and the call with them. Which one is meant is found out in calls.tes, functions.tes and own_first.tes.
+# The arguments of a function that is known, and the call with them. Which one is meant is found out in calls.tes and functions.tes.
 
 use self.cases (Case)
-use self.fit (expect, inside, needInside)
+use self.fit (expect, inside, needInside, settle)
 use self.impossible (checkReason, impossibleId)
 use self.lexer (Mistake, Place)
 use self.scope (Checked, Demand, Scope, Signature, State, inTurn, isUpperName, libraryFunction, short)
@@ -30,11 +30,12 @@ pub waits(state: State, e: syntax.Expr, want: Type) → Bool ← match (e.shape,
 
 ## A value whose type an earlier one says. If only the earlier one is an Option or a Result, that is the mistake.
 pub after(scope: Scope, state: State, earlier: Option typed.Expr, want: Type, e: syntax.Expr) → Checked ← match earlier
-  Some(first) if isSome(inside(state.store, first.ty)) → match expr(scope, state, want, e)
+  Some(first) if ¬scope.asks ∧ isSome(inside(state.store, first.ty)) → match expr(scope, state, want, e)
     Ok(found) → Ok(found)
     Err(mistake) →
       (open, state) ← unknown(state)
-      match expr(scope, state, open, e)
+      # One more second look for each `after` inside of this one would double at each step.
+      match expr(⟨..scope, asks: true⟩, state, open, e)
         Ok((value, behind)) if isNone(inside(behind.store, value.ty)) → needInside(scope, behind.store, first)?
         _ → ()
       Err(mistake)
@@ -53,7 +54,9 @@ pub fill(scope: Scope, state: State, at: Place, name: String, params: Array Type
   pass(start: Array (Option typed.Expr), before: State, isLast: Bool) → Result (Array (Option typed.Expr), State) Mistake ←
     tryFold(enumerate(arguments), (start, before), ((found, now), (i, argument)) ↦ match argument
       _ if isSome(found[i]) → Ok((found, now))
-      Done(value) → Ok((must(set(found, i, Some(value))), expect(scope, now, value.at, params[i], value.ty)?))
+      Done(value) →
+        (value, now) ← settle(scope, now, params[i], value)?
+        Ok((must(set(found, i, Some(value))), expect(scope, now, value.at, params[i], value.ty)?))
       Given(e) if ¬isLast ∧ waits(now, e, params[i]) → Ok((found, now))
       Given(e) →
         (value, now) ← after(scope, now, earlier(found, i), params[i], e)?

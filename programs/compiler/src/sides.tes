@@ -4,7 +4,7 @@
 use self.arguments (Argument, after, open, waits)
 use self.fit (expect, hasKinds, inside, intoKinds, kindsIn, needInside, resultIntoKinds)
 use self.lexer (Mistake, Place, quoted)
-use self.own_first (isCalculation, knowsItself, looksIn, mostHints, near, stops, takesHint, tooManyHints)
+use self.looks (isCalculation, knowsItself, looksIn, mostHints, near, stops, takesHint, tooManyHints)
 use self.scope (Checked, Scope, Signature, State, fromRight, hasOwner, operator, ownOperator, short, signText)
 use self.syntax
 use self.typed
@@ -20,7 +20,7 @@ pub inWords(e: syntax.Expr) → String ← match words(e)
   _ → "…"
 
 words(e: syntax.Expr) → Option String ←
-  all(parts: Array syntax.Expr) → Option String ←
+  listed(parts: Array syntax.Expr) → Option String ←
     found ← filterMap(parts, words)
     if length(found) = length(parts) then Some(join(found, ", ")) else None
   both(a: Option String, b: Option String, put: (String, String) → String) → Option String ← andThen(a, x ↦ map(b, y ↦ put(x, y)))
@@ -35,7 +35,7 @@ words(e: syntax.Expr) → Option String ←
     Field(whole, name) → map(front(whole), text ↦ f"{text}.{name}")
     Part(whole, i) → map(if whole.shape is Part(_, _) then inBrackets(whole) else front(whole), text ↦ f"{text}.{i}")
     Index(whole, i) → both(front(whole), words(i), (x, y) ↦ f"{x}[{y}]")
-    Call(f, arguments) → both(words(f), all(arguments), (x, y) ↦ f"{x}({y})")
+    Call(f, arguments) → both(words(f), listed(arguments), (x, y) ↦ f"{x}({y})")
     Try(one) → map(front(one), text ↦ f"{text}?")
     Each(list, read) → both(front(list), words(read), (x, y) ↦ f"{x}[]{y}")
     Reads(read) → words(read)
@@ -171,7 +171,7 @@ pub operands(scope: Scope, state: State, asks: Asks, want: Type, a: syntax.Expr,
 
 ## price × quantities, item by item unless the line below the type of price takes the array itself.
 lineOrItems(scope: Scope, state: State, f: Signature, left: typed.Expr, known: Option typed.Expr, b: syntax.Expr) → Result (Sides, State) Mistake ←
-  # As in own_first.tes: looks inside of each other can double at each step, so they are counted. When there were too many, only the look without a hint is
+  # Looks inside of each other can double at each step, so they are counted. When there were too many, only the look without a hint is
   # left, and its mistake is the one that is said.
   isEarly ← takesArray(state.store, f) ∧ ¬knowsItself(b) ∧ state.hints < mostHints
   guard isEarly else lookFirst(scope, state, f, left, known, b, false)

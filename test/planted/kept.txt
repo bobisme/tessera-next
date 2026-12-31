@@ -43,11 +43,6 @@ src/promises.ml
 --        t.looked f.at.file;
 ++
 
-== nobody notes whose constants Promises has looked at
-src/promises.ml
---        t.looked found.pos.file;
-++
-
 == a damaged file is read
 src/kept.ml
 --String.length text < 16 || sum (key ^ kind) (String.sub text 16 (String.length text - 16)) <> String.sub text 0 16 -> None

@@ -39,8 +39,8 @@ twoOfThem(n: I64) → I64 ←
   both(a: I64) → I64 ← add(a) + add(n)
   both(1)
 shadows(n: I64) → I64 ←
-  length(_: Array I64) → I64 ← 100 + n
-  length([1, 2])
+  trim(_: Array I64) → I64 ← 100 + n
+  trim([1, 2])
 # A value of the same name in it is no call of itself.
 go(n: I64) → I64 ← n + 1
 sameName(n: I64) → I64 ←

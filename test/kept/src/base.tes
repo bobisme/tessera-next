@@ -31,7 +31,7 @@ pub type Rank ← I64[1..=9]
 pub ranked(xs: Array I64 [n], rank: Rank) → Array I64 [n + 1] ← [..xs, rank]
 pub ranks: Array Rank ← filter([limit, 7, 12], n ↦ 1 ≤ n ≤ 9)
 
-pub first(xs: Array I64, n: I64) → Array I64
+pub firstOf(xs: Array I64, n: I64) → Array I64
   requires 0 ≤ n
   ← take(xs, n)
 

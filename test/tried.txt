@@ -367,12 +367,12 @@ half(x: F64, xs: Array F64) → (r: F64)
 near(n: I64[0..=9]) → I64
   requires n ≠ 0
   ← 100 // n
-count(xs: Array I64) → (r: I64)
+tally(xs: Array I64) → (r: I64)
   ensures xs[0] ≤ r + 9000
   ← length(xs)
 below(xs: Array I64, d: I64) → (r: I64)
   ensures r = r
-  ← count(xs) // d
+  ← tally(xs) // d
 applied(xs: Array I64, h: I64 → I64) → (r: Array I64)
   ensures all(r, x ↦ x ≥ -5)
   ← map(xs, h)
@@ -386,9 +386,9 @@ main(input: String) → (r: String)
   ensures r = r
   ← if input = "" then impossible("nothing") else input
 -- "nothing" >> "nothing"
-FAILED what count promises
-  count([]) gives 0
-  line 15: count ensures xs[0] ≤ r + 9000 cannot be worked out: line 15: index 0 is out of bounds, the length is 0
+FAILED what tally promises
+  tally([]) gives 0
+  line 15: tally ensures xs[0] ≤ r + 9000 cannot be worked out: line 15: index 0 is out of bounds, the length is 0
 FAILED quoted stops for an input that its signature allows
   quoted(⟨"a-b": 0, n: 0⟩)
   line 4: division by zero
@@ -404,7 +404,7 @@ FAILED half stops for an input that its signature allows
 FAILED below stops for an input that its signature allows
   below([], 0)
   line 15: index 0 is out of bounds, the length is 0
-  The mistake is in count, which breaks its own promise.
+  The mistake is in tally, which breaks its own promise.
 FAILED handing stops for an input that its signature allows
   handing([-6])
   line 21: applied ensures all(r, x ↦ x ≥ -5), but r = [-6]
@@ -417,7 +417,7 @@ FAILED main stops for an input that its signature allows
   main("")
   line 31: this cannot happen: nothing
   1 of 60 inputs stop. Write validates … else …, or give a result here.
-promises of quoted, named, half, near, count, below, handing, words and 1 more tried with 9 inputs, 1 broken, 7 stopped
+promises of quoted, named, half, near, tally, below, handing, words and 1 more tried with 9 inputs, 1 broken, 7 stopped
 promises not tried: applied (takes a function)
 
 == shrinks: the function itself breaks it, not its caller

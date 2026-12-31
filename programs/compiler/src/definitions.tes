@@ -4,6 +4,7 @@
 use self.calls (allMet, constant)
 use self.effects (knownEffects)
 use self.expressions (bind, check, checkBehind)
+use self.functions (clash, ownName)
 use self.json (isSurelyJson, notItself, validJson)
 use self.lexer (Mistake, Place, once)
 use self.names (needOpen)
@@ -12,13 +13,15 @@ use self.promises (finishedPromises, partsOf, promises)
 use self.properties (drawn)
 use self.filled (defaultValue)
 use self.scope (
-  Demand, Local, Locals, Scope, Signature, State, World, below, bound, hasOwner, imported, inTurn, isAbout, isThere, isUpperName, keyOf,
+  Demand, Local, Locals, Scope, Signature, State, World, below, bound, hasOwner, imported, inLibraryToo, inTurn, isAbout, isThere, isUpperName, keyOf,
   libraryFunction, noState, ownFunction, ownLook, ownersOf, splitName, typeName, typesWith)
 use self.syntax
 use self.typed
 use self.types (Type, bool, defaultName)
 use self.unused (unused)
 use self.words (parseBody)
+
+anotherName ← "take another name for one of them"
 
 ## A definition with the names in it that nobody uses, and the constants that are worked out by now.
 pub type Defined ← Result ((typed.Definition, Array Mistake), State) Mistake
@@ -35,7 +38,7 @@ pub define(world: World, state: State, definition: syntax.Definition) → Define
     Constant(name, _, _) →
       (value, state) ← constant(scope, state, name)?
       if definition.public ∧ ¬world.inLibrary then needOpen(world, at, name, must(value).ty)? else ()
-      state ← oneMeaning(scope, state, name, at, "take another name for one of them")?
+      state ← oneMeaning(scope, state, name, at, anotherName, Some(ownName(name)))?
       ⟨value: fixed, unused: left⟩ ← must(state.constants[must(world.file.names.constants[name])])
       Ok(((typed.Definition.Fixed(fixed), left), rest(state)))
     RecordType(name, _, _, defaults, _) →
@@ -51,7 +54,9 @@ pub define(world: World, state: State, definition: syntax.Definition) → Define
     Alias(_, _, _) → Ok(((typed.Definition.Declared, []), state))
     Use(path, Some(names)) →
       state ← tryFold(names, state, (before, (name, place)) ↦
-        match oneMeaning(scope, before, name, place, f"write 'use {join(path, ".")}' and then {must(last(path))}.{name}")
+        instead ← f"write 'use {join(path, ".")}' and then {must(last(path))}.{name}"
+        # In a file of the program it is refused where it stands.
+        match oneMeaning(scope, before, name, place, instead, if first(path) = Some("self") then None else Some(instead))
           _ if isUpperName(name) → Ok(before)
           # A constant with a mistake: that is said for its own file.
           Err(mistake) if mistake.at ≠ place → Ok(before)
@@ -75,7 +80,7 @@ pub define(world: World, state: State, definition: syntax.Definition) → Define
 function(scope: Scope, state: State, f: syntax.Function, at: Place) → Defined ←
   world ← scope.world
   (owner, own) ← splitName(f.name)
-  state ← if owner = "" ∧ ¬world.inLibrary then oneMeaning(scope, state, f.name, at, "take another name for one of them")? else state
+  state ← if owner = "" ∧ ¬world.inLibrary then oneMeaning(scope, state, f.name, at, anotherName, Some(ownName(f.name)))? else state
   s ← must(if world.inLibrary then orElse(world.library.functions[f.name], world.library.functions[f".{f.name}"]) else world.file.names.functions[f.name])
   scope ← ⟨..scope, vars: s.vars, given: s.where⟩
   (params, state) ← inTurn(zip(s.params, f.params), state, (before, (ty, param)) ↦ sure(scope, before, ⟨..⟩, ty, param.name))?
@@ -114,10 +119,10 @@ notTheSameText(own: String, e: typed.Expr) → Result Unit Mistake ←
   map(tryMap(typed.children(e), one ↦ notTheSameText(own, one)), _ ↦ ())
 
 ## A name without a type in front that would take a value of a type with a function of this name below it. Whichever of the two a call took, a new one of
-## the other kind would silently change it.
-oneMeaning(scope: Scope, state: State, name: String, at: Place, instead: String) → Result State Mistake ←
+## the other kind would silently change it. The same for those of the library, with `other` as the advice: clash in functions.tes.
+oneMeaning(scope: Scope, state: State, name: String, at: Place, instead: String, other: Option String) → Result State Mistake ←
   world ← scope.world
-  if ¬hasOwner(world, name) then Ok(state)
+  if ¬hasOwner(world, name) ∧ ¬inLibraryToo(world, name) then Ok(state)
   else
     f ← orElse(andThen(imported(world, "function", name), full ↦ libraryFunction(world, full)), ownFunction(world, name))
     (first, state) ← match f
@@ -128,14 +133,17 @@ oneMeaning(scope: Scope, state: State, name: String, at: Place, instead: String)
           Some(⟨ty: Fun([first, .._], _), shape: _, at: _⟩) → Some(first)
           _ → None, state)
     couldBe ← match first
-      Some(Con(key, _)) if isThere(world, key, name) → [key]
       Some(Var(_)) → ownersOf(world, name)
+      Some(Con(key, _)) if isThere(world, key, name) → [key]
       _ → []
-    match find(couldBe, key ↦ isAbout(key, must(below(world, key, name))))
-      Some(key) →
+    match (find(couldBe, key ↦ isAbout(key, must(below(world, key, name)))), first)
+      (Some(key), _) →
         own ← typeName(world, key)
         Err(⟨at, message: f"{name} takes a value of type {own}, and so does {own}.{name} below that type, so {name}(…) could mean either; {instead}"⟩)
-      None → Ok(state)
+      (None, Some(ty)) if other is Some(advice) →
+        clash(scope, state.store, at, name, ty, advice)?
+        Ok(state)
+      _ → Ok(state)
 
 # ---------------------------------------------------------------- tests
 

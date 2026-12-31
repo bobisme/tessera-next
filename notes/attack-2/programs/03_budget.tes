@@ -21,7 +21,7 @@ note(category: String, spent: I64) → String ← match limits[category]
   Some(most) if spent > most → f"  over by {money(spent - most)}"
   _ → ""
 
-table(expenses: Array Expense) → Array String ←
+overview(expenses: Array Expense) → Array String ←
   all ← sum(map(expenses, e ↦ e.cents))
   groupBy(expenses, e ↦ e.category)
     → entries
@@ -35,7 +35,7 @@ main(input: String) → String ←
   parsed ← tryMap(numbered, ((i, line)) ↦ mapErr(parseExpense(line), p ↦ f"line {i + 1}: {describe(p)}"))
   match parsed
     Ok([]) → "nothing spent\n"
-    Ok(expenses) → f"{join(table(expenses), "\n")}\n"
+    Ok(expenses) → f"{join(overview(expenses), "\n")}\n"
     Err(why) → f"error: {why}\n"
 
 test parseExpense

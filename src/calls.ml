@@ -117,6 +117,7 @@ let fill env pos name params arguments =
         if found.(i) = None then
           match argument with
           | `Done (value : T.expr) ->
+              let value = settle env want value in
               expect value.pos want value.ty;
               found.(i) <- Some value
           | `Open value -> if last || not (waits value want) then found.(i) <- Some (after env (earlier want) want value))
@@ -308,37 +309,114 @@ let knows_itself (e : expr) =
 
 let is_calculation (e : expr) = match e.e with Arithmetic _ | Negative _ | Square _ | Product _ -> true | _ -> false
 
-(* Which function does a name mean, if its first argument has this type? One's own if it takes such an argument. *)
-let choose env name first =
-  let fits (f : signature) =
-    match f.ptypes with
-    | [] -> is_unknown first
-    | param :: _ -> attempt env ~keep:(fun _ -> false) (fun () -> unify (substitute (instantiate f.tparams) param) first) = Ok true
-  in
-  match own_function env name with
-  | Some f when fits f -> Some f
-  | Some _ as own -> (
-      match of_library env name first with
-      | Some f when fits f -> Some f
-      | _ -> own)
-  | None -> of_library env name first
-
-(* How often a hint was tried in here, if the look failed with a mistake at this place: the calls around the mistake were looked at twice each. What
-   stands beside them is not counted, since the way to the mistake is what doubles. If no expression has this place, as if everything in here had failed. So the count hangs only on what stands there.
-   `whole`: what has this place can have failed as a whole, after all looks in it. *)
-let looks_in ?(whole = false) env (at : pos) (e : expr) =
-  let is_own name =
-    match own_function env name with
-    | Some { ptypes = first :: _; _ } -> (match look first with Con _ | Tuple _ -> in_library_too env name | _ -> false)
+(* The function of the library, or below a type, that a name means although `f`, one's own, has this name too. Only the outer type of the first argument
+   decides: `clash` refuses an f that takes what they take. So a type that is not known yet can mean one's own, and if that was wrong, it does not fit. *)
+let instead_of env name (f : signature) first =
+  let is_own =
+    match (look first, List.map look f.ptypes) with
+    | Unknown _, _ | _, Var _ :: _ | Tuple _, Tuple _ :: _ | Fun _, Fun _ :: _ -> true
+    | Con (key, _), Con (other, _) :: _ -> key = other
     | _ -> false
   in
-  let twice n = min most_hints ((2 * n) + 1) in
+  if is_own then None else of_library env name first
+
+let choose env name first =
+  match own_function env name with
+  | Some f -> ( match instead_of env name f first with None -> Some f | other -> other)
+  | None -> of_library env name first
+
+(* A function of one's own, whose first parameter has this type, against those of the library: could name(value) mean either? Types of the program are free,
+   also where the library's takes any type. A whole number written out can be an F64, so that one goes for both. *)
+let clash env pos name first ~instead =
+  let of_any = library_function env ("." ^ name) in
+  let below key = library_function env (key ^ "." ^ name) in
+  let also words = Some (words, Printf.sprintf "and so does %s of the library" name) in
+  let has words key = Some (words, Printf.sprintf "and the library has %s.%s" (plain key) name) in
+  let with_article key = (if String.contains "AEFIO" key.[0] then "an " else "a ") ^ plain key in
+  let one key =
+    let words = with_article key in
+    match below key with
+    | Some g when is_about key g -> also words
+    | Some _ -> has words key
+    | None when key = "F64" && below "I64" <> None -> has words "I64"
+    | None -> if of_any <> None && not (of_program env (Con (key, []))) then also words else None
+  in
+  let found =
+    if env.in_library then None
+    else
+      match look first with
+      | Con (key, _) -> one key
+      | Tuple _ -> if of_any = None then None else also "a tuple"
+      | Fun _ -> if of_any = None then None else also "a function"
+      | Var _ -> (
+          let any = "a value of any type" in
+          match List.sort compare (library_types_with env name) with key :: _ -> has any key | [] -> if of_any = None then None else also any)
+      | Unknown _ -> None
+  in
+  match found with
+  | Some (takes, too) -> error pos "%s takes %s first, %s, so %s(…) could mean either; %s" name takes too name instead
+  | None -> ()
+
+let own_name name = Printf.sprintf "take another name, such as own%s" (String.capitalize_ascii name)
+
+(* What the first argument says about its outer type without being looked at, if one's own function wants this `param`. *)
+type shown = Nothing | Type of ty | Look
+
+(* 1 + 2, but not n + 2: it can still become an F64. *)
+let rec number (e : expr) =
+  match e.e with
+  | Int _ -> Some i64
+  | Float _ -> Some f64
+  | Negative a | Square a -> number a
+  | Arithmetic (op, a, b) -> ( match (number a, number b) with Some a, Some b -> Some (if a = f64 || b = f64 || op = Div then f64 else i64) | _ -> None)
+  | _ -> None
+
+let is_alone (e : expr) = match e.e with Name _ -> true | _ -> false
+
+let rec shown env param (e : expr) =
+  let shown = shown env param in
+  match e.e with
+  | Record ((New | Defaults), _) when of_program env param -> Nothing
+  | Named (name, _, _) -> ( match attempt env (fun () -> Type_names.in_front env.world ~library:env.in_library e.pos name) with Ok ty -> Type ty | Error _ -> Nothing)
+  | Lambda _ | Reads _ -> Nothing
+  | Call _ when has_gap e -> Nothing
+  (* It has every type, so the other lines decide. *)
+  | Call ({ e = Name "impossible"; _ }, _) -> Type (fresh ())
+  | Name name | Call ({ e = Name name; _ }, _) when is_upper_name name -> (
+      match attempt env (fun () -> find_case env e.pos name) with
+      (* Some alone is a function. *)
+      | Ok { parts = _ :: _; _ } when is_alone e -> Type (Fun ([], unit))
+      | Ok case -> Type (Con (case.type_name, []))
+      | Error _ -> Nothing)
+  | Array _ -> Type (Con ("Array", []))
+  | Tuple _ -> Type (Tuple [])
+  | If (_, a, b) -> together (shown a) (shown b)
+  | Match (_, arms) -> List.fold_left (fun found (arm : arm) -> together found (shown arm.body)) (Type (fresh ())) arms
+  | Let (_, body) | Line (_, body) | Guard (_, _, body) -> shown body
+  (* A whole number written out can become an F64. *)
+  | _ -> ( match number e with Some ty -> Type (if look param = f64 then f64 else ty) | None -> Look)
+
+(* All lines have one type, so one that shows it is enough; only a whole number can still become an F64 beside another line. *)
+and together a b =
+  let shows = function Type ty -> not (is_unknown ty || look ty = i64) | _ -> false in
+  match (a, b) with
+  | _ when shows a -> a
+  | _ when shows b -> b
+  (* if c then r else ⟨y: 1⟩: the first line gives the second its type. *)
+  | Look, _ -> Look
+  | Nothing, _ | _, Nothing -> Nothing
+  | _, Look -> Look
+  | Type first, _ -> if is_unknown first then b else a
+
+(* How often a hint was tried in here, if the look failed with a mistake at this place: the right sides of operators around the mistake were looked at twice
+   each. What stands beside them is not counted, since the way to the mistake is what doubles. If no expression has this place, as if everything in here had
+   failed. So the count hangs only on what stands there. `whole`: what has this place can have failed as a whole, after all looks in it. *)
+let looks_in ?(whole = false) env (at : pos) (e : expr) =
   (* price × f(…): the right side, see Operators.line_or_items. What does not know its type by itself is looked at three times. *)
-  let again b n = if knows_itself b then twice n else min most_hints ((3 * n) + 2) in
+  let again b n = min most_hints (if knows_itself b then (2 * n) + 1 else (3 * n) + 2) in
   let has_line op b = (not (is_calculation b)) && has_owner env (operator op) && not (has_owner env (from_right (operator op))) in
   let rec all (e : expr) =
     match e.e with
-    | Call ({ e = Name name; _ }, first :: _) when is_own name -> twice (all first)
     | Arithmetic (op, a, b) when has_line op b -> min most_hints (all a + again b (all b))
     | _ -> List.fold_left (fun sum one -> min most_hints (sum + all one)) 0 (inner e)
   in
@@ -346,92 +424,23 @@ let looks_in ?(whole = false) env (at : pos) (e : expr) =
   let rec around (e : expr) =
     let among es = match List.find_map around es with None when e.pos = at -> Some (if whole then all e else 0) | found -> found in
     match e.e with
-    | Call ({ e = Name name; _ }, first :: others) when is_own name -> ( match around first with Some n -> Some (twice n) | None -> among others)
     | Arithmetic (op, a, b) when has_line op b -> ( match around b with Some n -> Some (again b n) | None -> among [ a ])
     | _ -> among (inner e)
   in
   match around e with Some n -> n | None -> all e
 
-(* A call of a name that one's own function `f` and the library have. Whether `f` is meant is found out by checking the first
-   argument as if there was no other: so nothing that comes into the library can change what a program does. *)
+(* A call of a name that one's own function `f` and the library have. The first argument is looked at once: with the type that `f` wants if its outer type
+   can be seen before, and else without. *)
 let own_or_library env want (e : expr) name f first others =
   let others = List.map (fun a -> `Open a) others in
-  let param = match f.ptypes with param :: _ -> look param | [] -> fresh () in
   let own first = apply env want e.pos f (first :: others) in
-  (* As `apply` does it, but only the first argument. *)
-  let start check =
-    attempt env (fun () ->
-        let ((_, params, result) as opened) = open_signature env e.pos f in
-        let early = hint want result in
-        (opened, early, check (List.hd params)))
-  in
-  let hinted () =
-    incr hints;
-    if !hints > most_hints then raise (Too_many_hints first.pos);
-    start (fun param -> expr env param first)
-  in
-  let go_on (opened, early, value) = apply_opened env want e.pos f opened early (`Done value :: others) in
-  let raise_again (pos, message) = error pos "%s" message in
-  (* One's own does not take the first argument. If the library's does not take the call either, the message is about one's own: that is the one that somebody
-     has in mind here. But what is wrong inside of another argument stays what it is, and so does a result of the library's that does not fit here.
-     In Tessera: neitherTakes in own_first.tes. *)
-  let otherwise (value : T.expr) =
-    match of_library env name value.ty with
-    | None -> own (`Done value)
-    | Some g -> (
-        let looked = !hints in
-        match attempt env (fun () -> apply env want e.pos g (`Done value :: others)) with
-        | Ok found -> found
-        | Error _ when List.compare_lengths g.ptypes (() :: List.map ignore others) <> 0 -> own (`Done value)
-        | Error ((at, _) as mistake) -> (
-            let is_here = function `Open (a : expr) -> a.pos = at | `Done _ -> false in
-            match List.find_opt is_here others with
-            | Some (`Open argument) -> (
-                hints := looked;
-                match attempt env ~keep:(fun _ -> false) (fun () -> expr env (fresh ()) argument) with
-                | Error other when other = mistake -> raise_again mistake
-                | _ -> own (`Done value))
-            | _ -> if at = value.pos then own (`Done value) else raise_again mistake))
-  in
   let is_function name = not (is_upper_name name || Names.mem name env.locals || constant env name <> None) in
-  let before = !hints in
-  match (first.e, param) with
-  | _ when f.ptypes = [] -> otherwise (expr env (fresh ()) first)
-  | _, (Var _ | Unknown _) | (Lambda _ | Reads _), Fun _ -> own (`Open first)
-  | Call _, Fun _ when has_gap first -> own (`Open first)
-  | Name name, Fun _ when is_function name -> own (`Open first)
-  | _ when knows_itself first -> (
-      (* So they are looked at without a hint first: with one and without one
-         at each step of a long chain of calls would never end. What this look learned is forgotten before the one with a hint. *)
-      let steps = ref [] in
-      match attempt env ~keep:(fun _ -> false) ~steps (fun () -> expr env (fresh ()) first) with
-      | Error mistake -> (
-          hints := before + looks_in env (fst mistake) first;
-          match hinted () with Ok found -> go_on found | Error _ -> raise_again mistake)
-      | Ok value -> (
-          again !steps;
-          match start (fun param -> expect value.pos param value.ty; value) with
-          | Ok found -> go_on found
-          | Error _ when (takes_hint value || has_kinds env param) && near param value.ty -> (
-              not_again !steps;
-              let looked = !hints in
-              match hinted () with
-              | Ok found -> go_on found
-              | Error _ ->
-                  (* It has tried as often as the look without a hint. *)
-                  hints := (2 * looked) - before + 1;
-                  again !steps;
-                  otherwise value)
-          | Error _ -> otherwise value))
-  | _ -> (
-      match hinted () with
-      | Ok found -> go_on found
-      | Error ((at, _) as mistake) -> (
-          hints := before + looks_in env at first + 1;
-          match attempt env (fun () -> expr env (fresh ()) first) with
-          | Ok value -> otherwise value
-          (* What is wrong inside of the argument says more than that it does not fit as a whole. *)
-          | Error other -> raise_again (if at = first.pos then other else mistake)))
+  let by_type value ty = match instead_of env name f ty with Some g -> apply env want e.pos g (`Done (Lazy.force value) :: others) | None -> own (if Lazy.is_val value then `Done (Lazy.force value) else `Open first) in
+  let value = lazy (expr env (fresh ()) first) in
+  match (first.e, List.map look f.ptypes) with
+  | _, Var _ :: _ -> own (`Open first)
+  | Name name, Fun _ :: _ when is_function name -> own (`Open first)
+  | _ -> ( match shown env (match f.ptypes with param :: _ -> param | [] -> fresh ()) first with Nothing -> own (`Open first) | Type ty -> by_type value ty | Look -> by_type value (Lazy.force value).ty)
 
 let no_log pos =
   error pos "there is no log, since languages disagree about its base; write ln(x) for the base e, log2(x) or log10(x)"

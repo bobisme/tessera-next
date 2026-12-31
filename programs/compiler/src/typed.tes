@@ -133,11 +133,11 @@ pub finished(store: Store, e: Expr) → Expr ←
   ⟨shape, ty: final(store, e.ty), at: e.at⟩
 
 pub finishedPattern(store: Store, pattern: Pattern) → Pattern ←
-  all(parts: Array Pattern) → Array Pattern ← map(parts, finishedPattern(store, _))
+  each(parts: Array Pattern) → Array Pattern ← map(parts, finishedPattern(store, _))
   shape ← match pattern.shape
     Any | Named(_) | IntIs(_) | TextIs(_) | Between(_, _) → pattern.shape
-    CaseOf(tag, parts) → PatternShape.CaseOf(tag, all(parts))
-    Parts(parts) → PatternShape.Parts(all(parts))
-    Items(before, others, behind) → PatternShape.Items(all(before), map(others, one ↦ finishedPattern(store, one)), all(behind))
-    Either(parts) → PatternShape.Either(all(parts))
+    CaseOf(tag, parts) → PatternShape.CaseOf(tag, each(parts))
+    Parts(parts) → PatternShape.Parts(each(parts))
+    Items(before, others, behind) → PatternShape.Items(each(before), map(others, one ↦ finishedPattern(store, one)), each(behind))
+    Either(parts) → PatternShape.Either(each(parts))
   ⟨shape, ty: final(store, pattern.ty)⟩

@@ -142,23 +142,6 @@ programs/compiler/src/expressions.tes
 -- if isSome(annotation) ∧ all(params, param ↦ isSome(param.kind))
 ++ if isSome(annotation) ∧ length(params) > 0
 
-== the checker in Tessera keeps what a look has learned that did not count
-programs/compiler/src/own_first.tes
--- match hinted(⟨..state, hints: looked.hints,
-++ match hinted(⟨..looked, hints: looked.hints,
-
-== the checker in Tessera does not count the hints of a look that failed
-programs/compiler/src/own_first.tes
--- match hinted(⟨..state, hints: state.hints + looksIn(scope, why.at, first, false)⟩)
-++ match hinted(state)
-
-== the checker in Tessera takes one's own function when it is handed on, whatever is wanted
-programs/compiler/src/functions.tes
---   Some(f) if takesFirst(state, f, first) → Some(f)
---   None → ofLibrary(scope.world, state.store, name, first)
-++   Some(f) → Some(f)
-++   None → ofLibrary(scope.world, state.store, name, first)
-
 == the checker in Tessera names the parameters of a case as a program could
 programs/compiler/src/calls.tes
 -- f"part {i}"
@@ -178,11 +161,6 @@ programs/compiler/src/short_functions.tes
 programs/compiler/src/short_functions.tes
 -- ⟨..state, tried: before⟩))
 ++ ⟨..state, tried: false⟩))
-
-== the checker in Tessera names the library's function though neither takes the call
-programs/compiler/src/own_first.tes
---     None → Ok(why.at = first.at)
-++     None → Ok(false)
 
 == the checker in Tessera shows length(xs) for a condition that asks for xs too
 programs/compiler/src/promises.tes
@@ -307,3 +285,39 @@ programs/compiler/src/broken.tes
 programs/compiler/src/arithmetic.tes
 --  ∧ sign ≠ syntax.Operation.Divide ∧
 ++  ∧
+
+== the checker in Tessera takes one's own function when it is handed on, whatever is wanted
+programs/compiler/src/functions.tes
+--   Some(f) → orElse(insteadOf(scope.world, state.store, name, f, first), Some(f))
+++   Some(f) → Some(f)
+
+== the checker in Tessera lets a name go through that the library has for whole numbers
+programs/compiler/src/functions.tes
+--       None if key = "F64" ∧ isSome(libraryFunction(world, belowId("I64", name))) → has(words, "I64")
+++
+
+== the checker in Tessera forgets local functions beside those of the library
+programs/compiler/src/expressions.tes
+--   state ← fold(names(target), state, (before, (name, at)) ↦ askLater(before, Later.IsAlone(at, name, must(find(locals, one ↦ one.name = name)).ty)))
+++
+
+== the checker in Tessera takes a line that shows its type for no sign
+programs/compiler/src/calls.tes
+--   if find(all, one ↦ one is OfType(ty) ∧ ty ≠ i64) is Some(one) then one
+--   else if Shown.Nothing
+++   if Shown.Nothing
+
+== the checker in Tessera looks a second time inside of a second look
+programs/compiler/src/arguments.tes
+--       match expr(⟨..scope, asks: true⟩, state, open, e)
+++       match expr(scope, state, open, e)
+
+== the checker in Tessera looks at a record for one's own function by its fields
+programs/compiler/src/calls.tes
+--   Record(New | Defaults, _) if param is Some(Con(key, _)) ∧ isOfProgram(scope, key) → Shown.Nothing
+++   Record(New | Defaults, _) if param is Some(Con("I64", _)) → Shown.Nothing
+
+== the checker in Tessera does not count the hints of a look that failed
+programs/compiler/src/sides.tes
+-- hints: state.hints + looksIn(scope, why.at, b, true) + 1
+++ hints: state.hints + 1
