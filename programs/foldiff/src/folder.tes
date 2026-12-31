@@ -1,0 +1,76 @@
+# Which files are in a folder, and what stands in them.
+
+## All files in the folder and in those below, by their path in there. Without links, and without all that has a name in `ignored`.
+## Each file is read, also one that is only in one of the folders: who cannot read it should know.
+pub read(folder: String, ignored: Set String) → Result Files String
+  uses fs.read
+  ←
+  match std.fs.list(folder)
+    Ok(_) → map(filesBelow(folder, "", ignored), Dict.from)
+    Err(NotFound) → Err(f"there is no folder {folder}")
+    Err(why) → Err(f"cannot read {folder} as a folder: {why}")
+
+## The files in one of the folders in there. `above`: its path with a / behind it, or nothing for the whole folder.
+filesBelow(folder: String, above: String, ignored: Set String) → Result (Array (String, Content)) String
+  uses fs.read
+  ←
+  here ← inside(folder, above)
+  names ← context(std.fs.list(here), f"cannot read {here}")?
+  found ← tryMap(filter(names, name ↦ name ∉ ignored), name ↦
+    path ← f"{above}{name}"
+    whole ← inside(folder, path)
+    match context(std.fs.info(whole), f"cannot read {whole}")?
+      Some(info) if info.kind = std.fs.Kind.File →
+        digest ← context(std.hash.sha256(std.fs.chunks(whole, 65536)), f"cannot read {whole}")?
+        Ok([(path, Content⟨size: info.size, digest⟩)])
+      Some(info) if info.kind = std.fs.Kind.Folder → filesBelow(folder, f"{path}/", ignored)
+      # A link, a pipe and the like, or it has gone away since.
+      _ → Ok([]))?
+  Ok(flatten(found))
+
+inside(folder: String, path: String) → String ← f"{removeSuffix(folder, "/")}/{path}"
+
+# ---- tests
+
+## Writes a file at each path, with its path in it, and finds those in the folder.
+found(
+  paths: Array String,
+  folder: String,
+  ignored: Array String,
+) → Result (Array (String, I64)) String
+  uses fs.read, fs.write
+  ←
+  for path in paths
+    must(std.fs.createDir(join(dropLast(split(path, "/"), 1), "/")))
+    must(std.fs.writeText(path, path))
+  map(read(folder, Set.from(ignored)), files ↦
+    map(entries(files), ((path, content)) ↦ (path, content.size)))
+
+test found
+  "folders below": [
+    "old/a",
+    "old/b/c",
+    "old/b/d/é",
+    "new/x",
+  ], "old", [] ⇒ Ok([("a", 5), ("b/c", 7), ("b/d/é", 10)])
+  "a / at the end": ["old/a"], "old/", [] ⇒ Ok([("a", 5)])
+  "ignored files and folders": [
+    "old/a",
+    "old/b/a",
+    "old/b/c/d",
+    "old/c/e",
+    "old/ab",
+    "old/f/a/g",
+  ], "old", ["a", "c"] ⇒ Ok([("ab", 6)])
+  "the name of the folder itself is not asked": ["old/a"], "old", ["old"] ⇒ Ok([("a", 5)])
+  "no folder": ["old/a"], "new", [] ⇒ Err("there is no folder new")
+
+test "an empty folder has no files"
+  assert isOk(std.fs.createDir("old/a/b"))
+  assert read("old", Set.from([])) = Ok(Dict.from([]))
+
+test "a file is no folder"
+  assert isOk(std.fs.writeText("old", ""))
+  assert match read("old", Set.from([]))
+    Ok(_) → false
+    Err(why) → startsWith(why, "cannot read old as a folder: ")

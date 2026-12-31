@@ -14,13 +14,19 @@ main() → Result Unit (std.cli.Exit | IOError | Problem)
     args
     fs.read
     stdout
-  ← match std.cli.args()
+  ←
+  match std.cli.args()
     [] → Err(std.cli.exit(2, "usage: a FILE"))
     ["wrong code"] → Err(std.cli.exit(190 + length(std.cli.args()[0]), "too high"))
     ["quiet"] → Err(std.cli.exit(3, ""))
     ["read", path] →
       text ← std.fs.readText(path)?
       std.io.print(f"empty: {text = ""}")
+    ["pieces", path] →
+      found ← map(std.fs.chunks(path, 65537), length) → toArray?
+      sum ← std.hash.sha256(std.fs.chunks(path, 1000))?
+      std.io.print(f"{length(found)} {last(found)} {sum}")
+    ["bytes", path] → std.io.print(f"{toArray(std.fs.chunks(path, 1))?}")
     [first, ..rest] →
       n ← show(first)?
       std.io.print(f"{n} {rest}")

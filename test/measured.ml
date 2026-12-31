@@ -77,6 +77,17 @@ let stale () =
   List.iter (fun name -> Sys.remove (counting / name)) (List.tl files);
   List.iter Sys.rmdir [ counting; Filename.dirname counting; normal; folder / "a"; folder ]
 
+(* SHA-256 without the instructions of the processor for it, which not all have: the runtime that counts can be told so. *)
+let plain_digest () =
+  Build.write_file "digest.tes"
+    "main(input: String) → String ← join(map(0..<140, n ↦ must(std.hash.sha256(Stream.from([Bytes.from(take(toRunes(input), n) → String.from), Bytes.from(input)])))), \"\\n\")\n";
+  let input = String.concat "" (List.init 300 (fun i -> String.make 1 (Char.chr (33 + (i * i mod 90))))) in
+  let run plain = Unix.putenv "TESSERA_PLAIN_SHA" plain; Build.execute ~input compiler [ "explain"; "memory"; "digest.tes"; "--" ] in
+  let got = run "1" in
+  Sys.remove "digest.tes";
+  let rec wanted n = if n = 140 then [] else Sha256.finish (Sha256.add "" (String.sub input 0 n ^ input)) :: wanted (n + 1) in
+  if String.trim got.out <> String.concat "\n" (wanted 0) then fail "SHA-256 without the instructions for it" "is another one: %s%s" got.out got.err
+
 (* What the guide shows of a run of its slow loop. *)
 let guide () =
   let text = Build.read_file "../guide/WRITING.md" in
@@ -117,5 +128,6 @@ let () =
   ended ~ignored:true "INT that is ignored" (fun pid -> both Sys.sigint pid; Unix.sleepf 0.1; kill Sys.sigterm pid) (Unix.WSIGNALED Sys.sigterm) (counts_until "TERM");
   stale ();
   guide ();
+  plain_digest ();
   if !failed then exit 1;
   print_endline "measured: 14 runs, all as they should be"

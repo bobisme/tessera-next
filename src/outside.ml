@@ -164,6 +164,30 @@ let next_line own =
   in
   go [] 0
 
+(* The next `size` bytes, fewer only at the end of the file. *)
+let next_chunk own size =
+  let reader = Hashtbl.find readers (int_of_string own) in
+  let rec go () =
+    let waiting = String.length reader.waiting - reader.from in
+    let read = ref 0 in
+    match reader.file with
+    | None -> let code = reader.code in reader.code <- end_of_file; if code > 0L then reason := reader.why; code
+    | Some _ when waiting >= size ->
+        line := String.sub reader.waiting reader.from size;
+        reader.from <- reader.from + size;
+        0L
+    | Some file -> (
+        match went_well (fun () -> read := read_from reader file) with
+        | 0L ->
+            let rest = String.sub reader.waiting reader.from waiting in
+            if !read > 0 then (reader.waiting <- rest ^ Bytes.sub_string piece 0 !read; reader.from <- 0; go ())
+            else (
+              ignore (end_ reader end_of_file);
+              if rest = "" then end_of_file else (line := rest; 0L))
+        | code -> end_ reader code)
+  in
+  go ()
+
 let look path =
   went_well (fun () ->
       to_find path;

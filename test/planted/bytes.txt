@@ -1,0 +1,41 @@
+== a file in pieces: what waits is lost at the end
+backend/runtime/src/streams.rs
+--                 if waiting > 0 { LINE = text_of(core::slice::from_raw_parts(r.start, waiting)) }
+--                 end(reader, END);
+--                 return if waiting > 0 { 0 } else { r.code = END; END };
+++                 end(reader, END);
+++                 return END;
+
+== a file in pieces: the evaluator gives what one read brought
+src/outside.ml
+--     | Some _ when waiting >= size ->
+--         line := String.sub reader.waiting reader.from size;
+--         reader.from <- reader.from + size;
+++     | Some _ when waiting > 0 ->
+++         line := String.sub reader.waiting reader.from (min size waiting);
+++         reader.from <- reader.from + min size waiting;
+
+== SHA-256: a piece that ends in the middle of a block
+backend/runtime/src/digest.rs
+--             part = &part[more..];
+++             part = &part[more - 1..];
+
+== SHA-256: no room for the length in the last block
+backend/runtime/src/digest.rs
+-- if used < 56 { 56 - used } else { 120 - used }
+++ if used < 57 { 56 - used } else { 120 - used }
+
+== SHA-256: the instructions of the processor stop too early
+backend/runtime/src/digest.rs
+--                     if round < 12 {
+++                     if round < 11 {
+
+== SHA-256: the evaluator pads by another length
+src/sha256.ml
+-- let zeros = (119 - (count mod 64)) mod 64 in
+++ let zeros = (118 - (count mod 64)) mod 64 in
+
+== bytes: all of them in an f-string
+lib/prelude.tes
+-- else if n ≤ 16 then first
+++ else if n ≤ 17 then first

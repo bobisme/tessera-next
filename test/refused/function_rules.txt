@@ -92,7 +92,7 @@ h() → I64 ←
 f() → I64 ←
   g ← length
   g("abc")
--- 2:7: length is there for Array, Dict, Set, String; the type of its first argument is not known here
+-- 2:7: length is there for Array, Bytes, Dict, Set, String; the type of its first argument is not known here
 
 == impossible handed on
 f(xs: Array String) → Array I64 ← map(xs, impossible)

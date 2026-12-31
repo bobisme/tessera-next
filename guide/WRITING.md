@@ -22,8 +22,8 @@
 | patterns for lines: `p"{name: String}"` | `match words(line)`, `split`, `stripPrefix` |
 | `std.random.keys`, and a text as a label in `std.random.derive` | `std.random.split`, and a number as the label |
 | `std.process.show`, `std.process.command`, `std.process.runCommand` | `std.process.run` and `std.process.lines`: the program's standard input is empty |
-| `std.io.lines`, `std.io.readText`, `std.io.printAll`, `std.fs.writeLines`, and more for streams: the section about them says what there is | go through the lines of a file, or keep them in an array |
-| `std.fs.chunks`, `std.fs.readAt`: nothing reads a file that is no valid text yet | another program reads it. `words(std.process.run("sha256sum", ["--", path])?)[0]` is the same for two files with the same bytes |
+| `std.io.lines`, `std.io.readText`, `std.io.printAll`, `std.fs.writeLines`, `Stream.cancel`, and more for streams: the section about them says what there is | go through the lines of a file, or keep them in an array |
+| `std.fs.readAt`; single bytes of a `Bytes`, and a way from it to a text | `std.fs.chunks` reads any file in pieces, from its beginning |
 | `r"[a-z]+"`, a text in which a backslash is an ordinary character | `"\\d"`, with `\` written twice |
 | a main with other parameters than one text, which reads them as JSON | `main(input: String) → String`, and `(Array I64).fromJson(input)` |
 | `std.io.printError`, and the effects `stdin`, `stderr`, `net` and `task` | `main(input: String) → String` takes the input, and `Err(std.cli.exit(1, message))` from `main` prints to stderr |
@@ -701,8 +701,11 @@ first ← std.io.lines() → filter(line ↦ ¬isBlank(line)) → take(10) → t
 
 - `map`, `tryMap`, `filter`, `take` and `enumerate` give another stream and read nothing yet. `fold`, `tryFold`, `foldWhile`,
   `length`, `count`, `any`, `all`, `find` and `toArray` use it up and give a `Result`, because reading can fail.
-- There are so far: `std.fs.lines`, `std.process.lines`, `std.csv.rows`, `Stream.from`, `Stream.unfold`, and for a stream `map`, `tryMap`, `mapErr`, `context`, `fold`, `tryFold` and `toArray`. What
+- There are so far: `std.fs.lines`, `std.fs.chunks`, `std.process.lines`, `std.csv.rows`, `Stream.from`, `Stream.unfold`, and for a stream `map`, `tryMap`, `mapErr`, `context`, `fold`, `tryFold` and `toArray`. What
   you hand to `tryMap` and `tryFold` has the error type of the stream; `mapErr` changes that. A line has at most 8 MiB.
+- `std.fs.chunks(path, size)` reads any file, also a picture: each piece is a `Bytes` of `size` bytes, only the last can be shorter. `length` counts the bytes, `=` compares
+  them, `Bytes.from(text)` gives those of a text, and `f"{piece}"` shows them as `ff d8 ff`: at most the first 16, and then how many there are. Two files are the same if
+  `std.hash.sha256(std.fs.chunks(path, 65536))?` is the same for both. `Bytes` has no JSON and no `<`.
 - A stream cannot stand in a tuple, a record, a case or an array yet, and no type parameter stands for one.
 - A stream can be used once; the compiler refuses a second use. For two results go through it once with `fold`, or keep the items with
   `toArray`. If you stop early or something fails, the file is closed. `Stream.cancel(s)` closes one that you do not use.
@@ -1135,7 +1138,8 @@ std.fs.info(path) → Option std.fs.Info  # Info ← ⟨size: I64[0..], changed:
                                     # Kind ← File | Folder | Link | Other; std.time.now() is a Timestamp too, with < and -
 std.fs.remove(path)                     # one file, link or empty folder
 std.fs.removeAll(path)                  # a folder with all that is in it; does not follow links
-std.fs.lines(path) → Stream String IOError itself, not a Result        # also std.fs.chunks(path, size) → Stream Bytes IOError
+std.fs.lines(path) → Stream String IOError itself, not a Result
+std.fs.chunks(path, size) → Stream Bytes IOError itself     # any file, also one that is no text, in pieces of 1 to 8388608 bytes
 std.fs.writeLines(path, lines: Stream String e)                            # Err: IOError | e. The old file stays until all is written;
                                         # the new one keeps its permissions
 # std.io
@@ -1230,6 +1234,8 @@ std.date.Date.make(⟨year, month, day⟩) → Result std.date.Date BrokenRule  
 std.date.Date.parse(text) → Result std.date.Date std.date.DateError        # only the form 2024-02-28, and only days that exist
 addDays(date, n) → Date                         toDays(date) → I64                   # subtract two for the days between
 weekday(date) → I64[1..=7]                      # 1 is Monday; f"{date}" gives 2024-02-28; < compares
+# std.hash
+std.hash.sha256(parts: Stream Bytes e) → Result String e   # 64 digits, as sha256sum prints them: std.hash.sha256(std.fs.chunks(path, 65536))
 # std.random
 std.random.key(42) → std.random.Key             # from a number of 0 or more; the same key gives the same numbers at every start
 std.random.derive(key, label) → Key         # a key for each draw: std.random.derive(key, i); one key gives one number, however often you ask

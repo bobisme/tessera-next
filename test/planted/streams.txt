@@ -30,13 +30,13 @@ src/outside.ml
 
 == what was read is lost where the memory for it is full
 backend/runtime/src/streams.rs
---                 ptr::copy(r.start.add(r.from), r.start, waiting);
-++                 ptr::copy(r.start.add(r.from), r.start, waiting / 2);
+--                 ptr::copy(self.start.add(self.from), self.start, waiting);
+++                 ptr::copy(self.start.add(self.from), self.start, waiting / 2);
 
 == an error at opening gets the words of a later one
 backend/runtime/src/streams.rs
---             if code > 0 { REASON = r.error }
-++             if code > 0 && r.error == 0 { REASON = r.error }
+--             if code > 0 { REASON = self.error }
+++             if code > 0 && self.error == 0 { REASON = self.error }
 
 == a test can have only 16 files open
 backend/runtime/src/disk.rs

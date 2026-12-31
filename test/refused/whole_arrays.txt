@@ -154,7 +154,7 @@ h(xs: Array I64) → Array I64 ← xs + length
 -- 5:41: + adds numbers; to join texts write f"{a}{b}". It does not work for String
 -- 6:34: - does not work for Bool
 -- 7:48: expected Array I64, got Result (Array I64) String; take the value out with getOr(…, other) or match
--- 8:37: length is there for Array, Dict, Set, String; the type of its first argument is not known here
+-- 8:37: length is there for Array, Bytes, Dict, Set, String; the type of its first argument is not known here
 
 == the type of an array that is not known in time
 a(xss: Array (Array I64)) → Array (Array I64) ← map(xss, xs ↦ xs × 2)

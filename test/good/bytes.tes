@@ -1,0 +1,52 @@
+# Bytes, files in pieces, and SHA-256. Files that are no text are in words.tes: a test can only write texts.
+digest(texts: Array String) → String ← must(std.hash.sha256(Stream.from(map(texts, Bytes.from))))
+
+pieces(path: String, size: I64) → Array Bytes
+  uses fs.read
+  requires 1 ≤ size ≤ 8388608
+  ← must(toArray(std.fs.chunks(path, size)))
+
+test "bytes"
+  assert length(Bytes.from("né")) = 3 ∧ length(Bytes.from("")) = 0
+  assert Bytes.from("a") = Bytes.from("a") ∧ Bytes.from("a") ≠ Bytes.from("b")
+  assert get(Dict.from([(Bytes.from("a"), 1), (Bytes.from("b"), 2)]), Bytes.from("b")) = Some(2)
+  assert f"{Bytes.from("")}, {Bytes.from("\0né~")}" = "no bytes, 00 6e c3 a9 7e"
+  assert f"{Bytes.from("0123456789abcdef")}" = "30 31 32 33 34 35 36 37 38 39 61 62 63 64 65 66"
+  assert f"{Some(Bytes.from("0123456789abcdefg"))}" = "Some(30 31 32 33 34 35 36 37 38 39 61 62 63 64 65 66 … (17 bytes))"
+
+# Those of the standard, and what sha256sum says.
+test "SHA-256"
+  assert digest([]) = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  assert digest(["", ""]) = digest([])
+  assert digest(["abc"]) = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+  assert digest([
+    "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
+  ]) = "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+  assert digest([join(
+    Array.repeat(10000, "a"),
+    "",
+  )]) = "27dd1f61b867b6a0f6e9d8a41c43231de52107e53ae424de8f847b821db4b711"
+  assert std.hash.sha256(Stream.unfold(
+    0,
+    i ↦ if i = 2 then Err("no more") else Ok(Some((Bytes.from("a"), i + 1))),
+  )) = Err("no more")
+
+test "a file in pieces"
+  text ← "one\r\ntwo é\0"
+  assert isOk(std.fs.writeText("a", text)) ∧ isOk(std.fs.writeText("empty", ""))
+  assert f"{pieces("a", 10)}" = "[6f 6e 65 0d 0a 74 77 6f 20 c3, a9 00]"
+  assert pieces("a", 12) = [Bytes.from(text)] ∧ pieces("a", 8388608) = [Bytes.from(text)]
+  assert pieces("empty", 1) = []
+  assert toArray(std.fs.chunks("missing", 1)) = Err(IOError.NotFound)
+  # What was opened is read to its end, whatever is there now.
+  before ← std.fs.chunks("a", 4)
+  assert isOk(std.fs.writeText("a", "new"))
+  assert std.hash.sha256(before) = Ok(digest([text]))
+
+property "how a text is cut does not matter"
+  for text: String, size: I64[1..=70], times: I64[0..=40]
+    long ← join(Array.repeat(times, text), "")
+    assert isOk(std.fs.writeText("a", long))
+    assert std.hash.sha256(std.fs.chunks("a", size)) = Ok(digest([long]))
+    assert sum(map(pieces("a", size), length)) = length(Bytes.from(long))
+    assert all(dropLast(pieces("a", size), 1), piece ↦ length(piece) = size)

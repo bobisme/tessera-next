@@ -1,0 +1,183 @@
+# What is different between two lists of files. The disk is not asked here.
+
+## What stands in a file: its size in bytes, and a text that only files with the same bytes have in common.
+pub type Content ← ⟨size: I64[0..], digest: String⟩
+
+## A path in the folder, such as `notes/plan.md`, with what stands there.
+pub type Files ← Dict String Content
+
+## Changed: with the old and the new size. Moved: from the old path to the new one.
+pub type Change ←
+  | Added(String)
+  | Removed(String)
+  | Changed(String, I64, I64)
+  | Moved(String, String)
+
+## changes: sorted by path. same: how many files are in both, with the same contents.
+pub type Difference ← ⟨changes: Array Change, same: I64⟩
+
+pub between(old: Files, new: Files) → Difference ←
+  (kept, gone) ← partition(entries(old), ((path, _)) ↦ path ∈ new)
+  added ← filter(entries(new), ((path, _)) ↦ path ∉ old)
+  changed ← filterMap(kept, ((path, before)) ↦
+    after ← new[path]?
+    if after = before then None else Some(Change.Changed(path, before.size, after.size)))
+  moved ← moves(gone, added)
+  from ← Set.from(map(moved, .0))
+  to ← Set.from(map(moved, .1))
+  changes ← [
+    ..changed,
+    ..map(moved, ((before, after)) ↦ Change.Moved(before, after)),
+    ..map(filter(map(gone, .0), path ↦ path ∉ from), Change.Removed),
+    ..map(filter(map(added, .0), path ↦ path ∉ to), Change.Added),
+  ]
+  ⟨changes: sortBy(changes, place), same: length(kept) - length(changed)⟩
+
+## The old and the new path of each file that was moved. Of files with the same contents the first gone one belongs to the first new one, and so on.
+moves(gone: Array (String, Content), added: Array (String, Content)) → Array (String, String) ←
+  places ← byContent(added)
+  flatMap(entries(byContent(gone)), ((content, before)) ↦
+    after ← getOr(places[content], [])
+    n ← min(length(before), length(after))
+    zip(take(before, n), take(after, n)))
+
+## The paths of the files with the same contents, sorted. Empty files are all alike, so they say nothing.
+byContent(files: Array (String, Content)) → Dict Content (Array String) ←
+  full ← filter(files, ((_, content)) ↦ content.size > 0)
+  mapValues(groupBy(full, .1), group ↦ sort(map(group, .0)))
+
+## The path at which its line stands.
+place(change: Change) → String ←
+  match change
+    Added(path) | Removed(path) | Changed(path, _, _) | Moved(path, _) → path
+
+## A line for each change, and the last one with the numbers.
+pub report(found: Difference) → String ←
+  added ← count(found.changes, c ↦ c is Added(_))
+  removed ← count(found.changes, c ↦ c is Removed(_))
+  changed ← count(found.changes, c ↦ c is Changed(_, _, _))
+  moved ← count(found.changes, c ↦ c is Moved(_, _))
+  last ←
+    f"{added} added, {removed} removed, {changed} changed, {moved} moved, {found.same} the same"
+  join([..map(found.changes, line), last], "\n")
+
+line(change: Change) → String ←
+  match change
+    Added(path) → f"+ {path}"
+    Removed(path) → f"- {path}"
+    Changed(path, before, after) → f"~ {path} ({before} → {after} bytes)"
+    Moved(before, after) → f"> {before} → {after}"
+
+# ---- tests
+
+## Files in which these texts stand.
+holding(files: Array (String, String)) → Files ←
+  Dict.from(map(files, ((path, text)) ↦ (path, Content⟨size: length(text), digest: text⟩)))
+
+reported(old: Array (String, String), new: Array (String, String)) → Array String ←
+  lines(report(between(holding(old), holding(new))))
+
+test reported
+  "the example": [
+    ("photos/a.jpg", "beach"),
+    ("notes/todo.md", "todo"),
+    ("same", "s"),
+    ("notes/plan.md", "plan"),
+  ], [
+    ("readme.txt", "read"),
+    ("same", "s"),
+    ("photos/2026/beach.jpg", "beach"),
+    ("notes/plan.md", "a plan"),
+  ] ⇒ [
+    "~ notes/plan.md (4 → 6 bytes)",
+    "- notes/todo.md",
+    "> photos/a.jpg → photos/2026/beach.jpg",
+    "+ readme.txt",
+    "1 added, 1 removed, 1 changed, 1 moved, 1 the same",
+  ]
+  "nothing at all": [], [] ⇒ ["0 added, 0 removed, 0 changed, 0 moved, 0 the same"]
+  "as large as before": [("a", "x")], [("a", "y")] ⇒ [
+    "~ a (1 → 1 bytes)",
+    "0 added, 0 removed, 1 changed, 0 moved, 0 the same",
+  ]
+  "several fit, one new one is left": [("c", "x"), ("a", "x")], [
+    ("z", "x"),
+    ("b", "x"),
+    ("d", "x"),
+  ] ⇒ [
+    "> a → b",
+    "> c → d",
+    "+ z",
+    "1 added, 0 removed, 0 changed, 2 moved, 0 the same",
+  ]
+  "several fit, one gone one is left": [("c", "x"), ("a", "x")], [("b", "x")] ⇒ [
+    "> a → b",
+    "- c",
+    "0 added, 1 removed, 0 changed, 1 moved, 0 the same",
+  ]
+  "empty files never move": [("a", "")], [("b", "")] ⇒ [
+    "- a",
+    "+ b",
+    "1 added, 1 removed, 0 changed, 0 moved, 0 the same",
+  ]
+  "a copy is no move, nor is a file with the contents of a changed one": [("a", "x"), ("b", "y")], [
+    ("a", "x"),
+    ("c", "x"),
+    ("b", "z"),
+    ("d", "y"),
+  ] ⇒ [
+    "~ b (1 → 1 bytes)",
+    "+ c",
+    "+ d",
+    "2 added, 0 removed, 1 changed, 0 moved, 1 the same",
+  ]
+  "sorted sign by sign": [], [("a/b", "1"), ("a.b", "2"), ("é", "3"), ("a", "4"), ("B", "5")] ⇒ [
+    "+ B",
+    "+ a",
+    "+ a.b",
+    "+ a/b",
+    "+ é",
+    "5 added, 0 removed, 0 changed, 0 moved, 0 the same",
+  ]
+
+## Few names and few contents, so that many of them meet: a file for each number.
+picked(picks: Array I64[0..=31]) → Files ←
+  holding(map(picks, k ↦ (f"{k // 4}", Array.repeat(modulo(k, 4), "x") → join(""))))
+
+property "each file is counted once"
+  for before: Array I64[0..=31], after: Array I64[0..=31]
+    old ← picked(before)
+    new ← picked(after)
+    found ← between(old, new)
+    moved ← count(found.changes, c ↦ c is Moved(_, _))
+    changed ← count(found.changes, c ↦ c is Changed(_, _, _))
+    assert length(old) = found.same + changed + moved + count(found.changes, c ↦ c is Removed(_))
+    assert length(new) = found.same + changed + moved + count(found.changes, c ↦ c is Added(_))
+
+property "sorted, and each path once"
+  for before: Array I64[0..=31], after: Array I64[0..=31]
+    places ← map(between(picked(before), picked(after)).changes, place)
+    assert places = sort(distinct(places))
+
+property "what moved is gone, new, and has the same contents"
+  for before: Array I64[0..=31], after: Array I64[0..=31]
+    old ← picked(before)
+    new ← picked(after)
+    assert all(between(old, new).changes, c ↦ match c
+      Moved(a, b) →
+        a ∉ new ∧ b ∉ old ∧ isSome(old[a]) ∧ old[a] = new[b] ∧ old[a] ≠ Some(⟨size: 0, digest: ""⟩)
+      _ → true)
+
+property "no contents are both removed and added, unless empty"
+  for before: Array I64[0..=31], after: Array I64[0..=31]
+    old ← picked(before)
+    new ← picked(after)
+    changes ← between(old, new).changes
+    removed ← filterMap(changes, c ↦ if c is Removed(path) then old[path] else None)
+    added ← filterMap(changes, c ↦ if c is Added(path) then new[path] else None)
+    assert all(removed, content ↦ content.size = 0 ∨ content ∉ added)
+
+property "nothing is different from itself"
+  for picks: Array I64[0..=31]
+    files ← picked(picks)
+    assert between(files, files) = ⟨changes: [], same: length(files)⟩

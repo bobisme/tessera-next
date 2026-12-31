@@ -7,12 +7,12 @@ let most = 8 * 1024 * 1024
 
 (* A word that is the name of one of these files stands for the file. *)
 let words_files =
-  [ ("two", "one\ntwo\n"); ("one", "x"); ("empty", ""); ("bad", "a\xff"); ("scores", "10\n20\n12\n"); ("wrong", "10\nabc\n"); ("locked", "a\nb"); ("largest", String.make (most - 1) 'a' ^ "\n"); ("over", String.make (most + 1) 'a') ]
+  [ ("two", "one\ntwo\n"); ("one", "x"); ("empty", ""); ("bad", "a\xff"); ("wide", String.make 200_000 'a'); ("scores", "10\n20\n12\n"); ("wrong", "10\nabc\n"); ("locked", "a\nb"); ("largest", String.make (most - 1) 'a' ^ "\n"); ("over", String.make (most + 1) 'a') ]
 
 let words_cases =
   [
     ([], "usage: a FILE\n(code 2)");
-    ([ "wrong code" ], "stopped: line 19: std.cli.exit requires 1 ≤ code ≤ 125, but code = 200\n(code 101)");
+    ([ "wrong code" ], "stopped: line 20: std.cli.exit requires 1 ≤ code ≤ 125, but code = 200\n(code 101)");
     ([ "quiet" ], "(code 3)");
     ([ "two" ], "2 lines\n2 []\n(code 0)");
     ([ "two"; ""; "ä \"b\"" ], "2 lines\n2 [\"\", \"ä \\\"b\\\"\"]\n(code 0)");
@@ -21,6 +21,13 @@ let words_cases =
     ([ "read"; "largest" ], "empty: false\n(code 0)");
     ([ "over" ], "LimitExceeded: a line, or a file that is read or written whole, may have at most 8 MiB\n(code 1)");
     ([ "bad" ], "InvalidText\n(code 1)");
+    ([ "bytes"; "bad" ], "[61, ff]\n(code 0)");
+    ([ "pieces"; "bad" ], "1 Some(2) 8dd06b5ab6b594257e41b7d8dd440a4062eddc67fdab5c13b4dc300176896f6e\n(code 0)");
+    ([ "pieces"; "empty" ], "0 None e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n(code 0)");
+    ([ "pieces"; "wide" ], "4 Some(3389) 2287d207f24a941ff3b56c04c8a25ad56b63e3023207b3bb5b4ac0c9869d74be\n(code 0)");
+    ([ "pieces"; "locked" ], "Denied\n(code 1)");
+    ([ "pieces"; "nothing there" ], "NotFound\n(code 1)");
+    ([ "pieces"; "." ], "Failed(\"Is a directory\")\n(code 1)");
     ([ "locked" ], "Denied\n(code 1)");
     ([ "nothing there" ], "NotFound\n(code 1)");
     ([ "" ], "NotFound\n(code 1)");

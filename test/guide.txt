@@ -644,16 +644,27 @@ show(xs: Array String) → Result Unit IOError ← std.io.printAll(Stream.from(x
 -- 1:35: there is no std.io.readText, or it is not built yet
 -- 2:48: there is no std.io.printAll, or it is not built yet
 
-== not built, `std.fs.chunks`, `std.fs.readAt`: a file that is no text
-bytes(path: String) → I64 ← std.fs.chunks(path, 100)
-some(path: String) → I64 ← std.fs.readAt(path, 0, 100)
--- 1:29: there is no std.fs.chunks, or it is not built yet
--- 2:28: there is no std.fs.readAt, or it is not built yet
+== not built, `Stream.cancel`: a stream that nobody uses
+none(path: String) → Unit
+  uses fs.read
+  ← Stream.cancel(std.fs.lines(path))
+-- 3:5: there is no Stream.cancel
 
-== until then: another program reads it
-sum(path: String) → Result String std.process.Error
-  uses process
-  ← Ok(words(std.process.run("sha256sum", ["--", path])?)[0])
+== not built, `std.fs.readAt`: a file that is no text
+some(path: String) → I64 ← std.fs.readAt(path, 0, 100)
+-- 1:28: there is no std.fs.readAt, or it is not built yet
+
+== not built, `Bytes`: its single bytes
+one(bytes: Bytes) → I64 ← bytes[0]
+-- 1:32: [ ] takes an item of an Array or a Dict, not of Bytes
+
+== until then: `std.fs.chunks` reads all of it
+sum(path: String) → Result String IOError
+  uses fs.read
+  ← std.hash.sha256(std.fs.chunks(path, 65536))
+test "what sha256sum says"
+  assert isOk(std.fs.writeText("a", "abc"))
+  assert sum("a") = Ok("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
 -- good
 
 == not built, `r"[a-z]+"`: a text for a pattern

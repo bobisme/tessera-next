@@ -141,6 +141,7 @@ everywhere() → Array String
   written ← named(["a", "written", "", "inner", "inner/", "a/b", "a/", "missing/b", "missing/", "new/x/../w", ".", "\0", long], path ↦ f"{std.fs.writeText(path, "whole\n")}")
   read ← named(["a", "./a", "inner/../a", "a/", "a/.", "a/b", "inner", "inner/", "", "missing", "missing/..", ".", "\0", long], path ↦ f"{std.fs.readText(path)}")
   lines ← named(["a", "a/", "a/b", "inner", "", "missing", "\0", long], path ↦ f"{toArray(std.fs.lines(path))}")
+  pieces ← named(["a", "a/", "a/b", "inner", "", "missing", "\0", long], path ↦ f"{toArray(std.fs.chunks(path, 4))}")
   listed ← named([".", "", "a", "a/", "a/b", "new", "new/", "new/x/..", "missing", "\0", long], path ↦ f"{std.fs.list(path)}")
   known ← named(["a", "a/", "a/b", "inner", "inner/", "", "missing", ".", "..", "/", "\0", long], kind)
   before ← tree(".")
@@ -154,7 +155,7 @@ everywhere() → Array String
   # This runs on a real disk too. So no / here, and no .. that leads out of the first folder: only one line of the runtime refuses them.
   cleared ← named(["f", "f", "b//", "f/.", "f/..", "missing/.", "", ".", "a\0", long, "d/x"], path ↦ f"{std.fs.removeAll(path)}")
   order ← [f"{std.fs.writeText("first", "")} {std.fs.writeText("first", "12345678")} {std.fs.readText("first")} {std.fs.append("first", "")} {std.fs.append("first", "9")} {std.fs.readText("first")}"]
-  [..empty, ..made, ..added, ..again, ..written, ..read, ..lines, ..listed, ..known, ..before, ..renamed, ..between, ..removed, ..cleared, ..order, ..tree(".")]
+  [..empty, ..made, ..added, ..again, ..written, ..read, ..lines, ..pieces, ..listed, ..known, ..before, ..renamed, ..between, ..removed, ..cleared, ..order, ..tree(".")]
 
 # A number below n that hangs only on the others.
 roll(seed: I64, i: I64, k: I64, n: I64) → I64 ←

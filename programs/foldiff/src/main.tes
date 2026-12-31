@@ -1,0 +1,103 @@
+## Says what is different between two folders, before one is copied over the other.
+
+usage ← "usage: foldiff OLD NEW [--ignore NAME]..."
+
+main() → Result Unit std.cli.Exit
+  uses args, fs.read, stdout
+  ←
+  found ← mapErr(compared(std.cli.args()), failed)?
+  mapErr(std.io.print(self.difference.report(found)), why ↦ failed(f"cannot print: {why}"))?
+  if found.changes = [] then Ok(()) else Err(std.cli.exit(1, ""))
+
+compared(words: Array String) → Result Difference String
+  uses fs.read
+  ←
+  wanted ← parseWords(words)?
+  Ok(self.difference.between(
+    self.folder.read(wanted.old, wanted.ignored)?,
+    self.folder.read(wanted.new, wanted.ignored)?,
+  ))
+
+## Code 1 is taken: it says that something is different.
+failed(why: String) → std.cli.Exit ← std.cli.exit(2, f"foldiff: {why}")
+
+## What the words of the command ask for.
+type Wanted ← ⟨old: String, new: String, ignored: Set String⟩
+
+parseWords(words: Array String) → Result Wanted String ← parseFrom(words, [], Set.from([]))
+
+## `folders` and `ignored`: what stood in front of these words.
+parseFrom(words: Array String, folders: Array String, ignored: Set String) → Result Wanted String
+  shrinks length(words)
+  ←
+  match words
+    ["--ignore", name, ..rest] → parseFrom(rest, folders, insert(ignored, name))
+    ["--ignore"] → Err(f"--ignore needs a name\n{usage}")
+    [word, ..] if startsWith(word, "-") → Err(f"there is no option {word}\n{usage}")
+    [word, ..rest] → parseFrom(rest, [..folders, word], ignored)
+    [] → match folders
+      [old, new] → Ok(⟨old, new, ignored⟩)
+      _ → Err(f"expected 2 folders, got {length(folders)}\n{usage}")
+
+test parseWords
+  ["a", "b"] ⇒ Ok(⟨old: "a", new: "b", ignored: Set.from([])⟩)
+  "several names, anywhere": [
+    "--ignore",
+    "x",
+    "a",
+    "--ignore",
+    "y",
+    "b",
+    "--ignore",
+    "x",
+  ] ⇒ Ok(⟨old: "a", new: "b", ignored: Set.from(["x", "y"])⟩)
+  "a name like an option": ["a", "b", "--ignore", "-x"] ⇒ Ok(⟨
+    old: "a",
+    new: "b",
+    ignored: Set.from(["-x"]),
+  ⟩)
+  "no name": ["a", "b", "--ignore"] ⇒ Err(f"--ignore needs a name\n{usage}")
+  "no such option": ["a", "b", "--fast"] ⇒ Err(f"there is no option --fast\n{usage}")
+  "nothing": [] ⇒ Err(f"expected 2 folders, got 0\n{usage}")
+  "one folder": ["a"] ⇒ Err(f"expected 2 folders, got 1\n{usage}")
+  "three folders": ["a", "b", "c"] ⇒ Err(f"expected 2 folders, got 3\n{usage}")
+
+## Writes a file for each pair of a path and a text, and then says what is printed, or why not.
+printed(files: Array (String, String), words: Array String) → String
+  uses fs.read, fs.write
+  ←
+  for (path, text) in files
+    must(std.fs.createDir(join(dropLast(split(path, "/"), 1), "/")))
+    must(std.fs.writeText(path, text))
+  match compared(words)
+    Ok(found) → self.difference.report(found)
+    Err(why) → why
+
+test "two folders"
+  files ← [
+    ("old/notes/plan.md", "1"),
+    ("new/notes/plan.md", "12"),
+    ("old/notes/todo.md", "t"),
+    ("old/photos/a.jpg", "p"),
+    ("new/photos/2026/beach.jpg", "p"),
+    ("new/readme.txt", "r"),
+    ("old/same", "s"),
+    ("new/same", "s"),
+  ]
+  assert printed(files, ["old", "new"]) =
+    "~ notes/plan.md (1 → 2 bytes)\n- notes/todo.md\n> photos/a.jpg → photos/2026/beach.jpg\n+ readme.txt\n1 added, 1 removed, 1 changed, 1 moved, 1 the same"
+  assert printed([], ["old", "new", "--ignore", "notes", "--ignore", "2026", "--ignore", "readme.txt"]) =
+    "- photos/a.jpg\n0 added, 1 removed, 0 changed, 0 moved, 1 the same"
+  assert printed([], ["old", "nowhere"]) = "there is no folder nowhere"
+
+test "a file here and a folder there"
+  assert printed([("old/x", "1"), ("new/x/a", "2"), ("new/x/b", "")], ["old", "new"]) =
+    "- x\n+ x/a\n+ x/b\n2 added, 1 removed, 0 changed, 0 moved, 0 the same"
+
+property "the disk and the lists agree on which contents are the same"
+  for texts: Array String, others: Array String
+    named(all: Array String, folder: String) → Array (String, String) ←
+      map(enumerate(all), ((i, text)) ↦ (f"{folder}/{i}", text))
+    _ ← printed([("old/z", ""), ("new/z", ""), ..named(texts, "old"), ..named(others, "new")], ["old", "new"])
+    equal ← count(zip(texts, others), ((a, b)) ↦ a = b)
+    assert must(compared(["old", "new"])).same = equal + 1

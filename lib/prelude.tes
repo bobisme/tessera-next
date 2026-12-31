@@ -1574,6 +1574,26 @@ pub String.padStart(text: String, width: I64, fill: Rune) → String ← f"{Stri
 pub String.padEnd(text: String, width: I64, fill: Rune) → String ← f"{text}{String.filled(width - length(text), fill)}"
 String.filled(n: I64, rune: Rune) → String ← join(Array.repeat(n, Rune.text(rune)), "")
 
+# ---------------------------------------------------------------- Bytes
+
+## Any bytes, such as those of a picture. What is in there has the form of a String, but need not be a valid one: so nobody gets it out.
+pub type Bytes ← ⟨bytes: String⟩
+
+## Those of the text in UTF-8.
+pub Bytes.from(text: String) → Bytes ← ⟨bytes: text⟩
+
+pub Bytes.length(own: Bytes) → I64[0..] ← String.byteLength(own.bytes)
+# length(Bytes.from("né")) ⇒ 3
+
+# The first 16, and how many there are if that is not all: 6e c3 a9, or ff d8 … (1310 bytes).
+Bytes.shown(own: Bytes) → String ←
+  n ← String.byteLength(own.bytes)
+  first ← join(map(0..<min(n, 16), i ↦ Bytes.digits(String.byteAt(own.bytes, i))), " ")
+  if n = 0 then "no bytes" else if n ≤ 16 then first else f"{first} … ({n} bytes)"
+
+Bytes.digits(byte: I64) → String ← f"{Bytes.digit(quotient(byte, 16))}{Bytes.digit(remainder(byte, 16))}"
+Bytes.digit(n: I64) → String ← String.byteSlice("0123456789abcdef", n, n + 1)
+
 ## As it stands in a program: how a text is shown inside of another value.
 String.quoted(text: String) → String ←
   parts ← String.escaped(text, String.byteLength(text), 0, 0, [])
@@ -2490,6 +2510,9 @@ fs.nextLine(file: String) → I64 ← ?
 
 fs.line() → String ← ?
 
+# As fs.nextLine, for the next `size` bytes.
+fs.nextChunk(file: String, size: I64) → I64 ← ?
+
 ## The lines without their ends, which are \n or \r\n. Opens the file at once; if that fails, the first line is the error. A line has at most 8 MiB.
 pub fs.lines(path: String) → Stream String IOError
   uses fs.read
@@ -2548,6 +2571,16 @@ pub fs.createDir(path: String) → Result Unit IOError
   ← match fs.makeFolder(path)
     0 → Ok(())
     number → Err(io.error(number))
+
+## The file in pieces of `size` bytes, whatever they are; the last one can be shorter, and an empty file has none. Opens the file at once; if that fails, the first
+## piece is the error.
+pub fs.chunks(path: String, size: I64) → Stream Bytes IOError
+  requires 1 ≤ size ≤ 8388608
+  uses fs.read
+  ← Stream.unfold(fs.open(path), file ↦ match fs.nextChunk(file, size)
+    0 → Ok(Some((Bytes⟨bytes: fs.line()⟩, file)))
+    -1 → Ok(None)
+    number → Err(io.error(number)))
 
 fs.addText(path: String, text: String) → I64
   uses fs.write
@@ -2739,6 +2772,15 @@ pub process.lines(program: String, args: Array String) → Stream String process
     0 → Ok(Some((fs.line(), started)))
     -1 → Ok(None)
     number → Err(process.error(number, process.commandOf(program, args), "")))
+
+# ---- std.hash
+
+# The state is a value: "" at first, and then what digest.rs says.
+hash.add(state: String, part: String) → String ← ?
+hash.finish(state: String) → String ← ?
+
+## The SHA-256 of all pieces together, in 64 hexadecimal digits as sha256sum prints them. It holds only one piece at a time.
+pub hash.sha256(parts: Stream Bytes e) → Result String e ← map(fold(parts, "", (state, part) ↦ hash.add(state, part.bytes)), hash.finish)
 
 # ---- std.random
 #

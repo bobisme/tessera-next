@@ -118,8 +118,15 @@ pub(crate) unsafe fn forget(object: *mut Word) {
 }
 
 impl Reader {
+    /// Room for more behind what waits, which moves to the front.
     unsafe fn grow(&mut self) {
         unsafe {
+            if self.from > 0 {
+                let waiting = self.until - self.from;
+                ptr::copy(self.start.add(self.from), self.start, waiting);
+                self.from = 0;
+                self.until = waiting;
+            }
             if self.until < self.room {
                 return;
             }
@@ -138,6 +145,15 @@ impl Reader {
                 Some(child) => child.read(self.file, to, most),
                 None => disk::read(self.file, to.cast(), most),
             }
+        }
+    }
+
+    /// What a closed file says. An error comes once.
+    unsafe fn closed(&mut self) -> Word {
+        unsafe {
+            let code = core::mem::replace(&mut self.code, END);
+            if code > 0 { REASON = self.error }
+            code
         }
     }
 
@@ -218,9 +234,7 @@ pub unsafe extern "C" fn tes_fs_nextLine(object: *const Word) -> Word {
         let reader = *object as *mut Reader;
         let r = &mut *reader;
         if r.file < 0 {
-            // An error comes once.
-            let code = core::mem::replace(&mut r.code, END);
-            if code > 0 { REASON = r.error }
+            let code = r.closed();
             return told(r, code);
         }
         // How much of the waiting part has no end of a line in it.
@@ -243,11 +257,6 @@ pub unsafe extern "C" fn tes_fs_nextLine(object: *const Word) -> Word {
             if waiting > MOST + 1 {
                 return end(reader, 4);
             }
-            if r.from > 0 {
-                ptr::copy(r.start.add(r.from), r.start, waiting);
-                r.from = 0;
-                r.until = waiting;
-            }
             r.grow();
             let count = r.read();
             if count < 0 {
@@ -261,6 +270,40 @@ pub unsafe extern "C" fn tes_fs_nextLine(object: *const Word) -> Word {
                 let last = r.last();
                 end(reader, last);
                 return if waiting > 0 { 0 } else { r.code = END; told(r, last) };
+            }
+            r.until += count as usize;
+        }
+    }
+}
+
+/// As tes_fs_nextLine for the next `size` bytes, whatever they are. There are fewer only at the end of the file.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_fs_nextChunk(object: *const Word, size: Word) -> Word {
+    unsafe {
+        let reader = *object as *mut Reader;
+        let r = &mut *reader;
+        let size = size as usize;
+        if r.file < 0 {
+            return r.closed();
+        }
+        loop {
+            let waiting = r.until - r.from;
+            if waiting >= size {
+                LINE = text_of(core::slice::from_raw_parts(r.start.add(r.from), size));
+                r.from += size;
+                return 0;
+            }
+            r.grow();
+            let count = r.read();
+            if count < 0 {
+                if interrupted() { continue }
+                let code = refused();
+                return end(reader, code);
+            }
+            if count == 0 {
+                if waiting > 0 { LINE = text_of(core::slice::from_raw_parts(r.start, waiting)) }
+                end(reader, END);
+                return if waiting > 0 { 0 } else { r.code = END; END };
             }
             r.until += count as usize;
         }

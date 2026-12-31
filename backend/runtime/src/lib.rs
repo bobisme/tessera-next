@@ -23,6 +23,7 @@ extern crate alloc;
 #[cfg(feature = "count")]
 mod count;
 mod changes;
+mod digest;
 mod disk;
 mod files;
 mod memory;

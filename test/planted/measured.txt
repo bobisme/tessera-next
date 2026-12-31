@@ -97,3 +97,8 @@ src/build.ml
 src/explain.ml
 --   let size line = if by_copies then line.sum.copied else
 ++   let size line = if by_copies || true then line.sum.copied else
+
+== SHA-256: the way without those instructions, which most machines never take
+backend/runtime/src/digest.rs
+-- let s0 = a.rotate_right(7) ^
+++ let s0 = a.rotate_right(8) ^

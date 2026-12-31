@@ -140,7 +140,7 @@ use std.fs (NotFound, readText)
 
 == a module that is not there
 use std.nosuch (find)
--- 1:1: there are no lines with use, and there is no module std.nosuch; those of the library are std.cli, std.csv, std.date, std.env, std.fs, std.io, std.process, std.random, std.task, std.time
+-- 1:1: there are no lines with use, and there is no module std.nosuch; those of the library are std.cli, std.csv, std.date, std.env, std.fs, std.hash, std.io, std.process, std.random, std.task, std.time
 
 == a file without self
 use report (total)

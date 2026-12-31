@@ -1025,7 +1025,10 @@ and primitive program at id types arguments =
       I (Int64.of_float !now)
   | "time.rest", [] -> I (Int64.of_float ((!now -. Float.of_int (Float.to_int !now)) *. 1e9))
   | "fs.nextLine", [ S file ] -> I (Outside.next_line file)
+  | "fs.nextChunk", [ S file; I size ] -> I (Outside.next_chunk file (Int64.to_int size))
   | "fs.line", [] -> S !Outside.line
+  | "hash.add", [ S state; S part ] -> S (Sha256.add state part)
+  | "hash.finish", [ S state ] -> S (Sha256.finish state)
   | "Stream.hide", [ state ] -> P [ state ]
   | "Stream.open", [ P [ state ] ] -> state
   | "fs.look", [ S path ] -> I (Outside.look path)
