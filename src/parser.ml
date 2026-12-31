@@ -425,7 +425,7 @@ let at_member p =
   &&
   let i = behind_brackets p in
   let token i = p.tokens.(min i (Array.length p.tokens - 1)).token in
-  token i = SIGN "." && match token (i + 1) with LOWER ("fromJson" | "fromJsonStrict") -> true | _ -> false
+  token i = SIGN "." && match token (i + 1) with LOWER ("fromJson" | "fromJsonStrict" | "fromCsv") -> true | _ -> false
 
 let member p =
   let at = pos p in

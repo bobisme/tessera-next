@@ -22,7 +22,7 @@ existing tests and tests from promises would have caught the most, a language al
 | [the types of the compiler](compiler/task.md) | **runs**: state that is handed along, attempts that are dropped, functions below an opaque type | the third piece; [what it showed](../notes/types-in-tessera.md) |
 | [tickets](tickets/task.md) | JSON, cases with an order and with words | |
 | [clock](clock/task.md), [dice](dice/task.md) | parts of `I64` such as `1..=7`, ranges, `for`, `is`, random numbers | |
-| [sales](sales/task.md) | dates, money, CSV | |
+| [sales](sales/task.md) | **runs**: dates, amounts as a type of their own; it reads its CSV itself, until `fromCsv` is decided | |
 | [money](money/task.md) | packages, `replaced` | |
 | `tstat` | the first large everyday program; it stands in the first Tessera, `examples/packages/tstat` | |
 | **the rest of the compiler** | writing files, starting other programs | complete |
