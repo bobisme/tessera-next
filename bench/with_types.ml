@@ -72,7 +72,7 @@ let in_definition d =
   | RecordType { defaults; _ } -> List.iter (fun (_, e) -> expr e) defaults
   | RowTest { rows; _ } -> List.iter (fun row -> List.iter expr row.arguments; expr row.expected) rows
   | BlockTest { body; _ } | Property { body; _ } -> List.iter statement body
-  | CaseType _ | Use _ | Alias _ -> ());
+  | CaseType _ | Use _ | File _ | Alias _ -> ());
   List.sort_uniq compare !all
 
 (* ---- what stands there instead ---- *)

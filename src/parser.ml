@@ -18,6 +18,7 @@ type parser = {
   library : bool;
   placed : bool; (* false: all places in the tree are the same, and nothing is kept as it was written. Then two trees can be compared with = *)
   modules : string list; (* that this file uses: behind an arrow, fs.readText is one of their functions *)
+  named : (string * pos) list ref; (* the files whose names stand in full somewhere, as in self.report.total: report, where it stood first *)
 }
 
 let raw p = p.tokens.(p.i)
@@ -60,12 +61,37 @@ let upper p what =
   | UPPER name -> advance p; name
   | _ -> fail p what
 
-(* At money.Cents or cli.Exit? A field never starts with a capital letter. *)
-let in_module p =
-  let behind n = p.tokens.(min (p.i + n) (Array.length p.tokens - 1)) in
-  match (peek p, behind 1, (behind 2).token) with
-  | LOWER first, { token = SIGN "."; glued = true; _ }, UPPER name -> Some (first ^ "." ^ name)
+let behind p n = p.tokens.(min (p.i + n) (Array.length p.tokens - 1))
+
+(* At self.report or std.fs, in front of a name in it? *)
+let at_root p =
+  match peek p with
+  | LOWER root when is_root root -> (
+      match ((behind p 1).token, (behind p 2).token, (behind p 3).token, (behind p 4).token) with
+      | SIGN ".", LOWER m, SIGN ".", (LOWER _ | UPPER _) -> Some (root, m)
+      | _ -> None)
   | _ -> None
+
+(* Reads it, up to the dot behind it: one name, which no value can have. *)
+let root p (root, m) =
+  let at = pos p in
+  if root = "self" && not (List.mem_assoc m !(p.named)) then p.named := (m, at) :: !(p.named);
+  for _ = 1 to 3 do advance p done;
+  root ^ "." ^ m
+
+let root_alone pos name =
+  error pos "%s stands only in front of %s, so nothing else has this name" name
+    (if name = "self" then "a file of your own and a name in it, as in self.report.total" else "a module of the library and a name in it, as in std.fs.readText")
+
+(* At money.Cents, cli.Exit or std.cli.Exit? A field never starts with a capital letter. So many tokens stand in front of the name. *)
+let in_module p =
+  match (at_root p, (behind p 4).token) with
+  | Some _, UPPER _ -> Some 4
+  | Some _, _ -> None
+  | None, _ -> (
+      match (peek p, behind p 1, (behind p 2).token) with
+      | LOWER _, { token = SIGN "."; glued = true; _ }, UPPER _ -> Some 2
+      | _ -> None)
 
 (* Edge.Skip: a case with its type in front, for a program that has a Skip of its own. *)
 let case_below p name =
@@ -82,7 +108,10 @@ let case_below p name =
 (* The name of a type or a case, where a module may stand in front. *)
 let upper_of_module p what =
   match in_module p with
-  | Some name -> advance p; advance p; advance p; name
+  | Some _ ->
+      let m = match at_root p with Some found -> root p found | None -> lower p what in
+      advance p;
+      m ^ "." ^ upper p what
   | None -> upper p what
 
 (* With another layout while `read` runs. *)
@@ -319,6 +348,7 @@ and single_pattern p =
       let parts = if is p "(" && (raw p).glued then brackets p ")" (fun () -> pattern p) else [] in
       make (PCase (name, parts))
   | LOWER "_" -> advance p; make PAny
+  | LOWER name when is_root name -> root_alone (pos p) name
   | LOWER name -> advance p; make (PName name)
   | TEXT text -> advance p; make (PText text)
   | RUNE rune -> advance p; make (PRune rune)
@@ -455,6 +485,10 @@ and stage p at value =
   let head =
     match peek p with
     | LOWER _ when in_module p <> None -> of_type p head_at (upper_of_module p "a case")
+    | LOWER name when is_root name -> (
+        match at_root p with
+        | Some found -> let m = root p found in advance p; make head_at (Field (make head_at (Name m), lower p "the name of a function"))
+        | None -> root_alone (pos p) name)
     | LOWER name when List.mem name p.modules && (next p).token = SIGN "." ->
         (* path → fs.readText is a function of the module, not a field of fs(path). *)
         advance p;
@@ -621,7 +655,7 @@ and step p value =
     match peek p with
     | LOWER name ->
         advance p;
-        let at = match value.e with Name m when List.mem m modules || List.mem m p.modules -> value.pos | _ -> at in
+        let at = match value.e with Name m when in_root m || List.mem m modules || List.mem m p.modules -> value.pos | _ -> at in
         make at (Field (value, name))
     | TEXT _ -> make at (Field (value, field_name p))
     | INT n when n < 0L || n > 1000000L -> error (pos p) "no tuple has so many parts"
@@ -661,6 +695,7 @@ and atom p =
   | WORD "if" -> choice p
   | WORD "match" -> cases p
   | LOWER _ when in_module p <> None -> in_front p (of_type p at (upper_of_module p "a case"))
+  | LOWER name when is_root name -> ( match at_root p with Some found -> make at (Name (root p found)) | None -> root_alone (pos p) name)
   | LOWER name ->
       advance p;
       if is p "↦" then lambda p at [ { name = { p = (if name = "_" then PAny else PName name); ppos = at }; ptype = None } ]
@@ -1364,17 +1399,18 @@ let used_modules tokens =
 (* Each definition with its tokens; of a function only those in front of the ←. *)
 let parts ?(library = false) ?(placed = true) file text =
   let tokens = Lexer.read file text in
-  let p = { tokens; i = 0; indent = 0; from = -1; inside = false; results = None; guards = 0; arrow = 0; library; placed; modules = (if library then modules else used_modules tokens) } in
+  let p = { tokens; i = 0; indent = 0; from = -1; inside = false; results = None; guards = 0; arrow = 0; library; placed; modules = (if library then modules else used_modules tokens); named = ref [] } in
   (* `owner`: the type above, and the column of what stands below it, or 0 if nothing does so far. *)
   let rec go (owner : [ `Type of (string * string list) * int | `Second of string | `None ]) found =
     let { token; at; _ } = raw p in
-    if token = END then List.rev found
+    if token = END then List.rev_append found (List.rev_map (fun (file, pos) -> (File { file; pos }, [||])) !(p.named))
     else
       let from = p.i in
       let one, owner =
         match owner with
         | _ when at.col = 1 -> (
             let one = within p 1 from (fun () -> definition p) in
+            (match one with (Function { name; pos; _ } | Constant { name; pos; _ }) when is_root name -> root_alone pos name | _ -> ());
             match one with
             | (RecordType { name; params; _ } | CaseType { name; params; _ }) when not library -> (`One one, `Type ((name, params), 0))
             | Alias { name; _ } -> (`One one, `Second name)

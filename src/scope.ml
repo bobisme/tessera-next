@@ -39,7 +39,7 @@ and world = {
   closed : (string, unit) Hashtbl.t; (* types of the program without pub, as they stand in the table *)
   file : string; (* report for report.tes, "" for the file that the compiler was given and for the library *)
   program : names;
-  files : (string, world) Hashtbl.t; (* those that this file uses as a module *)
+  files : (string, world) Hashtbl.t; (* those that this file uses as a module: `report` after `use self.report`, `self.report` if it stands in full somewhere *)
   used : (string, unit) Hashtbl.t; (* modules of the library: fs *)
   imports : (string, string) Hashtbl.t; (* "type Exit" is cli.Exit, "function readText" is fs.readText *)
   below : (string, signature * bool) Hashtbl.t; (* side/Mark.name: the functions below the types of all files so far, and whether others may call them *)
@@ -185,9 +185,18 @@ let need_pub other pos what name =
 (* The file and the name in it, for report.Row after `use self.report`. *)
 let of_file world name = match split_name name with m, own -> Option.map (fun other -> (other, own)) (Hashtbl.find_opt world.files m)
 
+(* Each file once, also if it has two names here. *)
+let fold_files f world found = Hashtbl.fold (fun m other found -> if in_root m && Hashtbl.mem world.files other.file then found else f m other found) world.files found
+
+(* The name of a file in front of what stands in it, as this one writes it. *)
+let file_word world file = if Hashtbl.mem world.files file || not (Hashtbl.mem world.files ("self." ^ file)) then file else "self." ^ file
+
+(* cli.Exit for std.cli.Exit, as the library calls it. *)
+let of_std name = if String.starts_with ~prefix:"std." name then String.sub name 4 (String.length name - 4) else name
+
 (* A name that is not here, but in a file whose module is. *)
 let elsewhere world what name =
-  List.sort compare (Hashtbl.fold (fun m other found -> if is_pub other.program what name then (m ^ "." ^ name) :: found else found) world.files [])
+  List.sort compare (fold_files (fun m other found -> if is_pub other.program what name then (m ^ "." ^ name) :: found else found) world [])
 
 let instead = function [] -> "" | all -> "; write " ^ String.concat " or " all
 
@@ -196,13 +205,18 @@ let written world what key name =
   match split_file key with
   | "", _ -> name
   | _ when what = "case" -> name
-  | file, _ -> if Hashtbl.find_opt world.program.types name = Some key then name else file ^ "." ^ name
+  | file, _ -> if Hashtbl.find_opt world.program.types name = Some key then name else file_word world file ^ "." ^ name
+
+let no_module pos = function
+  | "math" -> error pos "there is no module std.math; functions such as sin, exp and ln need no module: sin(x). π is F64.pi"
+  | m -> error pos "there is no module std.%s, or it is not built yet" m
 
 (* Of a name with a module in front: may it stand here? *)
 let need_use world ~library pos name =
   match split_name name with
   | "", _ -> ()
-  | m, _ when library || Hashtbl.mem world.used m -> ()
+  | m, _ when library || Hashtbl.mem world.used m || (of_std m <> m && List.mem (of_std m) modules) -> ()
+  | m, _ when of_std m <> m -> no_module pos (of_std m)
   | m, _ when List.mem m modules -> error pos "write 'use std.%s' at the top to use %s" m name
   | m, _ -> error pos "there is no module %s; if it is a file of your own, write 'use self.%s' at the top" m m
 
@@ -236,7 +250,7 @@ let rec type_key env pos typ =
   let world, own =
     match of_file env.world typ with
     | Some (other, own) -> if has other.program "type" own then need_pub other pos "type" own; (other, own)
-    | None -> (env.world, Option.value (imported env.world ~library:env.in_library "type" typ) ~default:typ)
+    | None -> (env.world, of_std (Option.value (imported env.world ~library:env.in_library "type" typ) ~default:typ))
   in
   match (Hashtbl.find_opt world.program.types own, Hashtbl.find_opt world.program.aliases own) with
   | Some key, _ -> Some key
@@ -269,8 +283,9 @@ let giver env key typ =
   let own name (f : signature) found = if fst (split_file f.id) = file then one 1 name f found else found in
   let found = Hashtbl.fold own env.world.program.functions (Hashtbl.fold below env.world.below []) in
   let found =
-    match Hashtbl.find_opt env.world.files file with
-    | Some other -> Hashtbl.fold (fun name f found -> if is_pub other.program "value" name && fst (split_file f.id) = file then one 1 (file ^ "." ^ name) f found else found) other.program.functions found
+    let word = file_word env.world file in
+    match Hashtbl.find_opt env.world.files word with
+    | Some other -> Hashtbl.fold (fun name f found -> if is_pub other.program "value" name && fst (split_file f.id) = file then one 1 (word ^ "." ^ name) f found else found) other.program.functions found
     | None -> found
   in
   match List.sort compare found with (_, words) :: _ -> words | [] -> ""
@@ -288,7 +303,7 @@ let types_with_case env name =
   let of_other m other found =
     Hashtbl.fold (fun typ key found -> if has key && is_pub other.program "type" typ && not (List.exists (fun (_, one) -> one = key) own) then (m ^ "." ^ typ, key) :: found else found) other.program.types found
   in
-  let files = if env.in_library then [] else Hashtbl.fold of_other env.world.files [] in
+  let files = if env.in_library then [] else fold_files of_other env.world [] in
   let library = Hashtbl.fold (fun typ key found -> if has key && not (is_hidden env.world ~library:env.in_library "type" typ || hides env typ) then (typ, key) :: found else found) env.world.library.types [] in
   (List.sort compare (own @ files), List.sort compare library)
 
@@ -457,12 +472,13 @@ let is_reached env = Cover.is_reached ~grows:(grows env) env.world.table
 
 let cover_impossible env = Impossible.check ~grows:(grows env) ~is_foreign:(is_foreign env.world) ~name:(written env.world) env.world.table
 
-(* The types that a record without a hint can have: those that this file can name. *)
+(* The types that a record without a hint can have: those that this file can name. Not those of a file that only stands in full somewhere: else a line in one function would
+   change what the record in another one is. *)
 let seen_types env =
   let all table = Hashtbl.fold (fun _ key found -> key :: found) table [] in
   let pub other = Hashtbl.fold (fun name key found -> if is_pub other.program "type" name then key :: found else found) other.program.types [] in
   if env.in_library || env.world.helpers then List.of_seq (Hashtbl.to_seq_keys env.world.table)
-  else List.sort_uniq compare (all env.world.program.types @ List.concat_map pub (List.of_seq (Hashtbl.to_seq_values env.world.files)))
+  else List.sort_uniq compare (all env.world.program.types @ Hashtbl.fold (fun m other found -> if in_root m then found else pub other @ found) env.world.files [])
 
 (* A word, and what is left of it without one of its letters. Two words that differ by one letter, or in which two have changed places, have one of these in common. *)
 let shorter word =
@@ -608,7 +624,8 @@ let imported_function env name =
 
 (* fs in fs.readText, if nothing else here has this name. *)
 let is_module env m =
-  (List.mem m modules || Hashtbl.mem env.world.files m)
+  in_root m
+  || (List.mem m modules || Hashtbl.mem env.world.files m)
   && (env.in_library || not (Names.mem m env.locals || Hashtbl.mem env.world.program.functions m || Hashtbl.mem env.world.program.constants m))
 
 (* Nothing has this name, as far as one can see without a type. *)

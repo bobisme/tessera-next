@@ -71,7 +71,8 @@ let load ?(keep = max_int) ?package ~read path text =
         if not !is_told then mistake pos why;
         is_told := true
     | Package _ ->
-    if List.mem other chain then
+    if other = List.hd chain then mistake pos (Printf.sprintf "this file is self.%s itself: its own names have nothing in front" other)
+    else if List.mem other chain then
       mistake pos (Printf.sprintf "files that use each other in a circle are not built yet: %s" (String.concat " → " (List.rev (other :: chain))))
     else if not (Hashtbl.mem seen other) then
       match read other_path with

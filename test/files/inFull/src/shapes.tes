@@ -1,0 +1,20 @@
+# What the other files write in full.
+pub type Shape ← Circle(I64) | Dot
+  pub grown(s: Shape, by: I64) → Shape ←
+    match s
+      Circle(r) → Shape.Circle(r + by)
+      Dot → Shape.Dot
+  pub unit() → Shape ← Shape.Circle(1)
+pub type Point ← ⟨x: I64, y: I64⟩
+pub type Points ← Array Point
+pub type Pair a b ← Pair(a, b)
+pub opaque type Closed ← ⟨inside: I64⟩
+pub closed(inside: I64) → Closed ← ⟨inside⟩
+pub opened(c: Closed) → I64 ← c.inside
+pub area(s: Shape) → I64 ←
+  match s
+    Circle(r) → 3 × r × r
+    Dot → 0
+pub limit ← 10
+pub origin: Point ← ⟨x: 0, y: 0⟩
+pub twice: I64 → I64 ← n ↦ n × 2

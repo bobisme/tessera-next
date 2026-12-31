@@ -165,7 +165,7 @@ x ← 1
 === a.tes
 use self.main
 -- a.tes:1:1: files that use each other in a circle are not built yet: main → a → main
--- 2:1: files that use each other in a circle are not built yet: main → main
+-- 2:1: this file is self.main itself: its own names have nothing in front
 
 == a constant of another file with a mistake is worked out there, not here
 use self.a

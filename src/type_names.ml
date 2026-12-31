@@ -98,7 +98,7 @@ and direct world ~library (typ : typ) : ty * limits =
               check (Hashtbl.find world.table key).params;
               if limits.inside <> [] && not (List.mem key [ "Array"; "Option"; "Result"; "Dict"; "Set" ]) then nowhere ~where:("inside of " ^ name) limits;
               (Con (key, parts), limits)
-          | None -> error typ.tpos "there is no type %s%s" name (instead (elsewhere world "type" name))))
+          | None -> error typ.tpos "there is no type %s%s" (match typ.t with TName (said, _) when in_root said -> said | _ -> name) (instead (elsewhere world "type" name))))
 
 (* Where this name of a type is looked up, and as what. *)
 and place_of_type world ~library at name =
@@ -109,7 +109,7 @@ and place_of_type world ~library at name =
         (other, name)
     | None ->
         need_use world ~library at name;
-        (world, Option.value (imported world ~library "type" name) ~default:name)
+        (world, of_std (Option.value (imported world ~library "type" name) ~default:name))
   in
   ((if library then world.library else place.program), name)
 

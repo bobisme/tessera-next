@@ -1,7 +1,7 @@
 == a module works without use
 src/scope.ml
---   | m, _ when library || Hashtbl.mem world.used m -> ()
-++   | m, _ when library || Hashtbl.mem world.used m || List.mem m modules -> ()
+--   | m, _ when library || Hashtbl.mem world.used m || (of_std
+++   | m, _ when library || Hashtbl.mem world.used m || List.mem m modules || (of_std
 
 == a type of the library cannot grow
 src/scope.ml

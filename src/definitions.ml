@@ -568,4 +568,4 @@ let define world names functions ~library definition =
       in
       List.iter one all;
       []
-  | Alias _ | Use _ -> []
+  | Alias _ | Use _ | File _ -> []

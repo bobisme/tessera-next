@@ -54,9 +54,14 @@ let words_of_size size =
 type compare = Eq | Ne | Lt | Le | Gt | Ge
 type arithmetic = Add | Sub | Mul | Div | FloorDiv
 
-(* fs.readText: the module, or "" if there is none, and the name in it. *)
+(* What stands in front of every file and every module of the library: self.report.total, std.fs.readText. Nothing else is called like that. *)
+let is_root name = name = "self" || name = "std"
+let in_root name = String.starts_with ~prefix:"self." name || String.starts_with ~prefix:"std." name
+
+(* fs.readText or std.fs.readText: the module, or "" if there is none, and the name in it. *)
 let split_name name =
-  match String.index_opt name '.' with
+  let dot = String.index_opt name '.' in
+  match if in_root name then String.index_from_opt name (Option.get dot + 1) '.' else dot with
   | Some i -> (String.sub name 0 i, String.sub name (i + 1) (String.length name - i - 1))
   | None -> ("", name)
 

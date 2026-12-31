@@ -1,0 +1,89 @@
+== names of another file in full: what it does not have, or keeps for itself
+a(n: I64) → I64 ← self.lib.nothing(n)
+b(n: I64) → I64 ← self.lib.hidden(n)
+c(n: self.lib.Secret) → I64 ← 1
+d(n: self.lib.Nope) → I64 ← 1
+e() → I64 ← self.lib.limit
+f() → String ← f"{Dot}"
+g(s: self.lib.Shape) → I64 ← match s
+  Dot → 1
+=== lib.tes
+pub type Row ← ⟨a: I64⟩
+type Secret ← ⟨b: I64⟩
+hidden(n: I64) → I64 ← n
+limit ← 3
+pub type Shape ← Dot | Line(I64)
+-- 3:6: Secret has no pub in lib.tes, so other files cannot use it
+
+== the same in values only
+a(n: I64) → I64 ← self.lib.nothing(n)
+b(n: I64) → I64 ← self.lib.hidden(n)
+e() → I64 ← self.lib.limit
+f() → String ← f"{Dot}"
+g(s: self.lib.Shape) → I64 ← match s
+  Dot → 1
+h(n: I64) → I64 ← total(n)
+=== lib.tes
+hidden(n: I64) → I64 ← n
+limit ← 3
+pub type Shape ← Dot | Line(I64)
+pub total(n: I64) → I64 ← n
+-- 1:19: there is no value nothing in lib.tes
+-- 2:19: hidden has no pub in lib.tes, so other files cannot use it
+-- 3:13: limit has no pub in lib.tes, so other files cannot use it
+-- 4:19: nothing here says the type of this case; write self.lib.Shape.Dot
+-- 5:30: this does not cover every case, such as Line(_)
+-- 7:19: there is no function total; write self.lib.total
+
+== a name in full says nothing about a record somewhere else: only its type does
+f() → I64 ← ⟨a: 1⟩.a
+g(n: self.lib.Row) → I64 ← 1
+=== lib.tes
+pub type Row ← ⟨a: I64⟩
+-- 1:13: no record type that this file can name has just these fields; write 'use self.lib (Row)', and Row in front of the record
+
+== a file that is not there
+f(n: I64) → I64 ← self.nofile.total(n)
+-- 1:19: cannot read the file of self.nofile: nofile.tes: No such file or directory
+
+== a file names itself
+f(n: I64) → I64 ← self.main.f(n)
+-- 1:19: this file is self.main itself: its own names have nothing in front
+
+== two files that name each other in full
+a() → I64 ← self.lib.b()
+=== lib.tes
+pub b() → I64 ← self.main.a()
+-- lib.tes:1:17: files that use each other in a circle are not built yet: main → lib → main
+
+== names of the library in full that are not there
+a(n: I64) → I64 ← std.fs.nothing(n)
+b(n: F64) → F64 ← std.math.sin(n)
+c(n: I64) → I64 ← std.maths.sin(n)
+-- 1:19: there is no std.fs.nothing, or it is not built yet
+-- 2:19: there is no module std.math; functions such as sin, exp and ln need no module: sin(x). π is F64.pi
+-- 3:19: there is no module std.maths, or it is not built yet
+
+== a type of the library in full that is not there
+a(n: std.fs.Nope) → I64 ← 1
+-- 1:6: there is no type std.fs.Nope
+
+== self is the name of nothing
+f(self: I64) → I64 ← 1
+-- 1:3: self stands only in front of a file of your own and a name in it, as in self.report.total, so nothing else has this name
+
+== self is no function
+self(n: I64) → I64 ← 1
+-- 1:1: self stands only in front of a file of your own and a name in it, as in self.report.total, so nothing else has this name
+
+== std is no constant
+std ← 1
+-- 1:1: std stands only in front of a module of the library and a name in it, as in std.fs.readText, so nothing else has this name
+
+== std is no value
+f() → I64 ← std.fs
+-- 1:13: std stands only in front of a module of the library and a name in it, as in std.fs.readText, so nothing else has this name
+
+== a file alone behind an arrow
+f(n: I64) → I64 ← n → self.lib
+-- 1:23: self stands only in front of a file of your own and a name in it, as in self.report.total, so nothing else has this name

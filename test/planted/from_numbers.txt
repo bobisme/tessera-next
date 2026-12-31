@@ -60,8 +60,8 @@ src/sizes.ml
 
 == a type Index of the program is taken for that of the library
 src/calls.ml
--- with None when not (hides env second) -> has env.world.library second
-++ with None -> has env.world.library second
+-- with None when not (hides env second) -> has env.world.library (of_std second)
+++ with None -> has env.world.library (of_std second)
 
 == nothing is known of one key of a Dict
 src/proven.ml

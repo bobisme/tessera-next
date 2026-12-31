@@ -144,6 +144,7 @@ let of_definition definition =
   | RowTest { name; rows; pos } ->
       let row r = placed r.rpos ("row" ^ match r.label with Some label -> " " ^ quoted label | None -> "") (List.map of_expr r.arguments @ [ node "expected" [ of_expr r.expected ] ]) in
       make pos ("rows " ^ name) (List.map row rows)
+  | File { file; pos } -> make pos ("names in " ^ quoted file) []
   | BlockTest { name; body; pos } -> make pos ("test " ^ quoted name) (List.map of_statement body)
   | Property { name; draws; body; pos } -> make pos ("property " ^ quoted name) (List.map (typed "draw") draws @ List.map of_statement body)
 

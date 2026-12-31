@@ -72,7 +72,7 @@ let module_function env pos m name =
   | None -> (
       let full = m ^ "." ^ name in
       need_use env.world ~library:env.in_library pos full;
-      match library_function env full with
+      match library_function env (of_std full) with
       | Some f -> f
       | None -> error pos "there is no %s, or it is not built yet" full)
 
@@ -158,7 +158,7 @@ let makers = [ "from"; "new"; "make"; "of"; "create" ]
 
 (* Array.repeat, or State.parse of a type of one's own. *)
 let member env pos typ name =
-  let full = Option.value (imported env.world ~library:env.in_library "type" typ) ~default:typ ^ "." ^ name in
+  let full = of_std (Option.value (imported env.world ~library:env.in_library "type" typ) ~default:typ) ^ "." ^ name in
   let below =
     match if env.in_library then None else Option.map look (Type_names.type_named env.world pos typ) with
     | Some (Con (key, _)) -> (
@@ -201,7 +201,7 @@ let from_number env pos (typ : typ) name =
   let has names second = Hashtbl.find_opt names.aliases second in
   match typ.t with
   | TName (second, []) when not (env.in_library || List.mem name [ "fromJson"; "fromJsonStrict" ]) -> (
-      let found = match of_file env.world second with Some (other, own) -> has other.program own | None -> ( match has env.world.program second with None when not (hides env second) -> has env.world.library second | found -> found) in
+      let found = match of_file env.world second with Some (other, own) -> has other.program own | None -> ( match has env.world.program second with None when not (hides env second) -> has env.world.library (of_std second) | found -> found) in
       if found <> None then Not_in_tessera.form "Day.from";
       match found with
       | Some { counted = Some n; target = { t = TSized ({ t = TName ("I64", []); _ }, _, _); _ }; _ } when name = "from" -> error pos "%s.from cannot know what %s is. Write the comparison: if 0 ≤ i < length(xs) then Some(i) else None" second n

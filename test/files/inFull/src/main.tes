@@ -1,0 +1,51 @@
+# All names of other files in full, without a line at the top.
+size(s: self.shapes.Shape) → I64 ←
+  match s
+    Circle(r) if r > self.shapes.limit → self.shapes.limit
+    self.shapes.Shape.Circle(r) → r
+    Dot → 0
+
+moved(p: self.shapes.Point) → self.shapes.Point ← ⟨..p, x: p.x + self.shapes.origin.x + 1⟩
+made(x: I64) → self.shapes.Point ← self.shapes.Point⟨x, y: 2⟩
+total(points: self.shapes.Points) → I64 ← points → map(p ↦ p.x) → fold(0, (a, b) ↦ a + b)
+swapped(p: self.shapes.Pair I64 String) → self.shapes.Pair String I64 ←
+  match p
+    Pair(a, b) → self.shapes.Pair(b, a)
+type Drawing ← ⟨shape: self.shapes.Shape, at: Array self.shapes.Point⟩
+
+# A name in front of a dot that is also one of this file, or of a parameter, does not get in the way.
+shapes ← 3
+area(fs: Array self.shapes.Shape) → I64 ← fs → map(self.shapes.area) → sum
+date(fs: String) → Result std.date.Date std.date.DateError ← fs → std.date.Date.parse
+
+hasText(fs: String) → Bool
+  uses fs.read
+  ←
+  match std.fs.readText(fs)
+    Ok(_) → true
+    Err(_) → false
+
+test "in full"
+  assert size(self.shapes.Shape.Circle(3)) = 3
+    ∧ size(self.shapes.Shape.Circle(30)) = 10
+    ∧ size(self.shapes.Shape.Dot) = 0
+  assert moved(made(1)) = ⟨x: 2, y: 2⟩ ∧ total([made(1), made(5)]) = 6
+  assert swapped(self.shapes.Pair(1, "a")) = self.shapes.Pair("a", 1)
+  assert area([self.shapes.Shape.Circle(1), self.shapes.Shape.unit(), self.shapes.Shape.Dot]) = 6
+    ∧ shapes = 3
+  assert (self.shapes.Shape.Circle(1) → self.shapes.area) = 3
+    ∧ (self.shapes.Shape.Circle(1) → grown(2) → self.shapes.area) = 27
+  assert self.shapes.twice(4) = 8 ∧ map([1], self.shapes.twice) = [2]
+  assert f"{self.shapes.limit + 1} {self.shapes.Shape.Dot}" = "11 Dot"
+  assert (7 → self.shapes.closed → self.shapes.opened) = 7
+  drawing: Drawing ← ⟨shape: self.shapes.Shape.Dot, at: [self.shapes.origin]⟩
+  assert length(drawing.at) = 1
+  assert map([must(date("2024-02-29"))], d ↦ d.day) = [29]
+
+main() → Result Unit std.cli.Exit
+  uses fs.read
+  ←
+  match std.fs.readText("/nowhere")
+    Ok(_) → if hasText("/nowhere") then Ok(()) else Err(std.cli.exit(5, "gone"))
+    Err(NotFound) → Err(std.cli.exit(3, "nowhere"))
+    Err(why) → Err(std.cli.exit(4, f"{why}"))

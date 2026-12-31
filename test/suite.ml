@@ -1954,6 +1954,7 @@ let suite () =
       test_file "failing_rules.tes" ~wanted:failing_rules;
       good_file "files/numbers/src/main.tes" ~others:[ "left.tes"; "right.tes"; "numbers.tes" ];
       good_file "files/own/src/own.tes";
+      good_file "files/inFull/src/main.tes";
       good_file "files/json/src/json.tes";
       good_file "files/below/src/below.tes" ~others:[ "below_between.tes"; "below_money.tes" ];
       test_file "files/failing/src/failing.tes" ~wanted:failing_files;

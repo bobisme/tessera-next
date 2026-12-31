@@ -87,7 +87,7 @@ let functions_of text definitions =
     | TSized (one, _, words) -> typ one ^ "[" ^ words ^ "]"
   in
   let place = function
-    | S.Function { pos; _ } | Constant { pos; _ } | RecordType { pos; _ } | CaseType { pos; _ } | Use { pos; _ } | Alias { pos; _ } | RowTest { pos; _ } | BlockTest { pos; _ } | Property { pos; _ } -> pos.line
+    | S.Function { pos; _ } | Constant { pos; _ } | RecordType { pos; _ } | CaseType { pos; _ } | Use { pos; _ } | File { pos; _ } | Alias { pos; _ } | RowTest { pos; _ } | BlockTest { pos; _ } | Property { pos; _ } -> pos.line
   in
   (* From the line of a definition to that of the next one. *)
   let starts = List.map place definitions in

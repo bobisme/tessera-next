@@ -45,7 +45,9 @@ type rest = { functions : T.func list; tests : T.test list }
 
 (* ---- the header ---- *)
 
-let uses parts = List.filter_map (function Use { path = [ "self"; other ]; pos; _ }, _ -> Some (other, pos) | _ -> None) parts
+let uses parts =
+  let used = List.filter_map (function Use { path = [ "self"; file ]; pos; _ }, _ -> Some (file, pos) | _ -> None) parts in
+  used @ List.filter_map (function File { file; pos }, _ when not (List.mem_assoc file used) -> Some (file, pos) | _ -> None) parts
 
 (* A constant without a type gets that of its value, and so any function of its file can matter to others. The functions toJson
    and fromJson and the look in a text do without pub (Scope.counts_everywhere). Of all others without pub, a file that uses this one sees nothing unless it has a

@@ -106,6 +106,10 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
           new_type name pos;
           hide "type" pub name;
           Hashtbl.replace names.aliases name { aparams = params; counted = Option.map fst length; target; home = world }
+      | File { file; _ } ->
+          let other = Hashtbl.find others file in
+          Hashtbl.replace world.files ("self." ^ file) other;
+          Below.use world.reaches other.reaches
       | Use { path = "self" :: _ :: _ :: _; pos; _ } -> error pos "files in other folders are not built yet"
       | Use { path = [ "self"; m ]; names = (Some _ as wanted); pub; pos } -> use_file m wanted pub pos
       | Use { pub = true; pos; _ } -> error pos "pub use offers names of a file of your own, as in 'pub use self.report (total)'"
@@ -113,9 +117,7 @@ let declare ?(others = Hashtbl.create 1) world names ~library definitions =
       | Use { path = [ "self" ]; pos; _ } -> error pos "say which file, as in 'use self.report'"
       | Use { path = [ "std"; m ]; names; pos; _ } when List.mem m modules -> use m names pos
       | Use { path = [ "std" ]; pos; _ } -> error pos "say which module, as in 'use std.fs'"
-      | Use { path = [ "std"; "math" ]; pos; _ } ->
-          error pos "there is no module std.math; functions such as sin, exp and ln need no module: sin(x). π is F64.pi"
-      | Use { path = "std" :: rest; pos; _ } -> error pos "there is no module std.%s, or it is not built yet" (String.concat "." rest)
+      | Use { path = "std" :: rest; pos; _ } -> no_module pos (String.concat "." rest)
       | Use { path; pos; _ } -> error pos "'use %s' is not built yet, only modules of std and files of your own, such as self.report" (String.concat "." path)
       | _ -> ())
     definitions;

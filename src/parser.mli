@@ -21,6 +21,7 @@ type parser = {
   library : bool;
   placed : bool;
   modules : string list;
+  named : (string * Syntax.pos) list ref;
 }
 
 val raw : parser -> Lexer.lexeme
