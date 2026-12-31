@@ -66,7 +66,9 @@ if ! git diff --quiet main "$tested" -- . ':!.bones'; then
   git commit -qm "$message"  # if maw refused, this is the whole change
 fi
 git diff --quiet main "$tested" -- . ':!.bones' || { echo "land: main is still not what was tested. NOT pushed"; exit 1; }
-./check > "$said_in_main" 2>&1 || {
+# The first run behind a merge has more to do, and can go over a limit of costs that the next one keeps (bn-3pn5). Then it counts, and nobody is left in the dark.
+only_slow() { grep -aq "^TOO SLOW" "$said_in_main" && ! grep -aq "^FAILED" "$said_in_main"; }
+./check > "$said_in_main" 2>&1 || { only_slow && { grep -a "^TOO SLOW" "$said_in_main"; echo "land: no test fails in main, but the first run was too slow; once more"; ./check > "$said_in_main" 2>&1; }; } || {
   fails main "$said_in_main"
   echo "land: NOT pushed, but $name is merged into the main here. If ./check passes now: git push && maw epoch sync"
   exit 1

@@ -139,6 +139,22 @@ def moved_while_testing(repo):
     pushed(repo, {"other": "b\n", "new": "a\n"}, said)
 
 
+def slow_at_first(repo):
+    """Only the first run in main is too slow; but not twice, and not together with a failed test"""
+    slow = "echo 'TOO SLOW: by far'; exit 1\n"
+    repo.workspace("a", {"new_a": "a\n"})
+    repo.when("repo", slow)
+    fine, said = repo.land("a")
+    want(said, fine, True)
+    want(said, "TOO SLOW: by far" in said and "once more" in said, True)
+    pushed(repo, {"new_a": "a\n"}, said)
+    repo.workspace("b", {"new_b": "b\n"})
+    repo.when("repo", "echo 'FAILED a test'; " + slow)
+    fine, said = repo.land("b")
+    want(said, fine, False)
+    want(said, "once more" in said, False)
+
+
 def two_at_once(repo):
     """Two landings whose tests run at the same time"""
     both = 'cd "$1/../work" && : > %s.ready && while [ ! -f a.ready ] || [ ! -f b.ready ]; do sleep 0.01; done\n'
@@ -228,14 +244,16 @@ def bones(repo):
     want("the lines", sorted(repo.git("show", "origin/main:.bones/events/1.events").split("\n")), ["first", "from a", "from main"])
 
 
-CASES = [one, moved_while_testing, two_at_once, new_land, on_another_workspace, taken_out, fails, bones]
+CASES = [one, moved_while_testing, slow_at_first, two_at_once, new_land, on_another_workspace, taken_out, fails, bones]
 # Would the cases find these mistakes in ./land? What it is, the lines as they are, and with the mistake.
 PLANTED = [
     ("main is not looked at again before the merge", 'flock -w 900 9 || { echo "land: another landing does not come to an end"; exit 1; }\nhas_all_of_main', 'flock -w 900 9 || { echo "land: another landing does not come to an end"; exit 1; }'),
     ("two land at the same time", 'flock -w 900 9 || { echo "land: another landing does not come to an end"; exit 1; }', ''),
     ("what maw has left out stays away", 'if ! git diff --quiet main "$tested" -- . \':!.bones\'; then', 'if false; then'),
     ("it is pushed though the tests fail in main", '  echo "land: NOT pushed, but $name is merged into the main here. If ./check passes now: git push && maw epoch sync"\n  exit 1\n', ''),
-    ("what failed in main is thrown away", './check > "$said_in_main" 2>&1', './check > /dev/null 2>&1'),
+    ("what failed in main is thrown away", './check > "$said_in_main" 2>&1 || {', './check > /dev/null 2>&1 || {'),
+    ("a failed test in main gets a second chance", ' && ! grep -aq "^FAILED" "$said_in_main"', ''),
+    ("too slow in main is never tried again", '{ only_slow && {', '{ false && {'),
     ("a workspace whose tests fail lands", '(cd "$space" && ./check > "$said_there" 2>&1) || { fails "$name" "$said_there"; exit 1; }', '(cd "$space" && ./check > "$said_there" 2>&1) || true'),
     ("the workspace stays", 'elif ! maw ws destroy --force "$name" >/dev/null 2>&1 || [ -d "$space" ]; then', 'elif [ ! -d "$space" ]; then'),
 ]
