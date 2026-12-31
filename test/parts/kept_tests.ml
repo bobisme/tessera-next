@@ -8,4 +8,4 @@ let () = part __FILE__ ~side:"small ones" (fun () ->
   Keys.unknown check;
   apart (fun check -> Take_notice.changes check (Build.read_file "places.txt"));
   apart Take_notice.others;
-  List.iter apart [ Keys.kept; Keys.hints; Keys.ended_together; Keys.left_behind; Keys.left_open ])
+  List.iter apart [ Keys.kept; Keys.old_digests; Keys.hints; Keys.ended_together; Keys.left_behind; Keys.left_open ])

@@ -133,6 +133,22 @@ let cache_folder name =
    `settled`: nobody writes it any more, however new it is. *)
 let digest_file (s : Unix.stats) = Filename.concat (cache_folder "digests") (digest [ string_of_int s.st_dev; string_of_int s.st_ino ])
 
+(* Each new compiler leaves some behind, hundreds on a day of work. So whoever writes one deletes those that are older than a day. If one of them is still in use,
+   its file is read once more. Only names that are made here: 32 digits, and a number behind them if somebody was ended while writing. *)
+let forget_old_digests folder =
+  let is_hex c = ('0' <= c && c <= '9') || ('a' <= c && c <= 'f') in
+  let is_ours name =
+    match String.split_on_char '.' name with
+    | key :: behind -> String.length key = 32 && String.for_all is_hex key && (match behind with [] -> true | [ pid ] -> int_of_string_opt pid <> None | _ -> false)
+    | [] -> false
+  in
+  let now = Unix.gettimeofday () in
+  let one name =
+    let path = Filename.concat folder name in
+    if is_ours name then try if now -. (Unix.lstat path).st_mtime > 86400.0 then Sys.remove path with Sys_error _ | Unix.Unix_error _ -> () (* another process was quicker *)
+  in
+  Array.iter one (Sys.readdir folder)
+
 let file_digest ?(settled = false) path =
   let s = Unix.stat path in
   let stands = Printf.sprintf "%d %d %d %h %h" s.st_dev s.st_ino s.st_size s.st_mtime s.st_ctime in
@@ -148,7 +164,8 @@ let file_digest ?(settled = false) path =
            make_folder (Filename.dirname kept);
            let unfinished = Printf.sprintf "%s.%d" kept (Unix.getpid ()) in
            write_file unfinished (whole found);
-           Sys.rename unfinished kept
+           Sys.rename unfinished kept;
+           forget_old_digests (Filename.dirname kept)
          with Sys_error _ | Unix.Unix_error _ -> ());
       found
 

@@ -87,6 +87,21 @@ let with_cache work =
   List.iter (fun (path, text) -> Build.write_file (Build.digest_file (Unix.stat path)) text) digests;
   Fun.protect ~finally:(fun () -> Unix.putenv "XDG_CACHE_HOME" before; remove folder) (fun () -> work (Filename.concat folder "tessera/passed"))
 
+let old_digests (check : check) =
+  with_cache @@ fun cache ->
+  let folder = Build.cache_folder "digests" in
+  let before = Array.length (Sys.readdir folder) in
+  let put name days = let path = Filename.concat folder name and time = Unix.gettimeofday () -. (days *. 86400.0) in Build.write_file path "x"; Unix.utimes path time time in
+  let a = String.make 32 'a' and b = String.make 32 'b' in
+  List.iter (fun (name, days) -> put name days) [ (a, 1.5); (a ^ ".4711", 3.0); (b, 0.5); ("notes.txt", 9.0); (a ^ ".old", 9.0) ];
+  let file = Filename.concat (Filename.dirname cache) "large" in
+  Build.write_file file "some text";
+  ignore (Build.file_digest ~settled:true file);
+  let is_there name = Sys.file_exists (Filename.concat folder name) in
+  check "digests of files: those of yesterday go, and nothing else"
+    ~got:(Printf.sprintf "%b %b, %b %b %b, %d" (is_there a) (is_there (a ^ ".4711")) (is_there b) (is_there "notes.txt") (is_there (a ^ ".old")) (Array.length (Sys.readdir folder) - before))
+    ~wanted:"false false, true true true, 4"
+
 let kept (check : check) =
   with_cache @@ fun folder ->
   let key i = Digest.string (string_of_int i) in
