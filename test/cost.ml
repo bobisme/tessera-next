@@ -29,6 +29,9 @@ let part name =
   before := n;
   now := name
 
+(* Behind all others: what an answer cost that was not asked for again (`Results.cost`). It belongs to no process of this run, but it counts for what the tests cost. *)
+let kept = ", kept"
+
 (* What a process that was started for a part says at its end. *)
 let add_to name n =
   let here = !now in
@@ -49,7 +52,7 @@ let show () =
   if Sys.getenv_opt "TESSERA_TEST_PARTS" <> None then (
     part "";
     let total = Option.value ~default:0.0 (all ()) in
-    let known = List.fold_left (fun sum (_, n) -> sum +. !n) 0.0 !parts in
+    let known = List.fold_left (fun sum (name, n) -> if String.ends_with ~suffix:kept name then sum else sum +. !n) 0.0 !parts in
     let line name n = Printf.printf "%8.0f M  %s\n" (n /. 1e6) name in
     List.iter (fun (name, n) -> line name !n) (List.sort (fun (_, a) (_, b) -> Float.compare !b !a) !parts);
     line "programs that the command starts" (total -. known);
@@ -70,6 +73,8 @@ let left_behind files = List.filter (fun file -> not (List.exists (fun name -> p
 
 (* Behind the name of a part: what its native programs cost beyond making their text for Cranelift. That costs only those whose text has changed. *)
 let run = ", run"
+
+let add_kept name n = if n > 0.0 then add_to (name ^ kept) n
 
 (* So much more is no reason to fail: small tests need no new line. All together may have three times that. *)
 let slack = 300.0
@@ -97,7 +102,7 @@ let is_set name = Sys.getenv_opt name <> None
 let is_planted = is_set "TESSERA_PLANTED"
 
 (* A part has up to three lines, here and in its file: its own work, what the evaluator does, and what it takes to make native programs. What is kept from an earlier
-   run makes the last two cheap, and that must be no room for the first. *)
+   run would make the last two cheap, so its cost is kept with it. *)
 let by_part lines =
   let named name =
     match String.split_on_char ',' name with
@@ -106,6 +111,8 @@ let by_part lines =
   in
   let add sums (name, n) = let name = named name in (name, n +. Option.value ~default:0.0 (List.assoc_opt name sums)) :: List.remove_assoc name sums in
   List.sort compare (List.fold_left add [] lines)
+
+let without_kept = List.map (fun (name, n) -> (String.sub name 0 (String.length name - String.length kept), n))
 
 let part_of name = List.hd (String.split_on_char ',' name)
 
@@ -127,7 +134,8 @@ let as_written () =
   | Some total when not (is_planted || Sys.getenv_opt "TESSERA_TEST_PARTS" = Some "files") ->
       let total = total /. 1e6 in
       let parts = List.map (fun (name, n) -> (name, !n /. 1e6)) !parts in
-      let after_edit, native = List.partition (fun (name, _) -> not (String.ends_with ~suffix:run name)) (("programs that the command starts", total -. sum parts) :: parts) in
+      let kept, parts = List.partition (fun (name, _) -> String.ends_with ~suffix:kept name) parts in
+      let after_edit, native = List.partition (fun (name, _) -> not (String.ends_with ~suffix:run name)) (("programs that the command starts", total -. sum parts) :: without_kept kept @ parts) in
       let everything = is_set "TESSERA_TEST_ALL" in
       let within n most =
         if n > most then Printf.printf "TOO SLOW: the suite takes %.1f G instructions, at most %.0f. Make something cheaper: only Bob raises that\n" (n /. 1e3) (most /. 1e3);

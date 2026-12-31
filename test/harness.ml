@@ -93,12 +93,25 @@ let show (o : Eval.outcome) = Printf.sprintf "%s%s(code %d)" o.out o.err o.code
 
 (* Everything runs in processes of its own, all at the same time, so one that does not end has a name and takes nobody along.
    The answer comes back in a file. *)
-type answer = { outcomes : Eval.outcome list; keys : string list (* of a program that ran; that of a native one by its text comes first *); ran : bool }
+type answer = { outcomes : Eval.outcome list; keys : string list (* of a program that ran; that of a native one by its text comes first *); ran : bool; before : Results.cost (* if it did not run: what it cost when it did, without what this run did once more *) }
 
 (* For test/costs/: what a native program costs from here on it costs only if its machine code has changed. *)
 let before_running = ref None
 
 let running = ref (fun () -> ())
+
+(* How many functions get new machine code in `work`. The suite counts them all together (test/suite.ml), so they are told to it too. *)
+let functions_made = ref 0
+
+let counting_made base work =
+  let shared = Option.value ~default:"" (Sys.getenv_opt Cost.made_file) and own = base ^ ".made" in
+  Unix.putenv Cost.made_file own;
+  let result = Fun.protect work ~finally:(fun () -> Unix.putenv Cost.made_file shared) in
+  if Sys.file_exists own then (
+    let text = Build.read_file own in
+    functions_made := Cost.made_anew ~folder:(Build.cache_folder "code") text;
+    if shared <> "" then Out_channel.with_open_gen [ Open_append; Open_creat; Open_binary ] 0o600 shared (fun out -> output_string out text));
+  result
 
 type job = { pid : int; owner : string (* the part that started it *); part : string; name : string option (* of a native program *); file : string; compare : Eval.outcome list -> unit }
 
@@ -113,7 +126,7 @@ let programs = ref 0
 
 let unchanged = ref 0
 
-let failure why = { outcomes = [ { Eval.out = ""; err = why; code = -1 } ]; keys = []; ran = true }
+let failure why = { outcomes = [ { Eval.out = ""; err = why; code = -1 } ]; keys = []; ran = true; before = Results.no_cost }
 
 let job ?name ?(part = "") ?(about = Option.value name ~default:"") work compare =
   incr count;
@@ -127,12 +140,12 @@ let job ?name ?(part = "") ?(about = Option.value name ~default:"") work compare
       before_running := None;
       running := (fun () -> before_running := cost ());
       let answer = try work base with Build.Failed why -> failure why | e -> failure (Printexc.to_string e) in
-      Out_channel.with_open_bin file (fun out -> Marshal.to_channel out ((answer, cost (), !before_running) : answer * float option * float option) []);
+      Out_channel.with_open_bin file (fun out -> Marshal.to_channel out ((answer, cost (), !before_running, !functions_made) : answer * float option * float option * int) []);
       Unix._exit 0
   | pid -> jobs := { pid; owner = !this_part; part = !Cost.now ^ part ^ (if Sys.getenv_opt "TESSERA_TEST_PARTS" = Some "files" then " " ^ about else ""); name; file; compare } :: !jobs
 
 (* `about`: what TESSERA_TEST_PARTS=files calls it. *)
-let evaluated ?about work = job ?about (fun _ -> { outcomes = work (); keys = []; ran = true })
+let evaluated ?about work = job ?about (fun _ -> { outcomes = work (); keys = []; ran = true; before = Results.no_cost })
 
 (* Read once, before the processes start. *)
 let setup = Results.setup ()
@@ -157,7 +170,7 @@ let digest_of =
         digest
 
 (* ./check costs writes down what an edit costs that changes the evaluator and the way to the machine code, up to the text for Cranelift. *)
-let find_by_program ~setup key = if Sys.getenv_opt "TESSERA_COSTS" = None then Results.find ~setup key else None
+let find_by_program ~setup key = if Sys.getenv_opt "TESSERA_COSTS" = None then Results.find_with_cost ~setup key else None
 
 (* What the evaluator says to a program, or said before. `inputs`: all that `work` depends on beside the program. *)
 let in_evaluator program ~inputs work =
@@ -165,8 +178,8 @@ let in_evaluator program ~inputs work =
   job ~part:", evaluator" ~about:program.Typed.file (fun _ ->
       let key = Results.key_of_program ~setup:evaluator ~program:digest ~inputs in
       match find_by_program ~setup:evaluator key with
-      | Some outcomes -> { outcomes; keys = []; ran = false }
-      | None -> { outcomes = work program; keys = [ key ]; ran = true })
+      | Some (outcomes, before) -> { outcomes; keys = []; ran = false; before }
+      | None -> { outcomes = work program; keys = [ key ]; ran = true; before = Results.no_cost })
 
 (* `every`: only so many rounds of each property. *)
 let tests_in_evaluator ?(every = 1) program =
@@ -190,24 +203,24 @@ let native_job ?(unknown = false) name program ~made functions ~inputs work comp
     if unknown then Known.on := false;
     let by_program = key_of_native digest ~made inputs in
     match find_by_program ~setup by_program with
-    | Some outcomes -> { outcomes; keys = []; ran = false }
+    | Some (outcomes, before) -> { outcomes; keys = []; ran = false; before }
     | None -> (
         let lowered = functions program in
         let by_lowered = Results.key_of_lowered ~setup:counted ~lowered ~inputs in
         match find_by_program ~setup by_lowered with
-        | Some outcomes ->
-            Option.iter (fun time -> Results.passed ~time by_program outcomes) (Results.time by_lowered);
-            { outcomes; keys = []; ran = false }
+        | Some (outcomes, before) ->
+            Option.iter (fun time -> Results.passed ~time ~cost:before by_program outcomes) (Results.time by_lowered);
+            { outcomes; keys = []; ran = false; before = Results.but_made before }
         | None -> (
             let text = Machine_text.of_lowered lowered in
             let key = Results.key ~setup ~text ~inputs in
-            match Results.find ~setup key with
-            | Some outcomes ->
-                Option.iter (fun time -> List.iter (fun key -> Results.passed ~time key outcomes) [ by_program; by_lowered ]) (Results.time key);
-                { outcomes; keys = []; ran = false }
+            match Results.find_with_cost ~setup key with
+            | Some (outcomes, before) ->
+                Option.iter (fun time -> List.iter (fun key -> Results.passed ~time ~cost:before key outcomes) [ by_program; by_lowered ]) (Results.time key);
+                { outcomes; keys = []; ran = false; before = Results.but_made before }
             | None ->
                 !running ();
-                { outcomes = work text base; keys = Results.keys_to_keep key [ by_program; by_lowered ]; ran = true }))
+                { outcomes = counting_made base (fun () -> work text base); keys = Results.keys_to_keep key [ by_program; by_lowered ]; ran = true; before = Results.no_cost }))
   in
   job ~name ~part:", native" work compare
 
@@ -234,15 +247,20 @@ let collect () =
       this_part := job.owner;
       (match Unix.waitpid [] job.pid with
       | _, Unix.WEXITED 0 ->
-          let ({ outcomes; keys; ran }, cost, making) : answer * float option * float option = In_channel.with_open_bin job.file Marshal.from_channel in
+          let ({ outcomes; keys; ran; before = then_ }, cost, making, made) : answer * float option * float option * int = In_channel.with_open_bin job.file Marshal.from_channel in
           (match (cost, making) with
           | Some all, Some making -> Cost.add_to job.part making; Cost.add_to (job.part ^ Cost.run) (all -. making)
           | _ -> Option.iter (Cost.add_to job.part) cost);
+          Cost.add_kept job.part then_.making;
+          Cost.add_kept (job.part ^ Cost.run) then_.running;
+          (* If only this process could not count, its answer would be free for a day: then it is not kept. *)
+          let is_counted = cost <> None || Cost.all () = None in
+          let cost = match cost with Some all -> Results.cost_of ~all ~making ~made | None -> Results.no_cost in
           job.compare outcomes;
           if job.name <> None && not ran then incr unchanged;
           if keys <> [] then (
             Option.iter (fun name -> ignore (Results.note_change name (List.hd keys) outcomes)) job.name;
-            if !failures = before then List.iter (fun key -> Results.passed key outcomes) keys
+            if !failures = before then (if is_counted then List.iter (fun key -> Results.passed ~cost key outcomes) keys)
             else if job.name <> None then marks := (List.hd keys, outcomes) :: !marks)
       | _ -> job.compare (failure "ended: too much memory or time").outcomes);
       if job.name <> None && !failures > before then Results.failed ~setup None)

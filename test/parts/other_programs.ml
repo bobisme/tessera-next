@@ -27,7 +27,7 @@ let commands () =
       job (fun _ ->
           Unix.chdir (folder ());
           set [ ("PATH", "one/bin:" ^ Sys.getenv "PATH") ];
-          { outcomes = [ Eval.run_main ~arguments:[] program "" ]; keys = []; ran = true })
+          { outcomes = [ Eval.run_main ~arguments:[] program "" ]; keys = []; ran = true; before = Results.no_cost })
         (fun o -> check "commands.tes, evaluator" ~got:(String.concat "" (List.map show o)) ~wanted)
 
 external at_terminal : string array -> string array -> string -> unit = "tessera_terminal"

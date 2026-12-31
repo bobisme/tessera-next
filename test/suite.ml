@@ -33,8 +33,6 @@ let suite () =
   let cheap = Cost.within_limit ~why "suite" most in
   let as_written = Cost.as_written () in
   print_string (Cost.made_line made);
-  (* What the evaluator said is kept, and would cost nothing the next time: then the same tests would pass. *)
-  if not as_written then Results.failed ~setup:evaluator None;
   if not (cheap && as_written) || !failures > 0 then exit 1
 
 (* Nothing old is collected, here and in the processes that fork: each is over before that would pay. *)

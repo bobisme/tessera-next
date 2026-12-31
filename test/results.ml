@@ -14,7 +14,7 @@
 open Tessera
 
 (* Count this up if a test does something else with a program. *)
-let version = "2"
+let version = "3"
 
 let digest = Build.digest
 let setup_of ~commands ~files = Build.setup_of ~commands ~files:(version :: files)
@@ -129,13 +129,31 @@ let write name ~time text =
     Sys.rename unfinished (file name)
   with Sys_error _ | Unix.Unix_error _ -> ()
 
+(* What it cost to get an answer, in instructions: up to the start of a native program, and from there on. It is kept with the answer and counts each time that this is used. Else a
+   test that is too costly passes for as long as its answer is kept, and the one who changes the compiler next pays for it: so main could not be pushed for an hour (2026-12-31). *)
+type cost = { making : float; running : float }
+
+let no_cost = { making = 0.0; running = 0.0 }
+
+(* `all`: what the process cost, `making`: up to the start of its native program, `made`: how many functions got new machine code. Those are kept, so the next run does not
+   pay for them: 8,110 took 13.5 G (2026-12-31). Else ./check all kept would count them all day. *)
+let for_one_function = 1.65e6
+
+let cost_of ~all ~making ~made =
+  match making with
+  | None -> { making = all; running = 0.0 }
+  | Some making -> { making; running = Float.max 0.0 (all -. making -. (for_one_function *. float_of_int made)) }
+
+(* For an answer that is found only after its program was made once more: this run has paid for that. *)
+let but_made (before : cost) = { before with making = 0.0 }
+
 (* A text with its digest in front, so that a damaged file is noticed. *)
-let to_text (outcomes : Eval.outcome list) =
+let to_text ?(cost = no_cost) (outcomes : Eval.outcome list) =
   let one (o : Eval.outcome) = Printf.sprintf "%d %d %d\n%s%s" o.code (String.length o.out) (String.length o.err) o.out o.err in
-  let body = String.concat "" (List.map one outcomes) in
+  let body = Printf.sprintf "%.0f %.0f\n%s" cost.making cost.running (String.concat "" (List.map one outcomes)) in
   Digest.to_hex (Digest.string body) ^ body
 
-let of_text text : Eval.outcome list option =
+let of_text text : (Eval.outcome list * cost) option =
   let rec go i found =
     if i = String.length text then List.rev found
     else
@@ -148,8 +166,12 @@ let of_text text : Eval.outcome list option =
   in
   try
     let body = String.sub text 32 (String.length text - 32) in
-    if Digest.to_hex (Digest.string body) = String.sub text 0 32 then Some (go 32 []) else None
-  with Invalid_argument _ | Not_found | Failure _ -> None
+    if Digest.to_hex (Digest.string body) <> String.sub text 0 32 then None
+    else
+      let line = String.index body '\n' in
+      let cost = Scanf.sscanf (String.sub body 0 line) "%f %f%!" (fun making running -> { making; running }) in
+      Some (go (32 + line + 1) [], cost)
+  with Invalid_argument _ | Not_found | Failure _ | End_of_file | Scanf.Scan_failure _ -> None
 
 let read name = if time name = None then None else try of_text (Build.read_file (file name)) with Sys_error _ | End_of_file -> None
 
@@ -160,7 +182,7 @@ let has_failed key = time (key ^ ".answer") <> None
 (* TESSERA_TEST_KEPT: all tests, also those that are left out after an edit, but with what is kept. ./check all kept, for landings that change neither the compiler nor the tests. *)
 let runs_all () = Sys.getenv_opt "TESSERA_TEST_ALL" <> None && Sys.getenv_opt "TESSERA_TEST_KEPT" = None
 
-let find ~setup key =
+let find_with_cost ~setup key =
   if runs_all () || has_failed key then None
   else
     match (time key, time (setup ^ ".failed")) with
@@ -168,12 +190,14 @@ let find ~setup key =
     | Some passed, Some failed when passed <= failed -> None
     | _ -> read key
 
+let find ~setup key = Option.map fst (find_with_cost ~setup key)
+
 (* Under which keys an answer is kept that has just been given. A program that failed within the last day runs each time, and only its text says which one that is:
    under the others it would count again after it passed once. *)
 let keys_to_keep key others = if has_failed key then [ key ] else key :: others
 
 (* It counts from the start of these tests: what fails meanwhile makes it worthless. *)
-let passed ?(time = started) key outcomes = write key ~time (to_text outcomes)
+let passed ?(time = started) ?cost key outcomes = write key ~time (to_text ?cost outcomes)
 
 (* `answer`: of the program that failed, if it gave one. *)
 let failed ~setup answer =
@@ -191,7 +215,7 @@ let failed_together ~setup answers =
 let note_change name key outcomes =
   let answer = key ^ ".answer" in
   match (read answer, time answer) with
-  | Some before, Some at when before <> outcomes ->
+  | Some (before, _), Some at when before <> outcomes ->
       write answer ~time:at (to_text outcomes);
       Printf.printf
         "note: %s failed before, and now the same machine code gives another answer. If neither the tests nor the machine were the reason, \
@@ -210,9 +234,7 @@ let note_change name key outcomes =
    the setup. A run of all programs is noted under it. If the same tests come again and still find nothing, then the keys are wrong or
    nothing can be kept, and that is no reason for more time. After a failure what ran before does not count, so then it is one. *)
 let limit ~setup ~by ~programs ~unchanged =
-  if runs_all () then (8.0, "everything was asked for")
-  (* 24 G on 2026-12-31. What goes over it is measured by the usual limit, since ./finish then runs everything. *)
-  else if Sys.getenv_opt "TESSERA_TEST_ALL" <> None then (3.0, "all tests, but with what is kept")
+  if Sys.getenv_opt "TESSERA_TEST_ALL" <> None then (8.0, "everything was asked for")
   else
     let again = programs - unchanged in
     let more = if programs = 0 then 0.0 else Float.round (4.0 *. float_of_int again /. float_of_int programs) in

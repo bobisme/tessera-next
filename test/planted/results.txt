@@ -42,3 +42,28 @@ test/results.ml
 test/results.ml
 --       let note = digest [ "everything ran"; setup; Lazy.force by ] in
 ++       let note = ignore by; digest [ "everything ran"; setup; "a" ] in
+
+== dune does not know that ./check asks for something else than ./check all
+test/dune
+--   (env_var TESSERA_TEST_ALL)
+++   (env_var TESSERA_TEST_SOME)
+
+== an answer is kept without what it cost
+test/results.ml
+-- (to_text ?cost outcomes)
+++ (ignore cost; to_text outcomes)
+
+== a damaged cost is no damage
+test/results.ml
+--     if Digest.to_hex (Digest.string body) <> String.sub text 0 32 then None
+++     if Digest.to_hex (Digest.string body) <> String.sub text 0 32 && String.length text < 0 then None
+
+== machine code that is kept now counts all day
+test/results.ml
+-- let for_one_function = 1.65e6
+++ let for_one_function = 0.0
+
+== what this run made counts a second time
+test/results.ml
+-- let but_made (before : cost) = { before with making = 0.0 }
+++ let but_made (before : cost) = before

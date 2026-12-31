@@ -75,9 +75,14 @@ let results () =
   check "the same key for the same program" ~got:(key base) ~wanted:(List.hd keys);
   let native = [ key_of_native "p" ~made:"main" [ "i" ]; key_of_native "p" ~made:"not joined" [ "i" ]; key_of_native "p" ~made:"main" [ "j" ]; key_of_native "q" ~made:"main" [ "i" ] ] in
   check "another key for a program that is made in another way" ~got:(string_of_int (List.length (List.sort_uniq compare native))) ~wanted:"4";
+  (* What `everything` and Results.runs_all ask for. *)
+  let rules = String.split_on_char '\n' (Build.read_file "dune") in
+  let known name = List.mem ("  (env_var " ^ name ^ ")") rules in
+  check "dune runs the tests again if something else is asked for" ~got:(String.concat " " (List.filter known [ "TESSERA_TEST_ALL"; "TESSERA_TEST_KEPT" ])) ~wanted:"TESSERA_TEST_ALL TESSERA_TEST_KEPT";
   let outcomes = [ { Eval.out = "a\n1 2 3\n"; err = ""; code = 0 }; { out = ""; err = "é"; code = 101 } ] in
-  let text = Results.to_text outcomes in
-  let read text = match Results.of_text text with Some found when found = outcomes -> "the same" | Some _ -> "wrong" | None -> "damaged" in
+  let cost = { Results.making = 1234567.0; running = 89.0 } in
+  let text = Results.to_text ~cost outcomes in
+  let read text = match Results.of_text text with Some found when found = (outcomes, cost) -> "the same" | Some _ -> "wrong" | None -> "damaged" in
   check "outcomes as text" ~got:(read text) ~wanted:"the same";
   let damaged = List.init (String.length text) (fun i -> [ String.sub text 0 i; String.mapi (fun k c -> if k = i then '~' else c) text ]) in
   check "damaged outcomes" ~got:(String.concat " " (List.sort_uniq compare (List.map read (List.concat damaged)))) ~wanted:"damaged";
@@ -86,6 +91,13 @@ let results () =
   let setup = "setup" and one = "one" and two = "two" and other = [ { Eval.out = "b"; err = ""; code = 0 } ] in
   let found key = if Results.find ~setup key = None then "no" else "yes" in
   Results.passed one outcomes;
+  let shown { Results.making; running } = Printf.sprintf "%.0f %.0f" (making /. 1e6) (running /. 1e6) in
+  let cost_of making made = shown (Results.cost_of ~all:100e6 ~making ~made) in
+  check "without what the next run finds" ~got:(String.concat ", " [ cost_of None 0; cost_of (Some 30e6) 0; cost_of (Some 30e6) 20; cost_of (Some 30e6) 1000 ]) ~wanted:"100 0, 30 70, 30 37, 30 0";
+  check "making counts once" ~got:(shown (Results.but_made { making = 30e6; running = 70e6 })) ~wanted:"0 70";
+  let costs key = match Results.find_with_cost ~setup key with Some (_, found) -> found = cost | None -> false in
+  Results.passed ~cost "costly" outcomes;
+  check "and with it what it cost" ~got:(string_of_bool (costs "costly")) ~wanted:(string_of_bool (not (Results.runs_all ())));
   check "what passed is used again" ~got:(found one) ~wanted:(if Results.runs_all () then "no" else "yes");
   Results.passed two outcomes;
   Results.failed ~setup (Some (one, other));
@@ -114,7 +126,7 @@ let results () =
   limit ~by:"b" 0; limit ~setup:"other" 0;
   failed_before "new" 30.0; limit 0;
   failed_before "new" 15.0; limit 0;
-  check "8 s only where every program has to run again" ~got:(Buffer.contents limits) ~wanted:(if Results.runs_all () then "8 8 8 8 8 8 8 8 8 8 8 8 " else if everything then "3 3 3 3 3 3 3 3 3 3 3 3 " else "4 4 4 6 8 8 8 4 8 8 4 8 ");
+  check "8 s only where every program has to run again" ~got:(Buffer.contents limits) ~wanted:(if everything then "8 8 8 8 8 8 8 8 8 8 8 8 " else "4 4 4 6 8 8 8 4 8 8 4 8 ");
   Results.folder := Filename.concat (Filename.concat !Results.folder one) "below a file";
   Results.passed two outcomes;
   check "a folder that cannot be written" ~got:(found two) ~wanted:"no";

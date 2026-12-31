@@ -39,10 +39,14 @@
 ; Two rules, so that they run at the same time. Every program that they start inherits the limits: about 1 GB of memory beside
 ; its stack, and 5 seconds of CPU (15 for ./check all). So a mistake in the compiler cannot take the machine down (see ./check). The programs stand
 ; among the deps because dune does not look into `system`: without that, a change in the compiler would not run the tests.
+; So do the settings: behind ./check all, ./check would run nothing and pass, and only it compares the costs with costs/ (2026-12-31).
 
 (rule
  (alias runtest)
  (deps
+  (env_var TESSERA_TEST_ALL)
+  (env_var TESSERA_TEST_KEPT)
+  dune
   suite.exe
   ../bin/main.exe
   ../bin/library_snapshot.ml
