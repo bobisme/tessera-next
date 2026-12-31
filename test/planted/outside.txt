@@ -82,8 +82,8 @@ lib/prelude.tes
 
 == nobody sees what fs.Info has
 src/scope.ml
--- let is_readable name = List.mem name [ "csv.CsvError"; "csv.Row"; "date.Date"; "fs.Info"; "process.Command"; "process.Output" ]
-++ let is_readable name = List.mem name [ "csv.CsvError"; "csv.Row"; "date.Date" ]
+-- let is_readable name = List.mem name [ "csv.CsvError"; "csv.Row"; "fs.Info"; "process.Command"; "process.Output" ]
+++ let is_readable name = List.mem name [ "csv.CsvError"; "csv.Row" ]
 
 == nobody sees what fs.Info has, in Tessera
 programs/compiler/src/records.tes

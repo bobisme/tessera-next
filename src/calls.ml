@@ -237,20 +237,6 @@ let from_number env pos (typ : typ) name =
 (* Score.make(⟨points, most⟩): the record, which goes to Score.make field by field. Only a record written out can stand here, since every other Score keeps its rule already. *)
 let is_maker env (f : signature) = match look f.result with Con ("Result", [ ty; _ ]) -> (match look ty with Con (key, _) -> f.id = maker_id key && (Hashtbl.find env.world.table key).makes | _ -> false) | _ -> false
 
-(* Date.make(⟨year, month, day⟩). No other place takes a Date as a record, so each one is a day that exists. *)
-let is_date_maker (f : signature) = f.id = "date.Date.make"
-
-let make_date env want pos typ (f : signature) arguments =
-  match arguments with
-  | [ `Open { e = Record (New, fields); _ } ] when List.sort compare (List.map fst fields) = [ "day"; "month"; "year" ] ->
-      expect pos want f.result;
-      (* In the order in which they stand there. *)
-      let parts = List.map (fun (name, value) -> (name, made name, expr env i64 value)) fields in
-      let local name = let _, own, (value : T.expr) = List.find (fun (one, _, _) -> one = name) parts in { value with e = T.Local own } in
-      let call = { T.e = T.Call ({ T.e = T.Global (f.id, []); ty = Fun (f.ptypes, f.result); pos }, List.map local [ "year"; "month"; "day" ]); ty = f.result; pos } in
-      List.fold_right (fun (_, own, (value : T.expr)) (rest : T.expr) -> { rest with T.e = T.Let ({ T.p = T.PName own; pty = i64 }, value, rest) }) parts call
-  | _ -> error pos "%s.make takes the record written out: %s.make(⟨year, month, day⟩)" typ typ
-
 let make_record env want pos typ (f : signature) arguments =
   Not_in_tessera.form "requires below a type";
   match arguments with
@@ -288,7 +274,7 @@ let member_value env want pos typ name =
   | None -> (
       let f = member env pos (named_type pos typ name) name in
       match f.id with
-      | _ when is_maker env f || is_date_maker f ->
+      | _ when is_maker env f ->
           let own = named_type pos typ name in
           error pos "%s.make takes a record written out, so it stands in a lambda, as in x ↦ %s.make(⟨…⟩)" own own
       | "F64.pi" ->
@@ -311,7 +297,6 @@ let member_call env want pos typ name arguments =
   | None ->
       let f = member env pos (named_type pos typ name) name in
       if f.id = "F64.pi" then error pos "F64.pi is a number, not a function; write it without ()";
-      if is_date_maker f then make_date env want pos (named_type pos typ name) f arguments else
       if is_maker env f then make_record env want pos (named_type pos typ name) f arguments else
       apply env want pos f arguments
 

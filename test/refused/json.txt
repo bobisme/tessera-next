@@ -55,11 +55,9 @@ type A ← ⟨"": I64⟩
 
 == dates
 f(x: std.date.Date) → I64 ← x.hour
-g(year: I64) → std.date.Date ← ⟨year, month: 1, day: 1⟩
 h(x: std.date.Date) → I64 ← toDays("2024-01-01")
 -- 1:30: std.date.Date has no field hour, only year, month, day
--- 2:32: a Date is made with std.date.Date.make(⟨year, month, day⟩), which gives an Err if there is no such day, or with std.date.Date.parse
--- 3:29: there is no toDays for String, only for std.date.Date
+-- 2:29: there is no toDays for String, only for std.date.Date
 
 == a date without its module
 f(x: Date) → I64 ← 1

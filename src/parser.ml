@@ -1499,7 +1499,7 @@ let parts ?(library = false) ?(placed = true) ?(packages = []) file text =
             let one = within p 1 from (fun () -> definition p) in
             (match one with (Function { name; pos; _ } | Constant { name; pos; _ }) when is_root name -> root_alone pos name | _ -> ());
             match one with
-            | (RecordType { name; params; _ } | CaseType { name; params; _ }) when not library -> (`One one, `Type ((name, params), 0))
+            | RecordType { name; params; _ } | CaseType { name; params; _ } -> (`One one, `Type ((name, params), 0))
             | Alias { name; _ } -> (`One one, `Second name)
             | _ -> (`One one, `None))
         | `Type (_, column) when column > 0 && column <> at.col -> error at "all that stands below a type starts in the same column"

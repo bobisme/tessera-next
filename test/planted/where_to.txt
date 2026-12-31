@@ -111,7 +111,7 @@ src/fit.ml
 
 == the make of a type of a package cuts its own words
 src/definitions.ml
---       let own = Types.shown key and ty = Con (key
+--       let own = told key and ty = Con (key
 ++       let own = plain key and ty = Con (key
 
 == an own None behind ∈ is that of Option, without a word

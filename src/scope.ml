@@ -280,7 +280,6 @@ let opaque_words world key =
   | package when package = fst (split_package world.file) -> Printf.sprintf "%s is opaque: only %s.tes knows what is in it" (plain key) (own_file (fst (split_file key)))
   | package -> Printf.sprintf "%s is opaque: only the package %s knows what is in it" (shown key) package
 let no_record env ty = match look ty with Con (key, _) when is_foreign env.world key -> opaque_words env.world key
-  | Con ("date.Date", _) -> "a Date is made with std.date.Date.make(⟨year, month, day⟩), which gives an Err if there is no such day, or with std.date.Date.parse"
   | _ -> show ty ^ " is no record"
 
 (* The case of this type with this name. *)
@@ -509,17 +508,17 @@ let find_case_in_pattern env pos ty name =
           | Some case -> ( match short_case env pos name with Some other when other.type_name = key -> case | _ -> error pos "write %s: the type of this value is known here" own))
       | _ -> by_name ())
 
-(* What this side may know of a type: programs do not see the fields of a record of the library. *)
+(* What this side may know of a type: programs do not see the fields of a record of the library, unless its rule says all that its functions rely on, as with date.Date. *)
 let seen_shape env name parts =
   match shape env.world.table name parts with
   | _ when is_foreign env.world name -> Basic
-  | Types.Record _ when (not env.in_library) && (not env.world.helpers) && Hashtbl.mem env.world.library.types name -> Basic
+  | Types.Record _ when (not env.in_library) && (not env.world.helpers) && Hashtbl.mem env.world.library.types name && not (is_ruled env.world.table name) -> Basic
   | shape -> shape
 
-(* The library types whose fields the guide names. A program reads them, and makes such a value with a function. *)
-let is_readable name = List.mem name [ "csv.CsvError"; "csv.Row"; "date.Date"; "fs.Info"; "process.Command"; "process.Output" ]
+(* The other library types whose fields the guide names. A program reads them, and makes such a value with a function. *)
+let is_readable name = List.mem name [ "csv.CsvError"; "csv.Row"; "fs.Info"; "process.Command"; "process.Output" ]
 
-(* What ⟨..old, field: …⟩ sees of a type. A command is the only one of the library that a program may change, all but its program: that name is what somebody has allowed. *)
+(* What ⟨..old, field: …⟩ sees of a type. A command is the only one of the library without a rule that a program may change, all but its program: that name is what somebody has allowed. *)
 let command = "process.Command"
 let changed_shape env name parts = if name = command then shape env.world.table name parts else seen_shape env name parts
 

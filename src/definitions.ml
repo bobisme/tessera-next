@@ -251,7 +251,7 @@ let define_rule env functions key (rules : condition list) pos =
   let d = Hashtbl.find table key in
   match d.shape with
   | Types.Record fields when d.ruled || d.makes ->
-      let own = Types.shown key and ty = Con (key, List.map (fun name -> Var name) d.params) in
+      let own = told key and ty = Con (key, List.map (fun name -> Var name) d.params) in
       let make ty e = { T.e; ty; pos } in
       (* Anew for each of the two: no two functions have the same locals. *)
       let parts () =

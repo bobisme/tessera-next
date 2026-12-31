@@ -120,7 +120,7 @@ src/declarations.ml
 
 == Score.make as a value
 src/calls.ml
---       | _ when is_maker env f || is_date_maker f ->
+--       | _ when is_maker env f ->
 ++       | _ when is_maker env f && false ->
 
 == the rule says that a condition has no effects
@@ -200,8 +200,8 @@ src/calls.ml
 
 == make of a public type is hidden
 src/declarations.ml
---           Hashtbl.replace world.below id ({ id; tparams = d.params; ptypes = fields; result; where = []; sizes = None }, pub))
-++           Hashtbl.replace world.below id ({ id; tparams = d.params; ptypes = fields; result; where = []; sizes = None }, pub && false))
+--           Hashtbl.replace world.below id (f, pub))
+++           Hashtbl.replace world.below id (f, pub && false))
 
 == a rule with a quotient of F64 cannot stop
 src/typed.ml

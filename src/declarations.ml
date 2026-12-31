@@ -269,7 +269,10 @@ let declare ?(is_lib = false) ?(others = Hashtbl.create 1) ?(alone = []) world n
           let fields = match d.shape with Types.Record fields -> List.map snd fields | _ -> [] in
           Hashtbl.replace world.table key { d with makes = true };
           let result = result (Con (key, List.map (fun name -> Var name) d.params)) Rules.broken in
-          Hashtbl.replace world.below id ({ id; tparams = d.params; ptypes = fields; result; where = []; sizes = None }, pub))
+          let f = { id; tparams = d.params; ptypes = fields; result; where = []; sizes = None } in
+          (* The others of the library, such as csv.Row, are closed. *)
+          if library && d.ruled then Hashtbl.replace names.functions id f;
+          Hashtbl.replace world.below id (f, pub))
     | _ -> ()
   in
   List.iter add_maker definitions;

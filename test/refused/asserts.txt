@@ -65,7 +65,7 @@ f(d: std.date.Date) → Result std.date.Date BrokenRule ← std.date.Date.make(d
 
 == a Date with a field too few
 f() → Result std.date.Date BrokenRule ← std.date.Date.make(⟨year: 1, month: 2⟩)
--- 1:41: std.date.Date.make takes the record written out: std.date.Date.make(⟨year, month, day⟩)
+-- 1:60: the field day of std.date.Date is missing
 
 == Date.make handed on
 f() → Array (Result std.date.Date BrokenRule) ← map([1], std.date.Date.make)
@@ -73,4 +73,20 @@ f() → Array (Result std.date.Date BrokenRule) ← map([1], std.date.Date.make)
 
 == a Date without make
 f() → std.date.Date ← ⟨year: 2023, month: 13, day: 1⟩
--- 1:23: a Date is made with std.date.Date.make(⟨year, month, day⟩), which gives an Err if there is no such day, or with std.date.Date.parse
+-- 1:23: std.date.Date requires 1 ≤ month ≤ 12, but month = 13
+
+== a Date of which nobody knows whether it exists
+f(year: I64) → std.date.Date ← ⟨year, month: 1, day: 1⟩
+g(d: std.date.Date) → std.date.Date ← ⟨..d, month: 2⟩
+h() → std.date.Date ← std.date.Date⟨year: 2023, month: 2, day: 29⟩
+-- 1:32: std.date.Date requires 0 ≤ year ≤ 9999; nothing says that this is so here. Write std.date.Date.make(⟨…⟩), which gives a Result, or compare in front of this, with an if or a guard
+-- 2:39: std.date.Date requires 1 ≤ day ≤ date.daysIn(year, month); nothing says that this is so here. Write std.date.Date.make(⟨…⟩), which gives a Result, or compare in front of this, with an if or a guard
+-- 3:23: std.date.Date requires 1 ≤ day ≤ date.daysIn(year, month), but day = 29, year = 2023, month = 2
+
+== a type of the library with limits, but without a rule, has no make
+a(line: I64) → Bool ← std.csv.Row.make(line)
+b() → Bool ← std.csv.Row.make(⟨line: 1, cells: []⟩) is Ok(_)
+c(n: I64) → Bool ← make(n)
+-- 1:23: there is no std.csv.Row.make
+-- 2:14: there is no std.csv.Row.make
+-- 3:20: there is no make for I64, only for std.date.Date

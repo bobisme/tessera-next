@@ -151,7 +151,7 @@ src/parser.ml
 
 == make of a type of a package stands without the package
 src/proven.ml
--- with an if or a guard" c.words how (shown key)
+-- with an if or a guard" c.words how (told key)
 ++ with an if or a guard" c.words how (plain key)
 
 == a function in another file of a package is called by the name of the package

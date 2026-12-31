@@ -28,15 +28,15 @@ src/fit.ml
 -- | `Yes, Unknown _ when (group = "Num" || group = "Sum") && why <> "-" ->
 ++ | `Yes, Unknown _ when (group = "Num" && group = "Sum") && why <> "-" ->
 
-== Date.make takes the fields as they stand there
-src/calls.ml
--- List.map local [ "year"; "month"; "day" ])
-++ List.map local (List.map fst fields))
-
-== Date.make allows each day
+== a Date can be a day that is not there
 lib/prelude.tes
---     if 1 ≤ day ≤ days then Ok(⟨year, month, day⟩) else
-++     if 1 ≤ day ≤ 31 then Ok(⟨year, month, day⟩) else
+--   requires 1 ≤ day ≤ date.daysIn(year, month)
+++   requires 1 ≤ day ≤ 31
+
+== a program does not see the fields of a type of the library with a rule
+src/scope.ml
+-- && not (is_ruled env.world.table name) -> Basic
+++ -> Basic
 
 == mean of nothing known is refused
 src/calls.ml
@@ -67,3 +67,8 @@ src/fmt.ml
 src/fmt.ml
 -- glued (take r); add (group r Value); behind ()
 ++ add (take_one r); add (group r Value); behind ()
+
+== each type of the library with limits has a make
+src/declarations.ml
+-- if library && d.ruled then
+++ if library then

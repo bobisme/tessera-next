@@ -2053,7 +2053,7 @@ let calls ?(file = "") ?on_limit ?(works_out = fun _ _ _ -> `Unknown) ?(watch : 
             | `Breaks why -> refuse (at, why)
             | `Unknown ->
                 let how = if proven t facts (not_ t goal) = Proven then "here that is never so" else "nothing says that this is so here" in
-                refuse (at, Printf.sprintf "%s; %s. Write %s.make(⟨…⟩), which gives a Result, or compare in front of this, with an if or a guard" c.words how (shown key)))
+                refuse (at, Printf.sprintf "%s; %s. Write %s.make(⟨…⟩), which gives a Result, or compare in front of this, with an if or a guard" c.words how (told key)))
       in
       first facts own
     in

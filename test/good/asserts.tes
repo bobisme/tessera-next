@@ -74,16 +74,33 @@ test "parts of parts"
   assert [nested(1)][].0.1.1 = [2]
   assert sum(0..<3) = 3 ∧ upTo([1.24])
 
-made(year: I64, month: I64, day: I64) → Result std.date.Date BrokenRule ← std.date.Date.make(⟨month, year, day⟩)
+made(year: I64, month: I64, day: I64) → Result std.date.Date BrokenRule ←
+  std.date.Date.make(⟨month, year, day⟩)
 
 test "days that exist"
   assert f"{made(2024, 2, 29)} {std.date.Date.parse("2024-02-29")}" = "Ok(2024-02-29) Ok(2024-02-29)"
   assert map([made(2023, 2, 29), made(2023, 13, 1), made(-1, 1, 1), made(1, 1, 0)], d ↦ f"{d}") = [
-    "Err(1 ≤ day ≤ 28)",
+    "Err(1 ≤ day ≤ date.daysIn(year, month))",
     "Err(1 ≤ month ≤ 12)",
     "Err(0 ≤ year ≤ 9999)",
-    "Err(1 ≤ day ≤ 31)",
+    "Err(1 ≤ day ≤ date.daysIn(year, month))",
   ]
+
+# What the rule says is known of every Date, and one written out has to keep it.
+small(n: I64[1..=31]) → I64 ← n
+first(d: std.date.Date) → std.date.Date ← ⟨..d, day: 1⟩
+last(d: std.date.Date) → Result std.date.Date BrokenRule ← std.date.Date.make(⟨..d, day: 31⟩)
+inFebruary(d: std.date.Date) → std.date.Date ← if d.day ≤ 28 then ⟨..d, month: 2⟩ else d
+type Trip ← ⟨from: std.date.Date, days: I64⟩
+  requires from.year ≥ 2000 ∧ days ≥ from.day
+
+test "a Date as a record"
+  day ← must(std.date.Date.parse("2024-04-05"))
+  assert f"{first(day)} {last(day)} {last(first(must(std.date.Date.parse("2024-05-05"))))} {inFebruary(day)}" = "2024-04-01 Err(1 ≤ day ≤ date.daysIn(year, month)) Ok(2024-05-31) 2024-02-05"
+  assert small(day.day) + day.month = 9
+  assert Trip.make(⟨from: day, days: 4⟩) is Err(_)
+    ∧ Trip⟨from: ⟨year: 2024, month: 2, day: 29⟩, days: 29⟩.from.day = 29
+  assert addDays(std.date.Date⟨year: 2024, month: 2, day: 28⟩, 1) = std.date.Date⟨year: 2024, month: 2, day: 29⟩
 
 # With a type nothing is unclear about an empty array.
 test "a sum of nothing"

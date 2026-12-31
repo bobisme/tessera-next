@@ -3093,7 +3093,10 @@ csv.isOdd(text: String, size: I64, i: I64, odd: Bool) → Bool ←
 # ---- std.date
 
 ## A day that exists, from year 0 to 9999, by the calendar of today also for the time before it was in use.
-pub type date.Date ← ⟨year: I64[0..=9999], month: I64[1..=12], day: I64[1..=31]⟩
+pub type date.Date ← ⟨year: I64, month: I64, day: I64⟩
+  requires 0 ≤ year ≤ 9999
+  requires 1 ≤ month ≤ 12
+  requires 1 ≤ day ≤ date.daysIn(year, month)
 
 ## The text, and whether it has the form of a date.
 pub type date.DateError ← ⟨text: String, form: Bool⟩
@@ -3114,14 +3117,6 @@ pub date.Date.parse(text: String) → Result date.Date date.DateError ←
     day ← date.digits(text, 8, 10, 0)
     if 1 ≤ month ≤ 12 ∧ 1 ≤ day ≤ date.daysIn(year, month) then Ok(⟨year, month, day⟩) else Err(⟨text, form⟩)
 
-## The date if this day exists, otherwise what does not hold. A program writes Date.make(⟨year, month, day⟩): Calls.make_date.
-pub date.Date.make(year: I64, month: I64, day: I64) → Result date.Date BrokenRule ←
-  if ¬(0 ≤ year ≤ 9999) then Err(⟨rule: "0 ≤ year ≤ 9999"⟩)
-  else if ¬(1 ≤ month ≤ 12) then Err(⟨rule: "1 ≤ month ≤ 12"⟩)
-  else
-    days ← date.daysIn(year, month)
-    if 1 ≤ day ≤ days then Ok(⟨year, month, day⟩) else Err(⟨rule: f"1 ≤ day ≤ {days}"⟩)
-
 date.isWritten(text: String, i: I64) → Bool ←
   if i = 10 then true
   else
@@ -3133,7 +3128,7 @@ date.digits(text: String, i: I64, end: I64, total: I64) → I64 ←
 
 date.isLeap(year: I64) → Bool ← remainder(year, 4) = 0 ∧ (remainder(year, 100) ≠ 0 ∨ remainder(year, 400) = 0)
 
-date.daysIn(year: I64, month: I64) → I64 ← match month
+date.daysIn(year: I64, month: I64) → I64[28..=31] ← match month
   2 → if date.isLeap(year) then 29 else 28
   4 | 6 | 9 | 11 → 30
   _ → 31

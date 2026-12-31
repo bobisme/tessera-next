@@ -81,7 +81,6 @@ pub token(n: I64) → Token ← ⟨n⟩
 -- 2:13: Token is opaque: only other.tes knows what is in it; self.other.token(…) gives one
 -- 3:27: there is no type Rows
 -- 4:13: there is no module missing; a type of a file of your own stands alone, as Row, and a case behind its type
--- 5:23: a Date is made with std.date.Date.make(⟨year, month, day⟩), which gives an Err if there is no such day, or with std.date.Date.parse
 -- 6:21: std.fs.Info is no record
 
 == a name in front with a space

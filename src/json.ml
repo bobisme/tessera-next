@@ -221,7 +221,7 @@ let if_it_fits program ty tag ~own ~place found body =
     | Con (key, arguments) when is_ruled program.types key ->
         let parts = List.mapi (fun i (_, ty) -> local (own i) ty) (Rules.parts_of program.types key arguments tag) and why = local "why" string in
         let result = result ty Rules.broken in
-        let refused = make string (Join [ text (Printf.sprintf "the rule of %s is broken: " (shown key)); why ]) in
+        let refused = make string (Join [ text (Printf.sprintf "the rule of %s is broken: " (told key)); why ]) in
         choose
           (call (maker_id key) arguments parts result)
           [ (case 0 [ any ty ] result, body); (case 1 [ { p = PProduct [ name "why" string ]; pty = Rules.broken } ] result, call "Json.refuse" [ ty ] [ text ""; refused; found ] body.ty) ]
