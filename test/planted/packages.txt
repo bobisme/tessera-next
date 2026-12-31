@@ -158,3 +158,8 @@ src/proven.ml
 src/effects.ml
 --   let short (pos : pos) id = short ~file:(Option.value (Hashtbl.find_opt files pos.file) ~default:"") id in
 ++   let short (pos : pos) id = short ~file:(if Hashtbl.find_opt files pos.file = Some (fst (split_file id)) then fst (split_file id) else "") id in
+
+== a package is found by its tessera.toml, not by its folder
+src/manifest.ml
+--       let toml = inside file in
+++       let toml = tidy (Filename.concat written file) in let inside name = ignore inside; Filename.concat (folder_of toml) name in

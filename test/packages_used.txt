@@ -43,6 +43,33 @@ test "of the package, which nobody runs here"
   assert 1 = 2
 -- 4 1 36 3 ct 1x1
 
+== two folders whose tessera.toml is a link to the same file are two packages
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+blog = { path = "../blog" }
+--- app/src/main.tes
+main(input: String) → String ← blog.text
+--- blog → there/blog
+--- there/blog/tessera.toml
+[package]
+name = "blog"
+[dependencies]
+weather = { path = "../weather" }
+--- there/blog/src/lib.tes
+pub text ← weather.text
+--- common.toml
+[package]
+name = "weather"
+--- there/weather/tessera.toml → ../../common.toml
+--- there/weather/src/lib.tes
+pub text ← "the right one"
+--- weather/tessera.toml → ../common.toml
+--- weather/src/lib.tes
+pub text ← 1
+-- the right one
+
 == one package that two others need, once through a link, is one package
 --- app/tessera.toml
 [package]

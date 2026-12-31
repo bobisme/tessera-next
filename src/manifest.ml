@@ -297,7 +297,7 @@ let of_file path =
 (* `source`: with a / at its end, in front of the names of its files. "": the package of the file that the compiler was given; its folder is that of this file. *)
 type member = { manifest : t; toml : string; real_folder : string; source : string; wanted : string (* who asks for it, and where it says that it is *) }
 
-(* ../weather from blog/ is weather/, unless a link stands on the way: then the path stays as it is. *)
+(* ../weather from blog/ is weather/, unless a link stands on the way: then the path stays as it is. "" is the folder where we are. *)
 let tidy ~(disk : Build.disk) path =
   let rec go found = function
     | [] -> List.rev found
@@ -307,7 +307,7 @@ let tidy ~(disk : Build.disk) path =
   in
   let short = String.concat "/" (go [] (String.split_on_char '/' path)) in
   let same = match disk.real path with None -> false | found -> found = disk.real (if short = "" then "." else short) in
-  if same && short <> "" then short else path
+  if same then short else path
 
 (* From tessera.toml of the program to all packages that it needs, also through others. Two things are one package if they are the same folder once links are followed. Raises Mistake;
    `on_text` gets what was read before that. *)
@@ -320,25 +320,27 @@ let family ~(disk : Build.disk) ~on_text toml (manifest : t) =
     let next (wish : dependency) =
       let written = if Filename.is_relative wish.folder then Filename.concat (folder_of one.toml) wish.folder else wish.folder in
       let folder = match disk.real written with Some folder -> folder | None -> error wish.at "there is no folder %s for the package %s" written wish.package in
-      let toml = tidy (Filename.concat written file) in
-      let wanted = Printf.sprintf "%s wants the one in %s" name (tidy written) in
+      (* The folder alone, and then what is in it: two files tessera.toml can be links to the same one, and the folders around them are others. *)
+      let there = tidy written in
+      let shown = if there = "" then written else there and inside name = if there = "" then name else Filename.concat there name in
+      let toml = inside file in
+      let wanted = Printf.sprintf "%s wants the one in %s" name shown in
       match List.find_opt (fun (_, other) -> other.real_folder = folder) (List.rev !members) with
-      | Some (other, there) ->
+      | Some (other, _) ->
           if other <> wish.package then error wish.at "the package in %s is called %s, so write %s = { path = \"%s\" }" wish.folder other other wish.folder;
           if List.mem other (name :: chain) then (
             let rec upto = function one :: rest -> if one = other then [ one ] else one :: upto rest | [] -> [] in
-            error wish.at "packages cannot need each other in a circle: %s" (String.concat " → " (List.rev (other :: upto (name :: chain)))));
-          ignore there
+            error wish.at "packages cannot need each other in a circle: %s" (String.concat " → " (List.rev (other :: upto (name :: chain)))))
       | None ->
           if is_something_else toml then error wish.at "%s is no file with text" toml;
-          let text = match read_file toml with Ok text -> text | Error _ -> error wish.at "%s is no package: it has no %s" (tidy written) file in
+          let text = match read_file toml with Ok text -> text | Error _ -> error wish.at "%s is no package: it has no %s" shown file in
           on_text toml text;
           let found = (read toml text : t) in
           if found.name <> wish.package then error wish.at "the package in %s is called %s, so write %s = { path = \"%s\" }" wish.folder found.name found.name wish.folder;
           (match List.assoc_opt found.name !members with
           | Some other -> error wish.at "a program can have only one package called %s: %s, and %s" found.name other.wanted wanted
           | None -> ());
-          visit (name :: chain) found.name { manifest = found; toml; real_folder = folder; source = tidy (Filename.concat (folder_of toml) source_folder) ^ "/"; wanted }
+          visit (name :: chain) found.name { manifest = found; toml; real_folder = folder; source = inside source_folder ^ "/"; wanted }
     in
     List.iter next one.manifest.dependencies
   in

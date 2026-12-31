@@ -27,9 +27,10 @@ let work () =
     !seen
   in
   Build.write_file program "the program";
-  let keep ?(still = true) path = let seen = read path in Kept_program.keep ~setup:"setup" ~still:(fun () -> still) path seen program in
+  let key = Kept_program.key ~setup:"setup" in
+  let keep ?(still = true) ?(meanwhile = ignore) path = let key = key path in let seen = read path in meanwhile (); Kept_program.keep ~key ~still:(fun () -> still) path seen program in
   let found ?(setup = "setup") path =
-    match Kept_program.find ~setup path with
+    match Kept_program.find ~key:(Kept_program.key ~setup path) with
     | None -> "new"
     | Some file ->
         ignore (Unix.lseek file 0 Unix.SEEK_SET);
@@ -122,6 +123,15 @@ let work () =
     Build.write_file manifest "[package]\nname = \"whole\"\n[dependencies]\ntools = { path = \"../tools\" }\ndeep = { path = \"../deep-link\" }\n";
     Build.write_file main "main(input: String) → String ← f\"{self.other.n + tools.three + deep.one}\\n\"\n"
   in
+  let link_to_tools = Filename.concat folder "tools-link" in
+  let good_with_link () =
+    good_packages ();
+    Build.write_file manifest "[package]\nname = \"whole\"\n[dependencies]\ntools = { path = \"../tools-link\" }\n"
+  and copy_tools into text =
+    Build.make_folder (Filename.concat into "src");
+    Build.write_file (Filename.concat into "tessera.toml") "[package]\nname = \"tools\"\n";
+    Build.write_file (Filename.concat into "src/lib.tes") text
+  in
   good (); keep main;
   let first = found main in
   Sys.remove link;
@@ -165,7 +175,7 @@ let work () =
   (* A folder there says nothing of what a file would say. *)
   Sys.remove manifest;
   (* What was kept without a package would be right again at the end. *)
-  Sys.remove (Filename.concat (Kept_program.folder ()) (Kept_program.key ~setup:"setup" alone));
+  Sys.remove (Filename.concat (Kept_program.folder ()) (key alone));
   Sys.mkdir manifest 0o700;
   keep alone;
   let with_folder = found alone in
@@ -175,6 +185,9 @@ let work () =
   let with_pipe = found alone in
   Sys.remove manifest;
   check "a package file that is none" ~got:(with_folder ^ " " ^ with_pipe ^ " " ^ found alone) ~wanted:"new new new";
+  Sys.mkdir manifest 0o700;
+  keep ~meanwhile:(fun () -> Sys.rmdir manifest; Build.write_file manifest "nonsense") alone;
+  check "a package file that becomes one while it is built" ~got:(found alone) ~wanted:"new";
   Sys.remove alone;
   (* The same path, and then it leads to another folder with the same files. *)
   good ();
@@ -188,6 +201,10 @@ let work () =
   Sys.remove link;
   Unix.symlink "plain" link;
   check "another folder behind the link" ~got:(first ^ " " ^ found through) ~wanted:"kept new";
+  let lead where = Sys.remove link; Unix.symlink where link in
+  lead "src";
+  keep ~meanwhile:(fun () -> lead "plain") through;
+  check "another folder behind the link while it is built" ~got:(found through) ~wanted:"new";
   (* Other tools than when the compiler began. *)
   let kept_in = Filename.concat home "tessera/programs" in
   let kept () = List.filter (fun name -> name <> "cleaned") (Array.to_list (Sys.readdir kept_in)) in
@@ -233,7 +250,7 @@ let work () =
   Build.write_file older (Build.read_file main);
   keep older; keep main;
   let size = List.fold_left (fun most name -> max most (Unix.stat (path name)).st_size) 0 (kept ()) in
-  let is_of source name = name = Kept_program.key ~setup:"setup" source in
+  let is_of source name = name = key source in
   List.iter (fun name -> let at = days (if is_of older name then 2.0 else 1.0) in Unix.utimes (path name) at at) (kept ());
   Unix.utimes (path "cleaned") (days 1.0) (days 1.0);
   Kept_program.clean ~most_bytes:(size + 10) ();
@@ -253,6 +270,22 @@ let work () =
   Build.write_file other "pub n ← 2\n";
   let third = run () in
   check "tessera run" ~got:(String.concat "" [ first; second; third; string_of_int one_more ]) ~wanted:"1\n(code 0)1\n(code 0)2\n(code 0)1";
+  (* The same with a package behind a link: the command itself has to note what it reads of it. *)
+  Unix.symlink tools link_to_tools;
+  good_with_link ();
+  let first = run () in
+  let second = run () in
+  Build.write_file inner "pub two ← 3\npub type Width ← ⟨n: I64⟩\n";
+  let third = run () in
+  Sys.remove link_to_tools;
+  let another = Filename.concat away "other" in
+  copy_tools another "pub three ← 40\n";
+  Unix.symlink another link_to_tools;
+  let fourth = run () in
+  check "tessera run with a package behind a link" ~got:(String.concat "" [ first; second; third; fourth ]) ~wanted:"4\n(code 0)4\n(code 0)5\n(code 0)41\n(code 0)";
+  good ();
+  Build.write_file other "pub n ← 2\n";
+  ignore (run ());
   (* The second start takes what is kept: so what is kept in place of it runs. *)
   let newest = List.hd (List.sort (fun a b -> compare (Unix.stat (path b)).st_mtime (Unix.stat (path a)).st_mtime) (kept ())) in
   let whole = Build.read_file (path newest) in

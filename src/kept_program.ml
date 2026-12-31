@@ -66,8 +66,7 @@ let about_of key text =
 let most_bytes = 500_000_000
 
 (* The open file of the program, if all is as it was. *)
-let find ~setup path =
-  let key = key ~setup path in
+let find ~key =
   match Unix.openfile (Filename.concat (folder ()) key) [ Unix.O_RDONLY; Unix.O_CLOEXEC; Unix.O_NONBLOCK ] 0 with
   | exception Unix.Unix_error _ -> None
   | file -> (
@@ -112,14 +111,14 @@ let clean ?(most_bytes = most_bytes) () =
     ignore (List.fold_left remove 0 (List.sort compare (List.filter_map one (Array.to_list (Sys.readdir folder))))))
 
 (* `still`: are the compiler and the tools those of `setup`? Asked when the program is there: if not, nobody knows which
-   ones made it. *)
-let keep ~setup ~still path (seen : seen) program =
+   ones made it. `key` is from before the build: a link that leads somewhere else meanwhile would give this program the name of another one.
+   And if tessera.toml has been read by nobody, it was no file then, and nobody would notice that it is one now. *)
+let keep ~key ~still path (seen : seen) program =
   let manifest = Option.to_list (Manifest.place (inside path)) in
   let texts = List.filter_map (function Text path, _ -> Some path | (Names _ | Real _), _ -> None) seen in
-  if List.for_all is_ordinary (manifest @ texts) && still () then
+  if List.for_all (fun path -> List.mem path texts) manifest && List.for_all is_ordinary texts && still () then
     try
       Build.make_folder (folder ());
-      let key = key ~setup path in
       let target = Filename.concat (folder ()) key in
       let unfinished = Printf.sprintf "%s.%d" target (Unix.getpid ()) in
       (try

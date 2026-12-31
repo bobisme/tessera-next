@@ -45,18 +45,13 @@ src/kept_program.ml
 
 == a kept program: each start builds it anew
 bin/main.ml
---     Option.iter (fun file -> Child.go_on_as file (words path)) (Kept_program.find ~setup path);
-++     Option.iter (fun file -> Unix.close file) (Kept_program.find ~setup path);
+--     Option.iter (fun file -> Child.go_on_as file (words path)) (Kept_program.find ~key);
+++     Option.iter (fun file -> Unix.close file) (Kept_program.find ~key);
 
 == a kept program: files that were not there are not noted
 src/kept_program.ml
 --     seen := (Text path, digest_of answer) :: !seen;
 ++     if Result.is_ok answer then seen := (Text path, digest_of answer) :: !seen;
-
-== a kept program: a folder in place of tessera.toml does not matter
-src/kept_program.ml
---   if List.for_all is_ordinary (manifest @ texts)
-++   if List.for_all is_ordinary (List.filter (fun _ -> manifest <> [ "" ]) texts)
 
 == a kept program: the real folder does not count
 src/kept_program.ml
@@ -117,3 +112,18 @@ src/kept_program.ml
 src/kept_program.ml
 --         | Real path, was -> Option.value ~default:"" (Build.real path) = was
 ++         | Real path, was -> ignore (path, was); true
+
+== a kept program: the command does not note what it reads of packages
+bin/main.ml
+-- ?on_unused ~disk ~read:disk.read path
+++ ?on_unused ~read:disk.read path
+
+== a kept program: nobody notes where a link leads
+src/kept_program.ml
+-- in seen := (Real path, Option.value ~default:"" found) :: !seen; found
+++ in found
+
+== a kept program: a tessera.toml that nobody could read
+src/kept_program.ml
+-- List.for_all (fun path -> List.mem path texts) manifest &&
+++ List.for_all is_ordinary manifest &&
