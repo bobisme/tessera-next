@@ -37,9 +37,10 @@ and world = {
   done_constants : (string, T.expr) Hashtbl.t;
   open_constants : string list ref;
   closed : (string, unit) Hashtbl.t; (* types of the program without pub, as they stand in the table *)
-  file : string; (* report for report.tes, "" for the file that the compiler was given and for the library *)
+  file : string; (* report for report.tes, markdown@inline for one of a package, "" for the file that the compiler was given and for the library; markdown@ is all that a package offers *)
   program : names;
-  files : (string, world) Hashtbl.t; (* those that stand in full somewhere in this one: self.report *)
+  offers : names; (* of a lib.tes: what others may use of this package *)
+  files : (string, world) Hashtbl.t; (* those that stand in full somewhere in this one: `self.report`, and `markdown` for a package *)
   alone : (string, world) Hashtbl.t; (* those of the types in `program` that stand alone here, though another file declares them: which one *)
   below : (string, signature * bool) Hashtbl.t; (* side/Mark.name: the functions below the types of all files so far, and whether others may call them *)
   below_names : (string, string list) Hashtbl.t; (* the same by their names: for `name` all types that have one *)
@@ -142,6 +143,8 @@ let sign_text name =
 (* Money.cents and self.report.total, or for what has no name of its own the way it is written. *)
 let title ?(full = false) id =
   let id =
+    if package_of id <> "" then shown id
+    else
     match split_file id with
     | "", _ -> in_std (without_mark id)
     (* A type with pub stands alone. *)
@@ -167,7 +170,12 @@ let own_words env key = String.concat " " (plain key :: match Hashtbl.find_opt e
 (* What stands below this type for a sign. *)
 let own_operator env name ty = match look ty with Con (key, _) when not env.in_library -> Option.map fst (Hashtbl.find_opt env.world.below (below_id key name)) | _ -> None
 
-let in_file world = if world.file = "" then "" else Printf.sprintf " in %s.tes" world.file
+(* The file of another package, or all that it offers. *)
+let package_file world file = match split_package file with "", _ -> None | package, _ -> if package = fst (split_package world.file) then None else Some package
+let is_offer world = String.ends_with ~suffix:(String.make 1 package_sign) world.file
+let own_file file = snd (split_package file)
+
+let in_file world = if world.file = "" then "" else Printf.sprintf " in %s.tes" (own_file world.file)
 
 (* `what`: type or value. *)
 let has names what name =
@@ -180,15 +188,28 @@ let is_pub names what name = has names what name && not (Hashtbl.mem names.hidde
 let types_below world name = Option.value ~default:[] (Hashtbl.find_opt world.below_names name)
 
 let need_pub other pos what name =
+  if is_offer other then (
+    if not (has other.program what name) then
+      let package = fst (split_package other.file) in
+      error pos "the package %s offers no %s %s; all that it offers stands in its src/lib.tes" package what name)
+  else
   if not (has other.program what name) then
     let is_below key = fst (split_file key) = other.file in
     let types = if what <> "value" then [] else List.sort compare (List.filter is_below (types_below other name)) in
-    if types = [] then error pos "there is no %s %s in %s.tes" what name other.file
-    else error pos "%s stands below a type in %s.tes; with its full name it is %s" name other.file (String.concat " or " (List.map (fun key -> Printf.sprintf "%s.%s" (plain key) name) types))
-  else if not (is_pub other.program what name) then error pos "%s has no pub in %s.tes, so other files cannot use it" name other.file
+    if types = [] then error pos "there is no %s %s in %s.tes" what name (own_file other.file)
+    else error pos "%s stands below a type in %s.tes; with its full name it is %s" name (own_file other.file) (String.concat " or " (List.map (fun key -> Printf.sprintf "%s.%s" (plain key) name) types))
+  else if not (is_pub other.program what name) then error pos "%s has no pub in %s.tes, so other files cannot use it" name (own_file other.file)
 
 (* The file and the name in it, for self.report.Row. *)
 let of_file world name = match split_name name with m, own -> Option.map (fun other -> (other, own)) (Hashtbl.find_opt world.files m)
+
+(* The name of a file in front of what stands in it, or of the package if it is one of another. *)
+let file_word world file =
+  let package = fst (split_package file) in
+  if package <> fst (split_package world.file) then package else "self." ^ own_file file
+
+(* Types with pub stand alone in their package. *)
+let type_word world key = if package_of key <> fst (split_package world.file) then shown key else plain key
 
 (* cli.Exit for std.cli.Exit, as the library calls it. *)
 let of_std name = if String.starts_with ~prefix:"std." name then String.sub name 4 (String.length name - 4) else name
@@ -215,8 +236,8 @@ let file_is world key name =
 let written world what key name =
   match split_file key with
   | "", _ -> in_std name
-  | _ when what = "case" || file_is world key name -> name
-  | file, _ -> Printf.sprintf "self.%s.%s" file name
+  | _ when what = "case" -> name
+  | file, _ -> if package_of key = fst (split_package world.file) && file_is world key name then name else file_word world file ^ "." ^ name
 
 let no_module pos = function
   | "math" -> error pos "there is no module std.math; functions such as sin, exp and ln need no module: sin(x). π is F64.pi"
@@ -236,7 +257,10 @@ let need_full ~library pos name =
 
 (* An opaque type of another file: this one does not see what is in it. *)
 let is_foreign world key = is_opaque world.table key && fst (split_file key) <> world.file
-let opaque_words key = Printf.sprintf "%s is opaque: only %s.tes knows what is in it" (plain key) (fst (split_file key))
+let opaque_words key =
+  match package_of key with
+  | "" -> Printf.sprintf "%s is opaque: only %s.tes knows what is in it" (plain key) (fst (split_file key))
+  | package -> Printf.sprintf "%s is opaque: only the package %s knows what is in it" (shown key) package
 let no_record env ty = match look ty with Con (key, _) when is_foreign env.world key -> opaque_words key
   | Con ("date.Date", _) -> "a Date is made with std.date.Date.make(⟨year, month, day⟩), which gives an Err if there is no such day, or with std.date.Date.parse"
   | _ -> show ty ^ " is no record"
@@ -295,7 +319,7 @@ let giver env key typ =
   let own name (f : signature) found = if fst (split_file f.id) = file then one 1 name f found else found in
   let found = Hashtbl.fold own env.world.program.functions (Hashtbl.fold below env.world.below []) in
   let found =
-    let word = "self." ^ file in
+    let word = file_word env.world file in
     match (Hashtbl.find_opt env.world.files word, Hashtbl.find_opt env.world.alone (plain key)) with
     | Some other, _ | None, Some other -> Hashtbl.fold (fun name f found -> if is_pub other.program "value" name && fst (split_file f.id) = file then one 1 (word ^ "." ^ name) f found else found) other.program.functions found
     | None, None -> found
@@ -395,13 +419,13 @@ let no_case ?(making = false) env pos name =
   let has_it typ key found = if is_foreign env.world key && case_in env.world.table key own <> None then (key, typ) :: found else found in
   List.iter (fun (key, typ) -> need_seen ?by:(if making then Some typ else None) env pos key) (List.sort compare (Hashtbl.fold has_it env.world.program.types []));
   (match of_file env.world name with
-  | Some (other, _) -> List.iter (fun (typ, key) -> need_seen ?by:(if making then Some (other.file ^ "." ^ typ) else None) env pos key; need_pub other pos "type" typ) (List.sort compare (Hashtbl.fold (fun typ key found -> if case_in env.world.table key own <> None then (typ, key) :: found else found) other.program.types []))
+  | Some (other, _) -> List.iter (fun (typ, key) -> need_seen ?by:(if making then Some ((if is_offer other then file_word env.world other.file else own_file other.file) ^ "." ^ typ) else None) env pos key; need_pub other pos "type" typ) (List.sort compare (Hashtbl.fold (fun typ key found -> if case_in env.world.table key own <> None then (typ, key) :: found else found) other.program.types []))
   | None -> need_full ~library:env.in_library pos name);
   match type_key env pos name with
   | Some key when is_foreign env.world key -> error pos "%s%s" (opaque_words key) (if making then giver env key name else "")
   | Some key when (match (Hashtbl.find env.world.table key).shape with Cases _ -> true | _ -> false) -> error pos "%s is a type; %s" name (the_cases env.world.table key)
   | Some key when record_words env key name <> None -> error pos "%s" (Option.get (record_words env key name))
-  | _ -> ( match of_file env.world name with Some (other, own) -> error pos "there is no case %s in %s.tes" own other.file | None -> error pos "there is no case %s" name)
+  | _ -> ( match of_file env.world name with Some (other, own) -> if is_offer other then need_pub other pos "case" own; error pos "there is no case %s in %s.tes" own (own_file other.file) | None -> error pos "there is no case %s" name)
 
 (* A case where it is made: Skip, if `want`, the type that is wanted there, has it. That alone decides, whatever other types have a Skip. If nothing says
    the type, its name stands in front, as in Edge.Skip; only Some, None, Ok, Err and the only case of a type with the same name do without. `behind`: what
@@ -558,7 +582,10 @@ let short ~file id =
   match split_file id with
   | "", _ when Spelling.is_lower id.[0] && not (is_upper_name id) -> in_std id
   | "", _ -> ( match String.rindex_opt id '.' with Some i -> String.sub id (i + 1) (String.length id - i - 1) | None -> id)
-  | own, name -> if own = file || is_upper_name name then name else Printf.sprintf "self.%s.%s" own name
+  | own, name ->
+      let package = fst (split_package own) in
+      if package <> fst (split_package file) then package ^ "." ^ name
+      else if own = file || is_upper_name name then name else Printf.sprintf "self.%s.%s" (own_file own) name
 
 (* May this file call the function of this name below this type? *)
 let is_there env name key =
@@ -629,9 +656,9 @@ let of_library env name first =
   in
   if of_type = None then library_function env ("." ^ name) else of_type
 
-(* std.fs and self.report. The library writes fs.readText, and in a program that says what the full name is, if nothing else has this name. *)
+(* std.fs, self.report and the package markdown. The library writes fs.readText, and in a program that says what the full name is, if nothing else has this name. *)
 let is_module env m =
-  in_root m || (List.mem m modules && (env.in_library || not (Names.mem m env.locals || Hashtbl.mem env.world.program.functions m || Hashtbl.mem env.world.program.constants m)))
+  in_root m || ((List.mem m modules || Hashtbl.mem env.world.files m) && (env.in_library || not (Names.mem m env.locals || Hashtbl.mem env.world.program.functions m || Hashtbl.mem env.world.program.constants m)))
 
 (* Nothing has this name, as far as one can see without a type. *)
 let is_nothing env name =

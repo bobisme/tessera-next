@@ -48,7 +48,8 @@ what the compiler read to make it. The start reads those files again and compare
 - **In the name of the file:** the compiler, the object writer, the runtime, the linker and its words (`Build.setup`), the path as it was given and the real folder, and every variable
   that begins with `TESSERA_` or `LD`.
 - **Compared at each start:** the digest of each file that the compiler asked for, also of those that were not there, such as `tessera.toml`; and the names of the `.tes` files beside
-  the first one, since one more can say a type twice. A pipe is never read for this.
+  the first one, since one more can say a type twice. A pipe is never read for this. Of packages the same: their `tessera.toml`, their files and the names of these, and
+  `tessera.permissions.toml`, and where their folders are once links are followed. The compiler reads all of it through `Build.disk`; what goes past that is not noticed.
 - **Not kept:** a program with a mistake, one during whose build somebody made another tool, and one whose `tessera.toml` or other file is a folder or a pipe.
 - A digest over all of it, with its name, says whether it is damaged. What nobody started for a week goes, and the oldest ones above 500 MB.
 

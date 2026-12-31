@@ -679,7 +679,7 @@ and step p value =
     match peek p with
     | LOWER name ->
         advance p;
-        let at = match value.e with Name m when in_root m || List.mem m modules -> value.pos | _ -> at in
+        let at = match value.e with Name m when in_root m || List.mem m modules || List.mem m p.modules -> value.pos | _ -> at in
         make at (Field (value, name))
     | TEXT _ -> make at (Field (value, field_name p))
     | INT n when n < 0L || n > 1000000L -> error (pos p) "no tuple has so many parts"
@@ -1294,7 +1294,7 @@ let no_use p ~pub at =
     let found = lower p "the name of a module" :: found in
     if accept p "." then path found else List.rev found
   in
-  let path = match path [] with first :: _ as path when is_root first -> path | first :: _ as path when List.mem first modules -> "std" :: path | path -> "self" :: path in
+  let path = match path [] with first :: _ as path when is_root first || List.mem first p.modules -> path | first :: _ as path when List.mem first modules -> "std" :: path | path -> "self" :: path in
   let name () = match peek p with LOWER name when name <> "_" -> advance p; name | _ -> upper p "a name of this module" in
   let is_whole = peek p = END || (raw p).first in
   let names = if is p "(" then brackets p ")" name else [] in
@@ -1303,6 +1303,9 @@ let no_use p ~pub at =
   let instead name = if is_own && is_type name then name else full ^ "." ^ name in
   let all names = String.concat ", " (List.map instead names) in
   match path with
+  | package :: _ when not (is_root package) && List.mem package p.modules ->
+      if pub then error at "there are no lines with use, and src/lib.tes offers only what stands in files of your own"
+      else error at "there are no lines with use; what the package %s offers has its full name wherever it is used, %s" package (if names = [] then package ^ ".…" else String.concat ", " (List.map (fun name -> package ^ "." ^ name) names))
   | _ when List.tl path = [] || (names = [] && not is_whole) -> error at "there are no lines with use; what stands elsewhere has its full name wherever it is used, as in self.report.total and std.fs.readText"
   | _ :: m :: _ when not (is_own || List.mem m modules) -> error at "there are no lines with use, and there is no module %s; those of the library are %s" full (String.concat ", " (List.map (fun m -> "std." ^ m) modules))
   | _ when pub && not is_own -> error at "there are no lines with use, and src/lib.tes offers only what stands in files of your own; wherever it is used, write %s" (if names = [] then full ^ ".…" else all names)
@@ -1454,10 +1457,31 @@ let rule p =
   | [], [], ({ validates = []; ensures = []; shrinks = None; _ } as found) -> found.requires
   | _ -> error at "behind the rule of a type stands nothing else"
 
-(* Each definition with its tokens; of a function only those in front of the ←. *)
-let parts ?(library = false) ?(placed = true) file text =
+(* Those of `packages` that stand somewhere with a name behind them, as in markdown.Block, and where first. Such a word can also be a value of this file, and then the package only
+   stands there for nothing. *)
+let named_packages packages tokens =
+  let found = Hashtbl.create 4 in
+  let rec all tokens =
+    (* uses fs.read, stdout *)
+    let in_uses = ref false in
+    let token i = if i >= 0 && i < Array.length tokens then tokens.(i).token else END in
+    Array.iteri
+      (fun i (lexeme : lexeme) ->
+        (match lexeme.token with LOWER "uses" -> in_uses := true | LOWER _ | SIGN ("." | ",") -> () | _ -> in_uses := false);
+        match (lexeme.token, token (i + 1), token (i + 2)) with
+        | LOWER name, SIGN ".", LOWER own when !in_uses && List.mem (name ^ "." ^ own) effects -> ()
+        | LOWER name, SIGN ".", (LOWER _ | UPPER _) when token (i - 1) <> SIGN "." && List.mem name packages -> if not (Hashtbl.mem found name) then Hashtbl.replace found name lexeme.at
+        | FORMAT parts, _, _ -> List.iter (function PCode tokens -> all tokens | _ -> ()) parts
+        | _ -> ())
+      tokens
+  in
+  if packages <> [] then all tokens;
+  List.sort compare (Hashtbl.fold (fun name (pos : pos) found -> (pos.line, pos.col, Package { name; pos }) :: found) found [])
+
+(* Each definition with its tokens; of a function only those in front of the ←. `packages`: those of others that this file may name. *)
+let parts ?(library = false) ?(placed = true) ?(packages = []) file text =
   let tokens = Lexer.read file text in
-  let p = { tokens; i = 0; indent = 0; from = -1; inside = false; results = None; guards = 0; arrow = 0; library; placed; modules = (if library then modules else []); named = ref []; types = Hashtbl.create 16 } in
+  let p = { tokens; i = 0; indent = 0; from = -1; inside = false; results = None; guards = 0; arrow = 0; library; placed; modules = (if library then modules else packages); named = ref []; types = Hashtbl.create 16 } in
   (* `owner`: the type above, and the column of what stands below it, or 0 if nothing does so far. *)
   let rec go (owner : [ `Type of (string * string list) * int | `Second of string | `None ]) found =
     let { token; at; _ } = raw p in
@@ -1465,7 +1489,7 @@ let parts ?(library = false) ?(placed = true) file text =
       let own = List.concat_map (function (RecordType { name; _ } | CaseType { name; _ } | Alias { name; _ }), _ -> [ name ] | _ -> []) found in
       let types = Hashtbl.fold (fun name pos all -> if List.mem name own then all else (pos, Type_named { name; pos }) :: all) p.types [] in
       let types = List.sort (fun ((a : pos), _) ((b : pos), _) -> compare (a.line, a.col) (b.line, b.col)) types in
-      List.rev_append found (List.rev_map (fun (file, pos) -> (File { file; pos }, [||])) !(p.named) @ List.map (fun (_, one) -> (one, [||])) types)
+      List.rev_append found (List.rev_map (fun (file, pos) -> (File { file; pos }, [||])) !(p.named) @ List.map (fun (_, one) -> (one, [||])) types @ List.map (fun (_, _, one) -> (one, [||])) (named_packages packages tokens))
     else
       let from = p.i in
       let one, owner =
@@ -1502,4 +1526,4 @@ let parts ?(library = false) ?(placed = true) file text =
   in
   go `None []
 
-let program ?library ?placed file text = List.map fst (parts ?library ?placed file text)
+let program ?library ?placed ?packages file text = List.map fst (parts ?library ?placed ?packages file text)

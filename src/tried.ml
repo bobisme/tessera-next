@@ -21,7 +21,7 @@ let obstacle program (f : func) =
 
 (* Those with promises, in the order in which they stand in the files. `all`: also those without, to measure what this would say. *)
 let functions ?(all = false) program =
-  let ours = Hashtbl.fold (fun _ (f : func) found -> if f.at.file <> "library" && f.body <> None && not (is_rule f.id || is_smaller f.id) && (all || has_promises f) then f :: found else found) program.functions [] in
+  let ours = Hashtbl.fold (fun _ (f : func) found -> if f.at.file <> "library" && package_of f.id = "" && f.body <> None && not (is_rule f.id || is_smaller f.id) && (all || has_promises f) then f :: found else found) program.functions [] in
   List.sort (fun (a : func) (b : func) -> compare (a.at.file, a.at.line, a.id) (b.at.file, b.at.line, b.id)) ours
 
 (* ---- values of opaque types ---- *)

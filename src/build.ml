@@ -26,6 +26,19 @@ let read_file path = In_channel.with_open_bin path In_channel.input_all
 let try_read path =
   try Ok (read_file path) with Sys_error why -> Error (if String.starts_with ~prefix:path why then why else path ^ ": " ^ why)
 
+(* The names of all files of the language in a folder, "" for the one in which we are, sorted. None if it cannot be read. *)
+let sources_in folder =
+  match Sys.readdir (if folder = "" then Filename.current_dir_name else folder) with
+  | names -> List.sort compare (List.filter (fun name -> Filename.check_suffix name ".tes") (Array.to_list names))
+  | exception Sys_error _ -> []
+
+(* What the compiler asks of the disk. Whoever keeps a result notes in here all that was asked for: whatever goes past it can change without anybody noticing. *)
+type disk = { read : string -> (string, string) result; sources_in : string -> string list; real : string -> string option (* the folder or file behind all links *) }
+
+let real path = try Some (Unix.realpath path) with Unix.Unix_error _ -> None
+
+let disk = { read = try_read; sources_in; real }
+
 (* `flush`: closing says nothing if the disk is full. *)
 let write_file path text = Out_channel.with_open_bin path (fun out -> Out_channel.output_string out text; Out_channel.flush out)
 

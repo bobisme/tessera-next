@@ -17,7 +17,7 @@ let new_names () =
   }
 
 (* `others`: the files that this one can use, checked before it. Types first, then signatures, then bodies, so that the order of definitions does not matter. *)
-let declare ?(others = Hashtbl.create 1) ?(alone = []) world names ~library definitions =
+let declare ?(is_lib = false) ?(others = Hashtbl.create 1) ?(alone = []) world names ~library definitions =
   let hide what pub name = if not pub then Hashtbl.replace names.hidden (what ^ " " ^ name) () in
   let seen = Hashtbl.create 16 in
   let once what name pos =
@@ -44,6 +44,15 @@ let declare ?(others = Hashtbl.create 1) ?(alone = []) world names ~library defi
     | Function { name; pub; _ } | Constant { name; pub; _ } | RecordType { name; pub; _ } | CaseType { name; pub; _ } | Alias { name; pub; _ } -> pub && name = wanted
     | _ -> false
   in
+  (* A file of the same package. *)
+  let beside file = in_package (fst (split_package world.file)) file in
+  let offer (from : names) name =
+    let copy table offers = Option.iter (Hashtbl.replace offers name) (Hashtbl.find_opt table name) in
+    copy from.types world.offers.types;
+    copy from.aliases world.offers.aliases;
+    copy from.functions world.offers.functions;
+    copy from.constants world.offers.constants
+  in
   let stands_alone (name, file) =
     let other = Hashtbl.find others file in
     Hashtbl.replace world.alone name other;
@@ -62,18 +71,29 @@ let declare ?(others = Hashtbl.create 1) ?(alone = []) world names ~library defi
           hide "type" pub name;
           Hashtbl.replace names.aliases name { aparams = params; counted = Option.map fst length; target; home = world }
       | File { file; _ } ->
-          let other = Hashtbl.find others file in
+          let other = Hashtbl.find others (beside file) in
           Hashtbl.replace world.files ("self." ^ file) other;
           Below.use world.reaches other.reaches
       | Offer { file = Some file; name; pos } ->
           once "offer" name pos;
           if List.exists (is_offered name) definitions then error pos "%s is defined twice: with pub in this file, too" name;
-          need_pub (Hashtbl.find others file) pos (if is_upper_name name then "type" else "value") name
+          let other = Hashtbl.find others (beside file) in
+          need_pub other pos (if is_upper_name name then "type" else "value") name;
+          offer other.program name
       | Offer { file = None; name; pos } ->
           once "offer" name pos;
           let is_own = function RecordType one -> one.name = name | CaseType one -> one.name = name | Alias one -> one.name = name | _ -> false in
           if List.exists is_own definitions then error pos "%s is defined in this file, so pub stands in front of its definition" name;
-          if not (Hashtbl.mem world.alone name) then error pos "no other file of this package has a type %s with pub" name
+          if not (Hashtbl.mem world.alone name) then error pos "no other file of this package has a type %s with pub" name;
+          offer names name
+      | Package { name; _ } ->
+          let lib = Hashtbl.find others (in_package name "lib") in
+          let is_it = function Function one -> one.name = name | Constant one -> one.name = name | _ -> false in
+          (match List.find_opt is_it definitions with
+          | Some (Function { pos; _ } | Constant { pos; _ }) -> error pos "%s is a package that this file uses, so nothing else in it has this name" name
+          | _ -> ());
+          Hashtbl.replace world.files name { lib with file = in_package name ""; program = lib.offers };
+          Below.use world.reaches lib.reaches
       | _ -> ())
     definitions;
   if not library then List.iter (function Alias { name; params; target; pos; _ } -> check_alias world name params target pos | _ -> ()) definitions;
@@ -142,7 +162,7 @@ let declare ?(others = Hashtbl.create 1) ?(alone = []) world names ~library defi
         let home = fst (split_file key) and own = plain key in
         let line = if name = "toJson" then Printf.sprintf "toJson(value: %s) → String ← …" (show (Option.get ty)) else Printf.sprintf "fromJson(text: String) → Result %s String ← …" own in
         if home = world.file then error pos "%s stands below its type, further in: on the lines behind 'type %s ← …' write '  %s'" name own line
-        else error pos "%s for %s stands below the type, in %s.tes. Here, take another name, or a type of your own around it, as in type Own ← Own(%s)" name own home own
+        else error pos "%s for %s stands below the type, in %s.tes. Here, take another name, or a type of your own around it, as in type Own ← Own(%s)" name own (own_file home) own
     | Some (Var _) | None -> error pos "%s is the function for the JSON of one type and stands below that; take another name" name
     | Some ty -> error pos "%s stands below a type of this file, and %s is none; take another name, or a type of your own around it, as in type Own ← Own(%s)" name (show ty) (show ty)
   in
@@ -267,4 +287,10 @@ let declare ?(others = Hashtbl.create 1) ?(alone = []) world names ~library defi
           in
           (match (Hashtbl.find world.table (key name)).shape with Types.Cases all -> List.iter2 one cases all | _ -> ())
       | _ -> ())
-    definitions
+    definitions;
+  (* Its own names with pub are offered as those of other files are that it lists. *)
+  let offer_own = function
+    | Function { name; pub = true; _ } | Constant { name; pub = true; _ } | RecordType { name; pub = true; _ } | CaseType { name; pub = true; _ } | Alias { name; pub = true; _ } -> offer world.program name
+    | _ -> ()
+  in
+  if is_lib then List.iter offer_own definitions

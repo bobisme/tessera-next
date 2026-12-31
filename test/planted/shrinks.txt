@@ -170,8 +170,8 @@ src/fitting.ml
 
 == the made function is tried, too
 src/tried.ml
---   let ours = Hashtbl.fold (fun _ (f : func) found -> if f.at.file <> "library" && f.body <> None && not (is_rule f.id || is_smaller f.id) && (all || has_promises f) then f :: found else found) program.functions [] in
-++   let ours = Hashtbl.fold (fun _ (f : func) found -> if f.at.file <> "library" && f.body <> None && not (is_rule f.id) && (all || has_promises f) then f :: found else found) program.functions [] in
+--   let ours = Hashtbl.fold (fun _ (f : func) found -> if f.at.file <> "library" && package_of f.id = "" && f.body <> None && not (is_rule f.id || is_smaller f.id) && (all || has_promises f) then f :: found else found) program.functions [] in
+++   let ours = Hashtbl.fold (fun _ (f : func) found -> if f.at.file <> "library" && package_of f.id = "" && f.body <> None && not (is_rule f.id) && (all || has_promises f) then f :: found else found) program.functions [] in
 
 == its own call is not its own fault
 src/tried.ml

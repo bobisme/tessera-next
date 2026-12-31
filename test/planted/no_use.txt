@@ -17,8 +17,8 @@ src/scope.ml
 
 == a module of the library has no std in a type that is shown
 src/types.ml
---   | Con (name, []) -> if exact then name else in_std (plain name)
-++   | Con (name, []) -> if exact then name else plain name
+--   | Con (name, []) -> if exact then name else told name
+++   | Con (name, []) -> if exact then name else shown name
 
 == a function of another file has no self in a message
 src/scope.ml

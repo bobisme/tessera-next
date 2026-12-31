@@ -5,29 +5,32 @@
    the place of the program, and the settings. In it stands the program as the linker made it, and behind that what the compiler has read, so that each start can
    look whether all of that is still the same. *)
 
-(* What the compiler read: a path, and the digest of its text or why there was none. *)
-type seen = (string * string) list
+type asked = Text of string (* of this file *) | Names of string (* of the .tes files in this folder, since one more can say a type twice *) | Real of string (* where this folder or file is, behind all links *)
 
-(* `files`: the digest of the names of all .tes files beside the first one, since one more can say a type twice. *)
-type about = { files : string; seen : seen }
+(* What the compiler asked for, and the digest of what it got, or why there was no text. *)
+type seen = (asked * string) list
 
 let digest_of = function Ok text -> Digest.string text | Error why -> "no text: " ^ why
 
-(* Reads as the compiler wants it, and notes what it got. *)
-let noted (seen : seen ref) path =
-  let answer = Build.try_read path in
-  seen := (path, digest_of answer) :: !seen;
-  answer
+let digest_of_names names = Digest.string (String.concat "\000" names)
+
+(* The disk as the compiler wants it, and what it got is noted. *)
+let noted (seen : seen ref) : Build.disk =
+  let read path =
+    let answer = Build.try_read path in
+    seen := (Text path, digest_of answer) :: !seen;
+    answer
+  and sources_in folder =
+    let names = Build.sources_in folder in
+    seen := (Names folder, digest_of_names names) :: !seen;
+    names
+  in
+  { read; sources_in; real = (fun path -> let found = Build.real path in seen := (Real path, Option.value ~default:"" found) :: !seen; found) }
 
 (* Reading a pipe would take from it what the program wants, or wait for ever. *)
 let is_ordinary path = match Unix.stat path with { st_kind = S_REG; _ } -> true | _ -> false | exception Unix.Unix_error _ -> true
 
 let folder_of path = match Filename.dirname path with "" -> "." | folder -> folder
-
-let files_beside path =
-  match Sys.readdir (folder_of path) with
-  | names -> Digest.string (String.concat "\000" (List.sort compare (List.filter (fun name -> Filename.check_suffix name ".tes") (Array.to_list names))))
-  | exception Sys_error why -> why
 
 (* As Files has it for Manifest: "" or with a / at its end. *)
 let inside path = String.sub path 0 (String.length path - String.length (Filename.basename path))
@@ -45,8 +48,8 @@ let is_on () = Build.kept_code () <> []
 let setup () = Build.digest [ Build.compiler (); Build.setup () ]
 
 (* The program, what is known about it as text, the length of that in 8 bytes, a digest of all of it and of the name. *)
-let whole key program about =
-  let about = Marshal.to_string (about : about) [] in
+let whole key program seen =
+  let about = Marshal.to_string (seen : seen) [] in
   let length = Bytes.create 8 in
   Bytes.set_int64_be length 0 (Int64.of_int (String.length about));
   let text = String.concat "" [ program; about; Bytes.to_string length ] in
@@ -57,7 +60,7 @@ let about_of key text =
   if size < 8 || Digest.string (key ^ Digest.substring text 0 size) <> String.sub text size 16 then None
   else
     let length = Int64.to_int (String.get_int64_be text (size - 8)) in
-    Some (Marshal.from_string text (size - 8 - length) : about)
+    Some (Marshal.from_string text (size - 8 - length) : seen)
 
 (* All together. *)
 let most_bytes = 500_000_000
@@ -68,14 +71,18 @@ let find ~setup path =
   match Unix.openfile (Filename.concat (folder ()) key) [ Unix.O_RDONLY; Unix.O_CLOEXEC; Unix.O_NONBLOCK ] 0 with
   | exception Unix.Unix_error _ -> None
   | file -> (
-      let is_same (path, digest) = is_ordinary path && digest_of (Build.try_read path) = digest in
+      let is_same = function
+        | Text path, digest -> is_ordinary path && digest_of (Build.try_read path) = digest
+        | Names folder, digest -> digest_of_names (Build.sources_in folder) = digest
+        | Real path, was -> Option.value ~default:"" (Build.real path) = was
+      in
       let known () =
         let s = Unix.fstat file in
         s.st_kind = Unix.S_REG && s.st_size <= most_bytes
         &&
         let channel = Unix.in_channel_of_descr (Unix.dup ~cloexec:true file) in
         let text = Fun.protect ~finally:(fun () -> close_in channel) (fun () -> In_channel.input_all channel) in
-        match about_of key text with Some about -> about.files = files_beside path && List.for_all is_same about.seen | None -> false
+        match about_of key text with Some seen -> List.for_all is_same seen | None -> false
       in
       match known () with
       | true ->
@@ -104,18 +111,19 @@ let clean ?(most_bytes = most_bytes) () =
     in
     ignore (List.fold_left remove 0 (List.sort compare (List.filter_map one (Array.to_list (Sys.readdir folder))))))
 
-(* `files`: from before the compiler read anything. `still`: are the compiler and the tools those of `setup`? Asked when the program is there: if not, nobody knows which
+(* `still`: are the compiler and the tools those of `setup`? Asked when the program is there: if not, nobody knows which
    ones made it. *)
-let keep ~setup ~files ~still path (seen : seen) program =
+let keep ~setup ~still path (seen : seen) program =
   let manifest = Option.to_list (Manifest.place (inside path)) in
-  if List.for_all is_ordinary (manifest @ List.map fst seen) && still () then
+  let texts = List.filter_map (function Text path, _ -> Some path | (Names _ | Real _), _ -> None) seen in
+  if List.for_all is_ordinary (manifest @ texts) && still () then
     try
       Build.make_folder (folder ());
       let key = key ~setup path in
       let target = Filename.concat (folder ()) key in
       let unfinished = Printf.sprintf "%s.%d" target (Unix.getpid ()) in
       (try
-         Build.write_file unfinished (whole key (Build.read_file program) { files; seen = List.sort_uniq compare seen });
+         Build.write_file unfinished (whole key (Build.read_file program) (List.sort_uniq compare seen));
          Unix.chmod unfinished 0o700;
          Sys.rename unfinished target
        with wrong -> (try Sys.remove unfinished with Sys_error _ -> ()); raise wrong);

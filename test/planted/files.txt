@@ -10,8 +10,8 @@ src/files.ml
 
 == files are looked for in the folder where the compiler was started
 src/files.ml
---     let other_path = folder ^ other ^ ending in
-++     let other_path = ignore folder; other ^ ending in
+--     let other_path = folder_of own ^ file ^ ending in
+++     let other_path = ignore folder_of; file ^ ending in
 
 == other files see a constant without pub
 src/declarations.ml
@@ -49,13 +49,13 @@ src/type_names.ml
 
 == the text of a type shows its file
 src/types.ml
---     | part :: (_ :: _ as rest) -> String.sub part 0 (last_letter part (String.length part)) :: go rest
-++     | part :: (_ :: _ as rest) -> String.sub part 0 (max (String.length part) (last_letter part 0)) :: "." :: go rest
+--         let i = last_letter part (String.length part) in
+++         let i = max (String.length part) (last_letter part 0) in
 
 == a stop does not say in which file
 src/place.ml
---   else Printf.sprintf "in %s, line %d: " (Filename.basename pos.file) pos.line
-++   else Printf.sprintf "line %d: " pos.line
+--     Printf.sprintf "in %s, line %d: " name pos.line
+++     ignore name; Printf.sprintf "line %d: " pos.line
 
 == a test does not say in which file
 src/definitions.ml

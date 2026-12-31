@@ -19,7 +19,7 @@ let compiler = ref (lazy (digest [ version; Build.compiler () ]))
 
 (* Of one file, by its path and its text alone. *)
 type header = {
-  uses : (string * pos) list; (* files of the program *)
+  uses : (string * pos) list; (* files of its package, and markdown@lib for a package that it names *)
   types : (string * pos) list; (* the types that stand alone, see Syntax.Type_named: which files they are in only all files together say *)
   offers : string; (* digest of all that the check of another file can see of it, without the numbers of lines *)
   signatures : string; (* digest of that and of all signatures without pub, with requires and ensures: what Proven sees of it *)
@@ -49,7 +49,9 @@ type rest = { functions : T.func list; tests : T.test list }
 
 (* ---- the header ---- *)
 
-let uses parts = List.filter_map (function File { file; pos }, _ -> Some (file, pos) | _ -> None) parts
+let uses parts =
+  let packages = List.filter_map (function Package { name; pos }, _ -> Some (Types.in_package name "lib", pos) | _ -> None) parts in
+  packages @ List.filter_map (function File { file; pos }, _ -> Some (file, pos) | _ -> None) parts
 
 let types parts = List.filter_map (function Type_named { name; pos }, _ -> Some (name, pos) | _ -> None) parts
 
@@ -62,7 +64,7 @@ let header parts =
     | Function { pub; name; _ }, _ -> not (pub || is_open || Scope.counts_everywhere (snd (split_name name)))
     | _ -> false
   in
-  let seen (definition, tokens) = match definition with RowTest _ | BlockTest _ | Property _ | Type_named _ -> None | _ -> Some (Lexer.without_lines tokens) in
+  let seen (definition, tokens) = match definition with RowTest _ | BlockTest _ | Property _ | Type_named _ | Package _ -> None | _ -> Some (Lexer.without_lines tokens) in
   let digest_of parts = Digest.to_hex (Digest.string (Marshal.to_string (List.filter_map seen parts) [ Marshal.No_sharing ])) in
   let hidden, offered = List.partition is_hidden parts in
   let outlined (definition, _) =

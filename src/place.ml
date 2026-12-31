@@ -12,7 +12,10 @@ let error pos format = Printf.ksprintf (fun message -> raise (Mistake (pos, mess
 let place ~main pos =
   if pos.file = "library" then Printf.sprintf "in the library, line %d: " pos.line
   else if pos.file = main then Printf.sprintf "line %d: " pos.line
-  else Printf.sprintf "in %s, line %d: " (Filename.basename pos.file) pos.line
+  else
+    (* Of a package: there can be two files with one name. *)
+    let name = if Filename.dirname pos.file = Filename.dirname main then Filename.basename pos.file else pos.file in
+    Printf.sprintf "in %s, line %d: " name pos.line
 
 let utf8 rune =
   let buffer = Buffer.create 4 in

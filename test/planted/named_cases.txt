@@ -61,8 +61,8 @@ src/eval.ml
 
 == the only case of a type gets its type too when it is shown
 src/types.ml
---   | Some { shape = Cases [ (only, _) ]; _ }, _ when only = plain type_name -> case
-++   | Some { shape = Cases [ (only, _) ]; _ }, _ when only = case && false -> case
+--   | Some { shape = Cases [ (only, _) ]; _ }, _ when only = plain type_name -> (
+++   | Some { shape = Cases [ (only, _) ]; _ }, _ when only = case && false -> (
 
 == a place names a case without its type
 src/places.ml

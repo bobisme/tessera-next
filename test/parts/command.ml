@@ -51,6 +51,7 @@ let command () =
       tessera [ "build"; Stock.path; "-o"; target ] ~wanted:"(code 0)";
       check "the program that tessera build made of several files" ~got:(show (Build.execute target [])) ~wanted:"usage: stock FILE\n(code 2)");
   part (fun _ tessera -> Packages.command (fun words ~wanted -> tessera words ~wanted) (file "alone"));
+  part (fun _ tessera -> Packages.kept_command (fun words ~wanted -> tessera words ~wanted) (file "alone_too"));
   part (fun check tessera ->
       (* A mistake in another file, with its line. *)
       let folder = Packages.into (file "package") in

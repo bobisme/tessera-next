@@ -43,7 +43,7 @@ let define_defaults env functions type_name =
 let elsewhere env mine =
   match unseen_types env mine with
   | [] -> ""
-  | all -> "; write " ^ String.concat " or " (List.map plain all) ^ " in front of it"
+  | all -> "; write " ^ String.concat " or " (List.map (type_word env.world) all) ^ " in front of it"
 
 (* Most likely the same word: one letter more, less or another, or two that have changed places. This is asked very often, so it makes nothing. *)
 let is_close a b =
@@ -212,7 +212,7 @@ let nameless env pos start fields =
   | [] -> (
       match unseen_types env (List.sort compare names) with
       | [] -> error pos "no record type has just these fields.%s" (near env names (List.map snd fields))
-      | all -> error pos "no record type of this file has just these fields; write %s" (String.concat " or " (List.map (fun key -> plain key ^ outline start fields) all)))
+      | all -> error pos "no record type of this file has just these fields; write %s" (String.concat " or " (List.map (fun key -> type_word env.world key ^ outline start fields) all)))
   | all -> error pos "%s; write %s" unknown (String.concat " or " (List.map (fun name -> name ^ outline start fields) all))
 
 let path_text path = String.concat "." (List.map field_text path)

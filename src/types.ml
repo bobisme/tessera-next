@@ -111,14 +111,30 @@ let split_file name =
   | Some i -> (String.sub name 0 i, String.sub name (i + 1) (String.length name - i - 1))
   | None -> ("", name)
 
-(* The name as its own file writes it. There can be several in it, as in (moves/Problem | IOError). *)
-let plain name =
-  let rec last_letter part i = if i > 0 && Spelling.is_name part.[i - 1] then last_letter part (i - 1) else i in
+(* The files of a package that the program uses have its name in front, markdown@inline, so that is markdown@inline/Block. *)
+let package_sign = '@'
+let split_package file =
+  match String.index_opt file package_sign with
+  | Some i -> (String.sub file 0 i, String.sub file (i + 1) (String.length file - i - 1))
+  | None -> ("", file)
+let package_of id = fst (split_package (fst (split_file id)))
+let in_package package file = if package = "" then file else package ^ String.make 1 package_sign ^ file
+
+(* The name as its own file writes it. There can be several in it, as in (moves/Problem | IOError). `package`: what stands in front of one of another package. *)
+let without_files ~package name =
+  let rec last_letter part i = if i > 0 && (Spelling.is_name part.[i - 1] || part.[i - 1] = package_sign) then last_letter part (i - 1) else i in
   let rec go = function
-    | part :: (_ :: _ as rest) -> String.sub part 0 (last_letter part (String.length part)) :: go rest
+    | part :: (_ :: _ as rest) ->
+        let i = last_letter part (String.length part) in
+        String.sub part 0 i :: package (fst (split_package (String.sub part i (String.length part - i)))) :: go rest
     | rest -> rest
   in
   String.concat "" (go (String.split_on_char '/' (without_mark name)))
+
+let plain name = without_files ~package:(fun _ -> "") name
+
+(* markdown.Block for a type of a package, for messages: another one can have a Block too. *)
+let shown name = without_files ~package:(fun package -> if package = "" then "" else package ^ ".") name
 
 (* std.cli.Exit for cli.Exit, as the library and the table call it. *)
 let in_std name =
@@ -126,15 +142,19 @@ let in_std name =
   (* Several kinds of errors are one name: (IOError | process.Error). *)
   if String.starts_with ~prefix:"(" name then "(" ^ String.concat " " (List.map one (String.split_on_char ' ' (String.sub name 1 (String.length name - 1)))) else one name
 
-let with_file name = String.map (fun c -> if c = '/' then '.' else c) (without_mark name)
+let with_file name = String.map (fun c -> if c = '/' || c = package_sign then '.' else c) (without_mark name)
 
-(* self.report.Row for report/Row, also inside of others. *)
+(* For messages. First the library: a package can have the name of a module. *)
+let told name = shown (in_std (without_mark name))
+
+(* self.report.Row for report/Row, also inside of others, and markdown.inline.Block for markdown@inline/Block. *)
 let in_full name =
-  let rec first_letter part i = if i > 0 && Spelling.is_name part.[i - 1] then first_letter part (i - 1) else i in
+  let rec first_letter part i = if i > 0 && (Spelling.is_name part.[i - 1] || part.[i - 1] = package_sign) then first_letter part (i - 1) else i in
   let rec go = function
     | part :: (_ :: _ as rest) ->
         let i = first_letter part (String.length part) in
-        String.concat "" [ String.sub part 0 i; "self."; String.sub part i (String.length part - i); "." ] :: go rest
+        let package, file = split_package (String.sub part i (String.length part - i)) in
+        String.concat "" [ String.sub part 0 i; (if package = "" then "self" else package); "."; file; "." ] :: go rest
     | rest -> rest
   in
   String.concat "" (go (String.split_on_char '/' (without_mark name)))
@@ -150,7 +170,7 @@ let case_text name = snd (Common.split_name name)
 (* Into one text from left to right: a name in machine code has all types in it, and they can be large. *)
 let rec show_into out ~exact ty =
   let add = Buffer.add_string out and show = show_into out ~exact and show_part = show_part_into out ~exact in
-  let plain name = if exact then name else in_std (plain name) in
+  let plain name = if exact then name else told name in
   let all types = List.iteri (fun i ty -> if i > 0 then add ", "; show ty) types in
   match look ty with
   | Var name -> add name
@@ -169,7 +189,7 @@ and show_part_into out ~exact ty =
 
 let show ?(exact = false) ty =
   match look ty with
-  | Con (name, []) -> if exact then name else in_std (plain name)
+  | Con (name, []) -> if exact then name else told name
   | ty ->
       let out = Buffer.create 64 in
       show_into out ~exact ty;
@@ -274,8 +294,8 @@ let word_of table type_name tag case = match List.assoc_opt tag (words table typ
 let made_text (table : table) type_name case =
   match (Hashtbl.find_opt table type_name, type_name) with
   | _, ("Option" | "Result") -> case
-  | Some { shape = Cases [ (only, _) ]; _ }, _ when only = plain type_name -> case
-  | _ -> plain type_name ^ "." ^ case
+  | Some { shape = Cases [ (only, _) ]; _ }, _ when only = plain type_name -> ( match package_of type_name with "" -> case | package -> package ^ "." ^ case)
+  | _ -> shown type_name ^ "." ^ case
 
 (* The name of a field as a program writes it. *)
 let field_text name =

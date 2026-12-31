@@ -12,6 +12,7 @@ val let_through : (Syntax.pos * string) list ref option ref
 
 type source = {
   name : string;
+  is_lib : bool;
   path : string;
   text : string;
   uses : string list;
@@ -30,6 +31,8 @@ val program :
   ?on_call:(Proven.call -> unit) ->
   ?on_dropped:(Dropped.t -> unit) ->
   ?on_unused:(Effects.unused -> unit) ->
+  ?packages:(string * string) list ->
+  ?rights:Permissions.rights ->
   file:string ->
   source list ->
   (T.program, (Syntax.pos * string) list) result

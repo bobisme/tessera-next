@@ -11,7 +11,9 @@ let into root =
 
 (* The table packages.txt: what stands in tessera.toml, and what the compiler reads there or says about it. *)
 let read text =
-  let said ({ name; version; edition } : Manifest.t) = String.concat " " [ name; version; edition ] in
+  let said ({ name; version; edition; dependencies } : Manifest.t) =
+    String.concat " " ([ name; version; edition ] @ List.map (fun (one : Manifest.dependency) -> one.package ^ "=" ^ one.folder) dependencies)
+  in
   let one text =
     match Manifest.read Manifest.file text with
     | found -> said found
@@ -80,3 +82,86 @@ let command tessera folder =
   Sys.remove toml;
   Unix.mkdir toml 0o755;
   tessera [ "check"; main ] ~wanted:"(code 0)"
+
+(* ---- programs with packages ---- *)
+
+(* The lists packages_used.txt and packages_allowed.txt: behind --- stands the name of a file, or a link and what it points to. The program is app/src/main.tes. *)
+let write_all root text =
+  let rec folder path = if not (Sys.file_exists path) then (folder (Filename.dirname path); Unix.mkdir path 0o755) in
+  let finish = function
+    | None -> ()
+    | Some (name, lines) -> (
+        let place name = Filename.concat root name in
+        match Str.split (Str.regexp_string " → ") name with
+        | [ link; target ] -> folder (Filename.dirname (place link)); Unix.symlink target (place link)
+        | _ -> folder (Filename.dirname (place name)); Build.write_file (place name) (String.concat "\n" (List.rev lines) ^ "\n"))
+  in
+  let step now line =
+    if String.starts_with ~prefix:"--- " line then (finish now; Some (String.sub line 4 (String.length line - 4), []))
+    else Option.map (fun (name, lines) -> (name, line :: lines)) now
+  in
+  finish (List.fold_left step None (String.split_on_char '\n' text))
+
+let main_file = "app/src/main.tes"
+
+(* What the compiler says, or else the program. `root` ends with a /. *)
+let checked ?(whole = true) ?keep without root =
+  let path = root ^ main_file in
+  match Files.program ~whole ?keep ~read:Build.try_read path (Build.read_file path) with
+  | Ok program, _ -> Ok program
+  | Error found, _ -> Error (String.concat "\n" (List.map (fun ((pos : Syntax.pos), message) -> without root (Printf.sprintf "%s:%d:%d: %s" pos.file pos.line pos.col message)) found))
+  | exception Syntax.Mistake (pos, message) -> Error (without root (Printf.sprintf "%s:%d:%d: %s" pos.file pos.line pos.col message))
+
+(* What check, test and run have kept must not outlive a change in a package, in what it offers or in what it may do. *)
+let kept_command tessera folder =
+  let root = Filename.concat folder "keeps" ^ "/" in
+  let write name text = Build.write_file (root ^ name) text in
+  let uses_notes = "[package]\nname = \"app\"\n[dependencies]\nnotes = { path = \"../notes\" }\n" in
+  write_all root
+    (Printf.sprintf
+       "--- app/tessera.toml\n%s--- app/src/main.tes\nmain() → Result Unit IOError\n  uses stdout\n  ← std.io.print(twice(1))\ntwice(n: I64) → String ← f\"{notes.text(n)}{notes.text(n)}\"\ntest \"twice\"\n  assert twice(1) = \"n1n1\"\n--- notes/tessera.toml\n[package]\nname = \"notes\"\n--- notes/src/lib.tes\npub self.text.text\n--- notes/src/text.tes\npub text(n: I64) → String ← f\"n{n}\"\ntest \"its own\"\n  assert false\n"
+       uses_notes);
+  let main = root ^ main_file in
+  let check wanted = tessera [ "check"; main ] ~wanted:(wanted ^ if wanted = "" then "(code 0)" else "(code 1)") in
+  check "";
+  check "";
+  tessera [ "test"; main ] ~wanted:"1 tests run, 0 failed\n(code 0)";
+  tessera [ "test"; main ] ~wanted:"0 tests run, 0 failed; 1 unchanged since they passed\n(code 0)";
+  write "notes/src/text.tes" "pub text(n: I64) → String ← f\"m{n}\"\n";
+  tessera [ "test"; main ] ~wanted:"FAILED \"twice\"\n  line 6: this does not hold: \"m1m1\" = \"n1n1\"\n1 tests run, 1 failed\n(code 1)";
+  tessera [ "run"; main ] ~wanted:"m1m1\n(code 0)";
+  (* It does something now that nobody has allowed. The program says so itself, so its own signatures are right. *)
+  write "app/src/main.tes" "main() → Result Unit IOError\n  uses stdout, fs.read\n  ← std.io.print(notes.text(1))\n";
+  write "notes/src/text.tes" "pub text(n: I64) → String\n  uses fs.read\n  ← if std.fs.readText(\"none\") is Ok(_) then \"there\" else f\"m{n}\"\n";
+  let refused line =
+    Printf.sprintf
+      "%snotes/src/text.tes:3:8: the package notes uses fs.read; this program gets there from %s:3. Only the owner of the project decides whether it may: ask before you write %s below [notes] in %sapp/tessera.permissions.toml\n    ← if std.fs.readText(\"none\") is Ok(_) then \"there\" else f\"m{n}\"\n         ^\n"
+      root main line root
+  in
+  check (refused "uses = [\"fs.read\"]");
+  write "app/tessera.permissions.toml" "[notes]\nuses = [\"fs.read\"]\n";
+  check "";
+  tessera [ "run"; main ] ~wanted:"m1\n(code 0)";
+  write "app/tessera.permissions.toml" "[notes]\nuses = [\"fs.write\"]\n";
+  let refused = refused "uses = [\"fs.write\", \"fs.read\"]" in
+  check refused;
+  tessera [ "run"; main ] ~wanted:(refused ^ "(code 1)");
+  write "app/tessera.permissions.toml" "[notes]\nuses = [\"fs\"]\n";
+  check "";
+  (* What it offers, and whether it is there at all. *)
+  write "notes/src/lib.tes" "pub other ← 1\n";
+  let at = "\n    ← std.io.print(notes.text(1))\n                   ^\n" in
+  check (Printf.sprintf "%s:3:18: the package notes offers no value text; all that it offers stands in its src/lib.tes%s" main at);
+  write "notes/src/lib.tes" "pub self.text.text\n";
+  check "";
+  (* The owner of a package learns it too, not only those who use it. *)
+  write "notes/src/lib.tes" "pub self.text.text\npub self.row.row\n";
+  write "notes/src/row.tes" "pub type Row ← ⟨n: I64⟩\npub row: Row ← ⟨n: 1⟩\n";
+  let lib = root ^ "notes/src/lib.tes" in
+  tessera [ "check"; lib ]
+    ~wanted:(Printf.sprintf "%s:2:1: this package offers row, but not the type Row in it, so others could not name that; write pub Row in lib.tes, too\n  pub self.row.row\n  ^\n(code 1)" lib);
+  write "notes/src/lib.tes" "pub self.text.text\n";
+  check "";
+  write "app/tessera.toml" "[package]\nname = \"app\"\n";
+  write "app/tessera.permissions.toml" "";
+  check (Printf.sprintf "%s:3:18: there is no value notes; for a file of your own write self.notes.text%s" main at)

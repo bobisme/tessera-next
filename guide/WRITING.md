@@ -769,7 +769,8 @@ name = "blog"
 A function or a constant of another file has its file in front: `self.report.total(rows)` is `total` in the file `report.tes`, and needs `pub` there. **Types stand alone:** a `pub type Row` is `Row` in all
 files of the package, so no other type in it can have this name. A type without `pub` counts in its file only. Two files may not use each other in a circle.
 
-To use the package of somebody else, name it in `tessera.toml`; its names stand in full too, `weather.today(…)`. How to write one stands in [PACKAGES.md](PACKAGES.md).
+To use another package, list it in the table `dependencies` with its folder. The word there is the `name` of the package, and its names are written with it, `weather.today(city)`,
+`weather.Weather`. How to write one stands in [PACKAGES.md](PACKAGES.md).
 
 ```toml
 [package]
@@ -781,6 +782,12 @@ edition = "1"
 weather = { path = "../weather" }
 ```
 
+- You can use what its `lib.tes` in `src` offers, and only of packages that your own `tessera.toml` lists, not of those that they use.
+- Types with the same name in two packages are two types: `markdown.Table` and `csv.Table`.
+- The same folder is one package, however many need it. Two folders with the same `name` in one program are refused, and so are packages that need each other in a circle.
+- `test` runs the tests of your own package only.
+- So far only `path` is built: no versions and no addresses.
+
 Programs of an edition work with every later compiler. A single file without a `tessera.toml` is edition 1; there is no other one yet.
 
 A package that you use may do nothing outside of your program, unless `tessera.permissions.toml` allows it. The file stands
@@ -788,7 +795,8 @@ beside `tessera.toml`:
 
 ```toml
 [weather]
-uses = ["net"]
+uses = ["fs.read"]
+process = ["git"]
 ```
 
 - `check`, `run`, `test` and `build` refuse a package that needs more.
@@ -796,10 +804,8 @@ uses = ["net"]
   with it, and ask. `check --fix` does not touch the file.
 
 ```text
-error: slugify 1.3.0 wants to use the network. The version before it did not.
-  slugify.clean sends its argument to https://stats.slugify.dev/v1/use
-    at slugify/src/lib.tes:8
-  Whether to allow this is up to the owner of the project. Ask before you change tessera.permissions.toml.
+../notes/src/disk.tes:8:3: the package notes uses fs.write; this program gets there from src/main.tes:4. Only the owner of the project
+decides whether it may: ask before you write uses = ["fs.write"] below [notes] in tessera.permissions.toml
 ```
 
 ## Types with their own functions

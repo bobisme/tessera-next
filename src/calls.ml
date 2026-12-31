@@ -165,8 +165,9 @@ let library_call env want pos full arguments =
   | None -> error pos "there is no %s, or it is not built yet" (in_std full)
 
 let no_pub key name =
-  let file, own = split_file key in
-  Printf.sprintf "%s.%s has no pub in %s.tes, so other files cannot use it" own name file
+  match split_package (fst (split_file key)) with
+  | "", file -> Printf.sprintf "%s.%s has no pub in %s.tes, so other files cannot use it" (plain key) name file
+  | package, file -> Printf.sprintf "%s.%s has no pub in %s.tes of the package %s, so other files cannot use it" (shown key) name file package
 
 (* What other languages call the function that makes such a value. *)
 let makers = [ "from"; "new"; "make"; "of"; "create" ]

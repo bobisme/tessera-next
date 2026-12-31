@@ -1,7 +1,7 @@
 == a misspelled key in tessera.toml is left out
 src/manifest.ml
---             if not (List.mem name keys) then fail start "%s" (unknown "key" name keys);
-++             if name = "" then fail start "%s" (unknown "key" name keys);
+--       if not (List.mem name keys) then error at "%s" (unknown "key" name keys);
+++       if name = "" then error at "%s" (unknown "key" name keys);
 
 == a program of several files needs no package
 src/files.ml
@@ -15,9 +15,9 @@ src/files.ml
 
 == a mistake in tessera.toml counts only for programs of several files
 src/files.ml
---           texts := [ (path, text) ];
---           mistake pos message)
-++           if keep = -1 then (texts := [ (path, text) ]; mistake pos message))
+--             texts := !read_texts;
+--             mistake pos message;
+++             if keep = -1 then (texts := !read_texts; mistake pos message);
 
 == from inside of src/ the package is not found
 src/manifest.ml
@@ -31,5 +31,130 @@ src/manifest.ml
 
 == an old program of several files needs the package of today
 src/compare.ml
--- Files.program ~keep ~package:Manifest.somewhere ~files
+-- Files.program ~keep ~package:(Manifest.of_file program.file) ~files
 ++ Files.program ~keep ~files
+
+== a package may do what nobody has allowed
+src/check.ml
+--     let refused = match rights with Some rights when effects = [] ->
+++     let refused = match rights with Some rights when false ->
+
+== the effects of a package count for whoever calls it first
+src/permissions.ml
+--     let package = package_of id in
+--     let allowed = Hashtbl.find_opt rights.all package in
+++     let package = match Hashtbl.find from id with Some (by, _) -> package_of by | None -> "" in
+++     let allowed = Hashtbl.find_opt rights.all package in
+
+== only what the program calls itself is looked at, not what packages call in turn
+src/permissions.ml
+--       reach ~by:(Some (id, pos)) other;
+++       if package = "" then reach ~by:(Some (id, pos)) other;
+
+== functions of a package count that nobody gets to
+src/permissions.ml
+--   List.iter (reach ~by:None) (List.sort compare (Hashtbl.fold (fun id _ all -> if package_of id = "" then id :: all else all) functions []));
+++   List.iter (reach ~by:None) (List.sort compare (Hashtbl.fold (fun id _ all -> id :: all) functions []));
+
+== a program whose name is not in the call starts without a word
+src/permissions.ml
+--           | None -> note package (`Unknown pos) pos id)
+++           | None -> ())
+
+== any program may start if one may
+src/permissions.ml
+--           | Some program when (match allowed with Some one -> List.mem program one.programs | None -> false) -> ()
+++           | Some _ when (match allowed with Some one -> one.programs <> [] | None -> false) -> ()
+
+== the permission file of a package in between counts
+src/files.ml
+--             let file = Filename.concat (Filename.dirname toml) Manifest.permissions_file in
+++             let file = Filename.concat (Filename.dirname (snd (List.nth family 1)).toml) Manifest.permissions_file in
+
+== a package offers a type and not the one that shows in it
+src/check.ml
+--     let found = match lib with Some (world, definitions) -> Offered.check world ~below:(Lazy.force below) definitions | None -> [] in
+++     let found = match lib with Some (world, definitions) when false -> Offered.check world ~below:(Lazy.force below) definitions | _ -> [] in
+
+== everything with pub in a file of a package can be used
+src/scope.ml
+--   if is_offer other then (
+--     if not (has other.program what name) then
+++   if is_offer other then (
+++     if false && not (has other.program what name) then
+
+== a package that only a package names can be named by the program
+src/files.ml
+--   let may_name package = match Hashtbl.find_opt members package with Some one -> List.map (fun (wish : Manifest.dependency) -> wish.package) one.manifest.dependencies | None -> [] in
+++   let may_name _ = List.map fst packages in
+
+== two folders with one name are one package
+src/manifest.ml
+--           | Some other -> error wish.at "a program can have only one package called %s: %s, and %s" found.name other.wanted wanted
+++           | Some _ when wanted <> "" -> ()
+++           | Some other -> error wish.at "a program can have only one package called %s: %s, and %s" found.name other.wanted wanted
+
+== a folder behind a link is another package
+src/manifest.ml
+--       let folder = match disk.real written with Some folder -> folder |
+++       let folder = match disk.real written with Some _ -> written |
+
+== a circle of packages is not noticed
+src/manifest.ml
+--           if List.mem other (name :: chain) then (
+++           if List.mem other [] then (
+
+== the tests of a package run in the program that uses it
+src/files.ml
+--         let definitions = if package = "" then definitions else lazy
+++         let definitions = if package = package then definitions else lazy
+
+== files with the same name in the program and a package are one
+src/types.ml
+-- let in_package package file = if package = "" then file else package ^ String.make 1 package_sign ^ file
+++ let in_package package file = if package = "" || file <> "lib" then file else package ^ String.make 1 package_sign ^ file
+
+== what is kept of a file does not know which packages it could name
+src/files.ml
+--     let key = lazy (Kept.digest (Lazy.force !Kept.compiler :: path :: text :: packages)) in
+++     let key = lazy (Kept.digest [ Lazy.force !Kept.compiler; path; text ]) in
+
+== a text says whose package an opaque type is from
+src/typed.ml
+-- let hidden_text ty = match look ty with Con (name, _) -> plain name
+++ let hidden_text ty = match look ty with Con (name, _) -> shown name
+
+== a lib.tes in a program has to offer all types too
+src/files.ml
+--         let is_lib = if package = "" then name = "" && first = "lib" && has_package else snd
+++         let is_lib = if package = "" then has_package && Filename.basename path = "lib.tes" else snd
+
+== the owner of a package does not learn that a type is not offered
+src/files.ml
+--         let is_lib = if package = "" then name = "" && first = "lib" && has_package else snd
+++         let is_lib = if package = "" then has_package && false else snd
+
+== an effect counts as a name of a package
+src/parser.ml
+--         | LOWER name, SIGN ".", LOWER own when !in_uses &&
+++         | LOWER name, SIGN ".", LOWER own when false && !in_uses &&
+
+== a name of a package is refused at its dot
+src/parser.ml
+-- Name m when in_root m || List.mem m modules || List.mem m p.modules -> value.pos
+++ Name m when in_root m || List.mem m modules -> value.pos
+
+== an old line with use takes a package for a file
+src/parser.ml
+--   | package :: _ when not (is_root package) && List.mem package p.modules ->
+++   | package :: _ when false && not (is_root package) && List.mem package p.modules ->
+
+== make of a type of a package stands without the package
+src/proven.ml
+-- with an if or a guard" c.words how (shown key)
+++ with an if or a guard" c.words how (plain key)
+
+== a function in another file of a package is called by the name of the package
+src/effects.ml
+--   let short (pos : pos) id = short ~file:(Option.value (Hashtbl.find_opt files pos.file) ~default:"") id in
+++   let short (pos : pos) id = short ~file:(if Hashtbl.find_opt files pos.file = Some (fst (split_file id)) then fst (split_file id) else "") id in

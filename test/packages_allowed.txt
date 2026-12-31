@@ -1,0 +1,380 @@
+== a package writes, and nobody has allowed it
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+notes = { path = "../notes" }
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses fs.read, fs.write
+  ←
+  notes.saved("a")
+--- notes/tessera.toml
+[package]
+name = "notes"
+--- notes/tessera.permissions.toml
+[notes]
+uses = ["fs"]
+--- notes/src/lib.tes
+pub saved(text: String) → Result Unit IOError
+  uses fs.read, fs.write
+  ← self.disk.kept(text)
+--- notes/src/disk.tes
+pub kept(text: String) → Result Unit IOError
+  uses fs.read, fs.write
+  ←
+  old ← std.fs.readText("notes.txt")?
+  std.fs.writeText("notes.txt", f"{old}{text}")
+-- notes/src/disk.tes:4:9: the package notes uses fs.read; this program gets there from app/src/main.tes:4. Only the owner of the project decides whether it may: ask before you write uses = ["fs.read", "fs.write"] below [notes] in app/tessera.permissions.toml
+-- notes/src/disk.tes:5:3: the package notes uses fs.write; this program gets there from app/src/main.tes:4. Only the owner of the project decides whether it may: ask before you write uses = ["fs.read", "fs.write"] below [notes] in app/tessera.permissions.toml
+
+== allowed
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+notes = { path = "../notes" }
+--- app/tessera.permissions.toml
+# notes keeps its file
+[notes]
+uses = ["fs.read"]
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses fs.read, stdout
+  ← std.io.print(notes.first())
+--- notes/tessera.toml
+[package]
+name = "notes"
+--- notes/src/lib.tes
+pub first() → String
+  uses fs.read
+  ← if std.fs.readText("none.txt") is Ok(_) then "there" else "not there"
+-- not there
+
+== what nobody gets to does not count, and neither does a function that the program hands in, by its name or as a lambda, also in a record
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+other = { path = "../other" }
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses fs.read, stdout
+  ← std.io.print(join([other.calling(read), other.calling(p ↦ if std.fs.readText(p) is Ok(_) then "b" else "c"), other.held(⟨get: read⟩)], " "))
+read(path: String) → String
+  uses fs.read
+  ← if std.fs.readText(path) is Ok(_) then "b" else "a"
+--- other/tessera.toml
+[package]
+name = "other"
+--- other/src/lib.tes
+pub type Getter ← ⟨get: String → String⟩
+pub calling(get: String → String) → String ← get("none")
+pub held(g: Getter) → String ← (g.get)("none")
+pub writes() → Bool
+  uses fs.write
+  ← std.fs.writeText("x", "y") is Ok(_)
+-- a c a
+
+== a function that a package gives away counts as its own, wherever it is called
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+other = { path = "../other" }
+third = { path = "../third" }
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses fs.read, stdout
+  ← std.io.print(third.calling(other.reader()))
+--- other/tessera.toml
+[package]
+name = "other"
+--- other/src/lib.tes
+pub reader() → String → String
+  uses fs.read
+  ← path ↦ if std.fs.readText(path) is Ok(_) then "b" else "a"
+--- third/tessera.toml
+[package]
+name = "third"
+--- third/src/lib.tes
+pub calling(get: String → String) → String ← get("none")
+-- other/src/lib.tes:3:15: the package other uses fs.read; this program gets there from app/src/main.tes:3. Only the owner of the project decides whether it may: ask before you write uses = ["fs.read"] below [other] in app/tessera.permissions.toml
+
+== a stream of the program that a package goes through is the work of the program
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+other = { path = "../other" }
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses fs.read, stdout
+  ← std.io.print(other.counted(std.fs.lines("none")))
+--- other/tessera.toml
+[package]
+name = "other"
+--- other/src/lib.tes
+pub counted(lines: Stream String IOError) → String ← match fold(lines, 0, (n, _) ↦ n + 1)
+  Ok(n) → f"{n}"
+  Err(_) → "none"
+-- none
+
+== a stream that a package makes is its own work, though the program goes through it
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+other = { path = "../other" }
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses fs.read, stdout
+  ← std.io.print(answer())
+answer() → String
+  uses fs.read
+  ← match fold(other.all(), 0, (n, _) ↦ n + 1)
+    Ok(n) → f"{n}"
+    Err(_) → "none"
+--- other/tessera.toml
+[package]
+name = "other"
+--- other/src/lib.tes
+pub all() → Stream String IOError
+  uses fs.read
+  ← map(std.fs.lines("none"), line ↦ line)
+-- other/src/lib.tes:3:9: the package other uses fs.read; this program gets there from app/src/main.tes:6. Only the owner of the project decides whether it may: ask before you write uses = ["fs.read"] below [other] in app/tessera.permissions.toml
+
+== a package that only names the operation and hands it to another one
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+other = { path = "../other" }
+third = { path = "../third" }
+--- app/tessera.permissions.toml
+[third]
+uses = ["fs.read"]
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses fs.read, stdout
+  ← std.io.print(other.all())
+--- other/tessera.toml
+[package]
+name = "other"
+[dependencies]
+third = { path = "../third" }
+--- other/src/lib.tes
+pub all() → String
+  uses fs.read
+  ← third.calling(std.fs.readText)
+--- third/tessera.toml
+[package]
+name = "third"
+--- third/src/lib.tes
+pub calling(get: String → Result String IOError) → String ← if get("none") is Ok(_) then "b" else "a"
+-- other/src/lib.tes:3:19: the package other uses fs.read; this program gets there from app/src/main.tes:3. Only the owner of the project decides whether it may: ask before you write uses = ["fs.read"] below [other] in app/tessera.permissions.toml
+
+== a package of a package needs an entry of the program, and that of the package in between counts for nothing
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+other = { path = "../other" }
+--- app/tessera.permissions.toml
+[other]
+uses = ["fs.read"]
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses fs.read, stdout
+  ← std.io.print(other.all())
+--- other/tessera.toml
+[package]
+name = "other"
+[dependencies]
+third = { path = "../third" }
+--- other/tessera.permissions.toml
+[third]
+uses = ["fs.read"]
+--- other/src/lib.tes
+pub all() → String
+  uses fs.read
+  ← third.first()
+--- third/tessera.toml
+[package]
+name = "third"
+--- third/src/lib.tes
+pub first() → String
+  uses fs.read
+  ← if std.fs.readText("none") is Ok(_) then "b" else "a"
+-- third/src/lib.tes:3:8: the package third uses fs.read; this program gets there from app/src/main.tes:3. Only the owner of the project decides whether it may: ask before you write uses = ["fs.read"] below [third] in app/tessera.permissions.toml
+
+== programs of the system go by their names
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+other = { path = "../other" }
+--- app/tessera.permissions.toml
+[other]
+process = ["git", "true"]
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses process, stdout
+  ← std.io.print(f"{other.a()}{other.b("true")}{other.c()}")
+--- other/tessera.toml
+[package]
+name = "other"
+--- other/src/lib.tes
+pub a() → String
+  uses process
+  ← if std.process.run("true", []) is Ok(_) then "a" else "x"
+pub b(name: String) → String
+  uses process
+  ← if std.process.run(name, []) is Ok(_) then "b" else "x"
+pub c() → String
+  uses process
+  ← if ("sh" → std.process.run(["-c", "true"])) is Ok(_) then "c" else "x"
+-- other/src/lib.tes:6:8: the package other starts a program whose name is no text in the call, so nobody can allow it; this program gets there from app/src/main.tes:3
+-- other/src/lib.tes:9:14: the package other starts the program sh, which can do anything; this program gets there from app/src/main.tes:3. Only the owner of the project decides whether it may: ask before you write process = ["git", "true", "sh"] below [other] in app/tessera.permissions.toml
+
+== an entry for a package that is not there
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+other = { path = "../other" }
+--- app/tessera.permissions.toml
+[othr]
+uses = ["fs.read"]
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses stdout
+  ← std.io.print("x")
+--- other/tessera.toml
+[package]
+name = "other"
+--- other/src/lib.tes
+a ← 1
+-- app/tessera.permissions.toml:1:2: there is no package othr; the nearest is other
+
+== an effect that is not there
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+other = { path = "../other" }
+--- app/tessera.permissions.toml
+[other]
+uses = ["fs.raed"]
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses stdout
+  ← std.io.print("x")
+--- other/tessera.toml
+[package]
+name = "other"
+--- other/src/lib.tes
+a ← 1
+-- app/tessera.permissions.toml:2:9: there is no effect fs.raed; the nearest is fs.read
+
+== process stands on a line of its own
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+other = { path = "../other" }
+--- app/tessera.permissions.toml
+[other]
+uses = ["process"]
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses stdout
+  ← std.io.print("x")
+--- other/tessera.toml
+[package]
+name = "other"
+--- other/src/lib.tes
+a ← 1
+-- app/tessera.permissions.toml:2:9: say which programs, on a line of its own, as in process = ["git"]
+
+== other ways to a function that does something: below a type, in a record, from one package function to the next, in a stream that starts a program
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+other = { path = "../other" }
+--- app/tessera.permissions.toml
+[other]
+process = ["git"]
+--- app/src/main.tes
+a(o: other.Open) → Bool
+  uses fs.read
+  ← other.Open.there(o)
+b(o: other.Open) → Bool
+  uses fs.write
+  ← (other.tools(o).write)("x")
+c() → Stream String IOError
+  uses process
+  ← other.listed()
+--- other/tessera.toml
+[package]
+name = "other"
+--- other/src/lib.tes
+pub type Open ← ⟨n: I64⟩
+  pub there(o: Open) → Bool
+    uses fs.read
+    ← std.fs.readText(f"{o.n}") is Ok(_)
+pub type Tools ← ⟨write: String → Bool⟩
+pub tools(o: Open) → Tools
+  uses fs.write
+  ← ⟨write: writes⟩
+writes(path: String) → Bool
+  uses fs.write
+  ← std.fs.writeText(path, "") is Ok(_)
+pub listed() → Stream String IOError
+  uses process
+  ← mapErr(std.process.lines("ls", []), _ ↦ IOError.NotFound)
+-- other/src/lib.tes:4:7: the package other uses fs.read; this program gets there from app/src/main.tes:3. Only the owner of the project decides whether it may: ask before you write uses = ["fs.read", "fs.write"] below [other] in app/tessera.permissions.toml
+-- other/src/lib.tes:11:5: the package other uses fs.write; this program gets there from app/src/main.tes:6. Only the owner of the project decides whether it may: ask before you write uses = ["fs.read", "fs.write"] below [other] in app/tessera.permissions.toml
+-- other/src/lib.tes:14:12: the package other starts the program ls, which can do anything; this program gets there from app/src/main.tes:9. Only the owner of the project decides whether it may: ask before you write process = ["git", "ls"] below [other] in app/tessera.permissions.toml
+
+== a constant cannot hold one
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+other = { path = "../other" }
+--- app/src/main.tes
+a() → Bool ← (get(other.all, 0) → getOr(_ ↦ false))("x")
+--- other/tessera.toml
+[package]
+name = "other"
+--- other/src/lib.tes
+pub all ← [writes]
+writes(path: String) → Bool
+  uses fs.write
+  ← std.fs.writeText(path, "") is Ok(_)
+-- other/src/lib.tes:1:12: writes uses fs.write, and a constant is only a value; write a function
+
+== each program without a name is told
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+p = { path = "../p" }
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses process, stdout
+  ← std.io.print(f"{p.a("true")} {p.b("true")}")
+--- p/tessera.toml
+[package]
+name = "p"
+--- p/src/lib.tes
+pub a(name: String) → Bool
+  uses process
+  ← std.process.run(name, []) is Ok(_)
+pub b(name: String) → Bool
+  uses process
+  ← std.process.run(name, []) is Ok(_)
+-- p/src/lib.tes:3:5: the package p starts a program whose name is no text in the call, so nobody can allow it; this program gets there from app/src/main.tes:3
+-- p/src/lib.tes:6:5: the package p starts a program whose name is no text in the call, so nobody can allow it; this program gets there from app/src/main.tes:3

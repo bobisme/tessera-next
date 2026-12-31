@@ -1,12 +1,7 @@
 == a kept program: the texts of its files do not count
 src/kept_program.ml
---  && digest_of (Build.try_read path) = digest in
-++  && (ignore digest; true) in
-
-== a kept program: a new file beside the others does not count
-src/kept_program.ml
--- Some about -> about.files = files_beside path && List.for_all
-++ Some about -> List.for_all
+--  && digest_of (Build.try_read path) = digest
+++  && (ignore digest; true)
 
 == a kept program: the compiler and the tools do not count
 src/kept_program.ml
@@ -35,8 +30,8 @@ src/kept_program.ml
 
 == a kept program: a pipe is read
 src/kept_program.ml
---       let is_same (path, digest) = is_ordinary path &&
-++       let is_same (path, digest) =
+--         | Text path, digest -> is_ordinary path &&
+++         | Text path, digest ->
 
 == a kept program: what is used goes after a week
 src/kept_program.ml
@@ -55,13 +50,13 @@ bin/main.ml
 
 == a kept program: files that were not there are not noted
 src/kept_program.ml
---   seen := (path, digest_of answer) :: !seen;
-++   if Result.is_ok answer then seen := (path, digest_of answer) :: !seen;
+--     seen := (Text path, digest_of answer) :: !seen;
+++     if Result.is_ok answer then seen := (Text path, digest_of answer) :: !seen;
 
 == a kept program: a folder in place of tessera.toml does not matter
 src/kept_program.ml
---   if List.for_all is_ordinary (manifest @ List.map fst seen)
-++   if List.for_all is_ordinary (List.map fst (List.filteri (fun _ _ -> manifest <> [ "" ]) seen))
+--   if List.for_all is_ordinary (manifest @ texts)
+++   if List.for_all is_ordinary (List.filter (fun _ -> manifest <> [ "" ]) texts)
 
 == a kept program: the real folder does not count
 src/kept_program.ml
@@ -92,3 +87,33 @@ src/kept_program.ml
 bin/main.ml
 -- with Build.Failed _ | Unix.Unix_error _ | Sys_error _ -> None in
 ++ with Not_found -> None in
+
+== a kept program: the files of packages are read past it
+src/files.ml
+-- | package, own -> disk.read (folder_of package
+++ | package, own -> Build.try_read (folder_of package
+
+== a kept program: tessera.toml of a package is read past it
+src/manifest.ml
+-- let tidy = tidy ~disk and read_file = disk.read in
+++ let tidy = tidy ~disk and read_file = Build.try_read in
+
+== a kept program: the permission file is read past it
+src/files.ml
+--                 match disk.read file with
+++                 match Build.try_read file with
+
+== a kept program: a permission file that is not there is not asked for
+src/files.ml
+--               if Manifest.is_something_else file then error
+++               if not (Sys.file_exists file) then Hashtbl.create 1 else if Manifest.is_something_else file then error
+
+== a kept program: a new file in the package or in another one does not count
+src/kept_program.ml
+--         | Names folder, digest -> digest_of_names (Build.sources_in folder) = digest
+++         | Names folder, digest -> ignore (folder, digest); true
+
+== a kept program: where links lead does not count
+src/kept_program.ml
+--         | Real path, was -> Option.value ~default:"" (Build.real path) = was
+++         | Real path, was -> ignore (path, was); true

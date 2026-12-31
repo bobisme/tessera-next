@@ -72,7 +72,7 @@ let in_definition d =
   | RecordType { defaults; _ } -> List.iter (fun (_, e) -> expr e) defaults
   | RowTest { rows; _ } -> List.iter (fun row -> List.iter expr row.arguments; expr row.expected) rows
   | BlockTest { body; _ } | Property { body; _ } -> List.iter statement body
-  | CaseType _ | File _ | Type_named _ | Offer _ | Alias _ -> ());
+  | CaseType _ | File _ | Package _ | Type_named _ | Offer _ | Alias _ -> ());
   List.sort_uniq compare !all
 
 (* ---- what stands there instead ---- *)
@@ -131,7 +131,7 @@ let moved edits line col =
 
 let new_world () =
   let some n = Hashtbl.create n in
-  { table = some 64; library = new_names (); program = new_names (); sources = some 64; done_constants = some 64; open_constants = ref []; closed = some 16; file = ""; files = some 4;
+  { table = some 64; library = new_names (); program = new_names (); offers = new_names (); sources = some 64; done_constants = some 64; open_constants = ref []; closed = some 16; file = ""; files = some 4;
     alone = some 4; below = some 16; below_names = some 16; has_owners = some 8; reaches = Below.none (); seen_fields = ref None; all_fields = ref None; helpers = false }
 
 let edits_of world ~library definitions = List.filter_map (edit world ~library) (List.concat_map in_definition definitions)

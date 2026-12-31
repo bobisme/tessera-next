@@ -1,23 +1,32 @@
 # Writing a Tessera package
 
-> Nothing on this page is built yet. [WRITING.md](WRITING.md) comes first: it has the language and how to use a package. This page
-> adds what you need when other people use your code. *(proposed)* marks what is not decided.
+> [WRITING.md](WRITING.md) comes first: it has the language and how to use a package. This page adds what you need when other people use your
+> code. Built are packages in a folder, `path = "../weather"`, and their permissions; versions, `replaced`, `deprecated`, `net` and `group` are not. *(proposed)* marks what is not decided.
 
-A package has a `tessera.toml`, and a `lib.tes` in its folder `src`. What stands there as `pub` is what others can use; every parameter and result of it
-needs a type. `pub type` offers a type with its fields and cases, and `pub opaque type` hides them.
-What stands in another file is offered by a line of its own in `lib.tes`: `pub self.report.total` for a function or a constant, and `pub Row` for a type.
-Both need their `pub` in that file too.
+A package has a `tessera.toml`, and a `lib.tes` in its folder `src`. What stands there as `pub` is all that others can use, always as `weather.today`; every parameter and result of it
+needs a type. `pub type` offers a type with its fields and cases, and `pub opaque type` hides them. A line `pub self.forecast.today` or `pub Weather` offers what stands
+in another file of the package, and needs its `pub` there too. Without such a line, `pub` in another file is for the package itself.
+
+```tessera
+# src/lib.tes
+pub Weather
+pub self.forecast.today
+```
+
+- A type that shows in what you offer has to be offered, too, or nobody could name it: `this package offers today, but not the type Weather in it`.
+- If a type of another package shows there, whoever uses yours can only name it with an entry of their own for that package.
+- `self` is always the package in which it stands. Your tests run for you alone, not for those who use the package.
 
 ## Permissions
 
 A program that uses your package has to allow what it does outside of the program:
 
 - The names are those of `uses`, except that `process` names the programs: `process = ["git"]`. Such a program can do anything, so
-  `sh` or `env` allow everything.
+  `sh` or `env` allow everything. The name has to stand in the call, as in `std.process.run("git", …)`; another one cannot be allowed.
 - `check`, `run`, `test` and `build` refuse a package that needs more, so your package never finds out while it runs and has no error to
   handle. A file that the system does not let it read gives the error `IOError.Denied`, as for every program.
-- Only the functions that somebody reaches count, and a function that they pass in counts as theirs. You cannot allow your own packages
-  more than you may do yourself. The standard library needs no entry.
+- Only the functions that somebody reaches count, and a function that they pass in counts as theirs. Only the file of the program counts, also
+  for a package that your package uses: one of your own is there for your own tests. The standard library needs no entry.
 - An effect belongs to the package in whose code the name of the operation stands, such as `std.io.print`, whoever calls the function and
   wherever it was stored. Tasks need no permission, and neither does a file or a connection that somebody hands over.
 - A new version that needs more stops everybody who updates, and the message says so. Ask for as little as you can.

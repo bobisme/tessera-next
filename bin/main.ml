@@ -46,10 +46,10 @@ let report texts mistakes =
 (* Below this size, nothing is kept: checking the library takes longer than the program. *)
 let large = 100_000
 
-let load_with_texts ?(all = false) ?(read = Build.try_read) ?whole ?on_call ?on_dropped ?on_unused path =
+let load_with_texts ?(all = false) ?(disk = Build.disk) ?whole ?on_call ?on_dropped ?on_unused path =
   (match Kept.limit () with Ok _ -> () | Error why -> prerr_endline why; exit 2);
-  let text = match read path with Ok text -> text | Error why -> prerr_endline why; exit 2 in
-  match Files.program ?keep:(if all then None else Some large) ?whole ?on_call ?on_dropped ?on_unused ~read path text with
+  let text = match disk.read path with Ok text -> text | Error why -> prerr_endline why; exit 2 in
+  match Files.program ?keep:(if all then None else Some large) ?whole ?on_call ?on_dropped ?on_unused ~disk ~read:disk.read path text with
   | Ok program, texts -> (program, texts)
   | Error mistakes, texts ->
       report texts mistakes;
@@ -58,7 +58,7 @@ let load_with_texts ?(all = false) ?(read = Build.try_read) ?whole ?on_call ?on_
       report [] [ (pos, message) ];
       exit 1
 
-let load ?all ?read ?whole path = fst (load_with_texts ?all ?read ?whole path)
+let load ?all ?disk ?whole path = fst (load_with_texts ?all ?disk ?whole path)
 
 (* With hints. The program compiles all the same. *)
 let check ~all path =
@@ -96,8 +96,8 @@ let start ~read folder words functions =
 (* As it was kept, if nothing has changed. *)
 let run_program path words =
   let words program = Array.of_list (program :: words) in
-  let build ~read ~keep =
-    let program = load ~read path in
+  let build ~disk ~keep =
+    let program = load ~disk path in
     need_main program path;
     let target = Filename.concat (Leftovers.folder "run") "program" in
     Build.link (Lower.run program) target;
@@ -108,12 +108,11 @@ let run_program path words =
      so, behind the mistakes in the program. *)
   let tools () = try let versions = Build.versions () in Some (versions, Kept_program.setup ()) with Build.Failed _ | Unix.Unix_error _ | Sys_error _ -> None in
   match if Kept_program.is_on () && Kept_program.is_ordinary path then tools () else None with
-  | None -> build ~read:Build.try_read ~keep:ignore
+  | None -> build ~disk:Build.disk ~keep:ignore
   | Some (_, setup) as before ->
       Option.iter (fun file -> Child.go_on_as file (words path)) (Kept_program.find ~setup path);
       let seen = ref [] in
-      let files = Kept_program.files_beside path in
-      build ~read:(Kept_program.noted seen) ~keep:(fun target -> Kept_program.keep ~setup ~files ~still:(fun () -> tools () = before) path !seen target)
+      build ~disk:(Kept_program.noted seen) ~keep:(fun target -> Kept_program.keep ~setup ~still:(fun () -> tools () = before) path !seen target)
 
 (* What stands in front of -- is for us, the rest for the program. *)
 let explain_run path rest =

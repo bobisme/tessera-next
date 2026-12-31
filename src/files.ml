@@ -98,6 +98,8 @@ type loaded = {
   texts : (string * string) list; (* path and contents of each file, for messages *)
   mistakes : (pos * string) list;
   types : (string, place) Hashtbl.t Lazy.t; (* of all files beside the first one *)
+  packages : (string * string) list; (* those that it uses, also through others, with the folders of their files *)
+  rights : Permissions.rights option; (* what they may do; None: there are none *)
 }
 
 (* `read` gives the contents of a file, or why there are none.
@@ -105,8 +107,10 @@ type loaded = {
    `keep`: what is found out about files is kept, and used if it is there already. But only if the program has at least so many bytes: for a
    small one, checking the library takes longer than all the rest.
 
-   `package`: what is around a folder. Tests with files that are nowhere on the disk say it themselves, and then also which there are, such as report.tes: `files`, asked for only if somebody needs a type of another file. *)
-let load ?(keep = max_int) ?package ?files ~read path text =
+   `package`: what is around a folder. Tests with files that are nowhere on the disk say it themselves, and then also which there are, such as report.tes: `files`, asked for only if somebody needs a type of another file.
+
+   `disk`: from there come the packages that it uses, and what they may do. *)
+let load ?(keep = max_int) ?(disk = Build.disk) ?package ?files ~read path text =
   let bytes = ref 0 in
   let is_large () = !bytes >= keep in
   (* What each file offers, together with those that it uses. *)
@@ -116,14 +120,45 @@ let load ?(keep = max_int) ?package ?files ~read path text =
   let mistake pos message = mistakes := (pos, message) :: !mistakes in
   let given = package in
   let package = match package with Some found -> found | None -> Manifest.around ~read folder in
-  (match package with
-  | Package (path, text) -> (
-      match Manifest.read path text with
-      | _ -> ()
-      | exception Mistake (pos, message) ->
-          texts := [ (path, text) ];
-          mistake pos message)
-  | None_here _ -> ());
+  let noted path text = if not (List.mem_assoc path !texts) then texts := (path, text) :: !texts in
+  let family, rights =
+    match package with
+    | None_here _ -> ([], None)
+    | Package (toml, text) -> (
+        (* A mistake in there is shown with its line. *)
+        let read_texts = ref [ (toml, text) ] in
+        let on_text path text = read_texts := (path, text) :: !read_texts in
+        match
+          let family = Manifest.family ~disk ~on_text toml (Manifest.read toml text) in
+          let others = List.map fst (List.tl family) in
+          if others = [] then (family, None)
+          else
+            let file = Filename.concat (Filename.dirname toml) Manifest.permissions_file in
+            let all =
+              if Manifest.is_something_else file then error { file; line = 1; col = 1 } "this is no file with text"
+              else
+                (* Asked for also if it is not there: later it can be. *)
+                match disk.read file with
+                | Ok text -> on_text file text; Manifest.permissions file text
+                | Error _ when not (Sys.file_exists file) -> Hashtbl.create 1
+                | Error why -> error { file; line = 1; col = 1 } "%s" why
+            in
+            let known name (one : Manifest.permission) = if not (List.mem name others) then error one.from "%s" (Manifest.unknown "package" name others) in
+            Hashtbl.iter known all;
+            (family, Some { Permissions.file; all })
+        with
+        | found -> found
+        | exception Mistake (pos, message) ->
+            texts := !read_texts;
+            mistake pos message;
+            ([], None))
+  in
+  let members = Hashtbl.create 8 in
+  List.iter (fun (name, one) -> Hashtbl.replace members name one) (match family with own :: others -> ("", snd own) :: others | [] -> []);
+  let packages = match family with _ :: others -> List.map (fun (name, (one : Manifest.member)) -> (name, one.source)) others | [] -> [] in
+  (* Of a package, "" for that of the program: the folder of its files, and the packages that it may name. *)
+  let folder_of package = if package = "" then folder else match Hashtbl.find_opt members package with Some (one : Manifest.member) -> one.source | None -> folder in
+  let may_name package = match Hashtbl.find_opt members package with Some one -> List.map (fun (wish : Manifest.dependency) -> wish.package) one.manifest.dependencies | None -> [] in
   let is_told = ref false in
   let seen = Hashtbl.create 16 in
   let base = Filename.basename path in
@@ -134,31 +169,54 @@ let load ?(keep = max_int) ?package ?files ~read path text =
     match Hashtbl.find_opt known file with
     | Some answer -> answer
     | None ->
-        let answer = if file = first then Ok text else read (folder ^ file ^ ending) in
+        let answer =
+          if file = first then Ok text
+          else match Types.split_package file with
+            | "", _ -> read (folder ^ file ^ ending)
+            | package, own -> disk.read (folder_of package ^ own ^ ending)
+        in
         Hashtbl.replace known file answer;
         answer
   in
-  let types =
+  let has_package = match package with Package _ -> true | None_here _ -> false in
+  let types_of own =
     lazy
       (match package with
       | None_here _ -> Hashtbl.create 1
       | Package _ ->
-          let files = match files with Some files -> files () | None when given <> None -> [] | None -> ( try Array.to_list (Sys.readdir (if folder = "" then "." else folder)) with Sys_error _ -> []) in
+          let folder = folder_of own in
+          let files =
+            match files with
+            | Some files when own = "" -> files ()
+            | None when own = "" && given <> None -> []
+            | _ -> disk.sources_in folder
+          in
           let names = List.filter_map (fun name -> if Filename.check_suffix name ending && name.[0] <> '.' then Some (Filename.chop_suffix name ending) else None) files in
-          index ~read:(fun file -> Result.map (fun text -> (folder ^ file ^ ending, text)) (read_once file)) (first :: names))
+          index ~read:(fun file -> Result.map (fun text -> (folder ^ file ^ ending, text)) (read_once (Types.in_package own file))) (if own = "" then first :: names else names))
+  in
+  let types = types_of "" in
+  let types_of_others = Hashtbl.create 4 in
+  let types_of own =
+    if own = "" then types
+    else
+      match Hashtbl.find_opt types_of_others own with
+      | Some found -> found
+      | None -> let found = types_of own in Hashtbl.replace types_of_others own found; found
   in
   let of_library name =
     let library = (fst (Lazy.force !Check.library_now)).Scope.library in
     Hashtbl.mem library.types name && not (Hashtbl.mem library.hidden ("type " ^ name))
   in
   (* The file of each type that stands alone in this one. *)
-  let alone own wanted =
+  let alone file wanted =
+    let package, own = Types.split_package file in
+    let types = types_of package in
     let one (name, pos) =
       if of_library name then None
       else
         let there = List.filter (fun place -> place.file <> own) (List.rev (Hashtbl.find_all (Lazy.force types) name)) in
         match (List.filter (fun place -> place.pub) there, there) with
-        | [ place ], _ -> Some (name, place.file, pos)
+        | [ place ], _ -> Some (name, Types.in_package package place.file, pos)
         | [], [] -> None
         | [], place :: _ -> mistake pos (Printf.sprintf "%s has no pub in %s.tes, so other files cannot use it" name place.file); None
         | all, _ ->
@@ -169,11 +227,17 @@ let load ?(keep = max_int) ?package ?files ~read path text =
   in
   (* `chain`: the files on the way here, the last one first. *)
   let rec visit chain name path text =
-    texts := (path, text) :: !texts;
+    noted path text;
     bytes := !bytes + String.length text;
-    match with_header path text with
+    let package = fst (Types.split_package name) in
+    let packages = may_name package in
+    match with_header packages path text with
     | exception Mistake (pos, message) -> mistake pos message
     | header, uses, wanted, definitions ->
+        let uses = List.map (fun (file, pos) -> ((if String.contains file Types.package_sign then file else Types.in_package package file), pos)) uses in
+        (* The tests of a package are there for its owner. *)
+        let is_test = function RowTest _ | BlockTest _ | Property _ -> true | _ -> false in
+        let definitions = if package = "" then definitions else lazy (List.filter (fun one -> not (is_test one)) (Lazy.force definitions)) in
         let alone = alone (List.hd chain) wanted in
         let uses = List.fold_left (fun uses (_, file, pos) -> if List.mem_assoc file uses then uses else uses @ [ (file, pos) ]) uses alone in
         List.iter (fun (other, pos) -> follow chain pos other) uses;
@@ -182,16 +246,18 @@ let load ?(keep = max_int) ?package ?files ~read path text =
         let others = lazy (List.concat_map (fun other -> [ other; Lazy.force (Hashtbl.find offers other) ]) uses) in
         Hashtbl.replace offers name (lazy (Kept.digest ((Lazy.force header).Kept.offers :: Lazy.force others)));
         (* Asked for when all files are there. Where the types that stand alone are need not be in it: if one moves, the files that offer it are others. *)
-        let key = lazy (if is_large () then Some (Kept.digest ([ Lazy.force !Kept.compiler; name; path; text ] @ Lazy.force others)) else None) in
+        (* That of a package which is used, or which its owner checks. In a program that has a lib.tes beside main.tes it is a file like any other. *)
+        let is_lib = if package = "" then name = "" && first = "lib" && has_package else snd (Types.split_package name) = "lib" in
+        let key = lazy (if is_large () then Some (Kept.digest ([ Lazy.force !Kept.compiler; name; path; text; string_of_bool is_lib ] @ Lazy.force others)) else None) in
         let outline = lazy (Kept.outline (Lazy.force header)) in
-        sources := { Check.name; path; text = Digest.string text; uses; alone; definitions; outline; signatures = lazy (Lazy.force header).Kept.signatures; key } :: !sources
-  and with_header path text =
+        sources := { Check.name; path; is_lib; text = Digest.string text; uses; alone; definitions; outline; signatures = lazy (Lazy.force header).Kept.signatures; key } :: !sources
+  and with_header packages path text =
     let large = is_large () in
-    let key = lazy (Kept.digest [ Lazy.force !Kept.compiler; path; text ]) in
+    let key = lazy (Kept.digest (Lazy.force !Kept.compiler :: path :: text :: packages)) in
     match if large then Kept.read_header (Lazy.force key) else None with
-    | Some header -> (Lazy.from_val header, header.uses, header.types, lazy (Parser.program path text))
+    | Some header -> (Lazy.from_val header, header.uses, header.types, lazy (Parser.program ~packages path text))
     | None ->
-        let parts = Parser.parts path text in
+        let parts = Parser.parts ~packages path text in
         let header () =
           let header = Kept.header parts in
           if large then Kept.save_header (Lazy.force key) header;
@@ -199,22 +265,24 @@ let load ?(keep = max_int) ?package ?files ~read path text =
         in
         (Lazy.from_fun header, Kept.uses parts, Kept.types parts, Lazy.from_val (List.map fst parts))
   and follow chain pos other =
-    let other_path = folder ^ other ^ ending in
+    let own, file = Types.split_package other in
+    let other_path = folder_of own ^ file ^ ending in
     match package with
     | None_here why ->
         (* Once is enough, whatever else the file wants to use. *)
         if not !is_told then mistake pos why;
         is_told := true
     | Package _ ->
-    if other = List.hd chain then mistake pos (Printf.sprintf "this file is self.%s itself: its own names have nothing in front" other)
+    if other = List.hd chain then mistake pos (Printf.sprintf "this file is self.%s itself: its own names have nothing in front" file)
     else if List.mem other chain then
-      mistake pos (Printf.sprintf "files that use each other in a circle are not built yet: %s" (String.concat " → " (List.rev (other :: chain))))
+      mistake pos (Printf.sprintf "files that use each other in a circle are not built yet: %s" (String.concat " → " (List.rev_map (fun one -> snd (Types.split_package one)) (other :: chain))))
     else if not (Hashtbl.mem seen other) then
       match read_once other with
       | Ok text ->
           Hashtbl.replace seen other ();
           visit (other :: chain) other other_path text
-      | Error why -> mistake pos (Printf.sprintf "cannot read the file of self.%s: %s" other why)
+      | Error why when own <> "" && file = "lib" && own <> fst (Types.split_package (List.hd chain)) -> mistake pos (Printf.sprintf "the package %s offers nothing, since its src/lib.tes cannot be read: %s" own why)
+      | Error why -> mistake pos (Printf.sprintf "cannot read the file of self.%s: %s" file why)
   in
   visit [ first ] "" path text;
   (* Said for the whole package, whether this program uses the two types or not. *)
@@ -223,11 +291,11 @@ let load ?(keep = max_int) ?package ?files ~read path text =
       if not (List.mem_assoc pos.file !texts) then Option.iter (fun text -> texts := (pos.file, text) :: !texts) (Result.to_option (read pos.file));
       mistake pos message)
     (twice (Lazy.force types));
-  { sources = List.rev !sources; texts = !texts; mistakes = List.rev !mistakes; types }
+  { sources = List.rev !sources; texts = !texts; mistakes = List.rev !mistakes; types; packages; rights }
 
 (* The checked program or all mistakes, and the texts of the files. *)
-let program ?helpers ?keep ?package ?files ?whole ?on_call ?on_dropped ?on_unused ~read path text =
-  let { sources; texts; mistakes; types } = load ?keep ?package ?files ~read path text in
+let program ?helpers ?keep ?disk ?package ?files ?whole ?on_call ?on_dropped ?on_unused ~read path text =
+  let { sources; texts; mistakes; types; packages; rights } = load ?keep ?disk ?package ?files ~read path text in
   (* Cents(250) where nothing says the type, and the type is in a file that this one does not name: which one, only the whole package knows. *)
   let with_type (pos, message) =
     let only place = place.pub && place.only_case in
@@ -235,5 +303,19 @@ let program ?helpers ?keep ?package ?files ?whole ?on_call ?on_dropped ?on_unuse
     | [ "there"; "is"; "no"; "case"; name ] when List.exists only (Hashtbl.find_all (Lazy.force types) name) -> (pos, Printf.sprintf "nothing here says the type of this case; write %s.%s" name name)
     | _ -> (pos, message)
   in
-  let checked = if mistakes = [] then Result.map_error (List.map with_type) (Check.program ?helpers ?whole ?on_call ?on_dropped ?on_unused ~file:path sources) else Error mistakes in
+  let checked = if mistakes = [] then Result.map_error (List.map with_type) (Check.program ?helpers ?whole ?on_call ?on_dropped ?on_unused ~packages ?rights ~file:path sources) else Error mistakes in
+  (* A package calls its own types as it writes them: Block, not markdown.Block. *)
+  let own_words ((pos : pos), message) =
+    match List.find_opt (fun (_, folder) -> String.starts_with ~prefix:folder pos.file) packages with
+    | None -> (pos, message)
+    | Some (package, _) ->
+        let front = package ^ "." and n = String.length message in
+        let k = String.length front in
+        let is_there i = i + k < n && String.sub message i k = front && Spelling.is_upper message.[i + k] && (i = 0 || not (Spelling.is_name message.[i - 1] || message.[i - 1] = '.')) in
+        let out = Buffer.create n in
+        let rec go i = if i < n then if is_there i then go (i + k) else (Buffer.add_char out message.[i]; go (i + 1)) in
+        go 0;
+        (pos, Buffer.contents out)
+  in
+  let checked = if packages = [] then checked else Result.map_error (List.map own_words) checked in
   (checked, texts)

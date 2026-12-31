@@ -19,15 +19,15 @@ let work () =
     Build.write_file manifest "[package]\nname = \"whole\"\n"
   in
   let read path =
-    let seen = ref [] and files = Kept_program.files_beside path in
-    let read = Kept_program.noted seen in
-    (match read path with
-    | Ok text -> ( match Files.program ~read path text with Ok _, _ -> () | Error ((_, why) :: _), _ -> failwith why | Error [], _ -> failwith "refused")
+    let seen = ref [] in
+    let disk = Kept_program.noted seen in
+    (match disk.read path with
+    | Ok text -> ( match Files.program ~disk ~read:disk.read path text with Ok _, _ -> () | Error ((_, why) :: _), _ -> failwith why | Error [], _ -> failwith "refused")
     | Error why -> failwith why);
-    (files, !seen)
+    !seen
   in
   Build.write_file program "the program";
-  let keep ?(still = true) path = let files, seen = read path in Kept_program.keep ~setup:"setup" ~files ~still:(fun () -> still) path seen program in
+  let keep ?(still = true) path = let seen = read path in Kept_program.keep ~setup:"setup" ~still:(fun () -> still) path seen program in
   let found ?(setup = "setup") path =
     match Kept_program.find ~setup path with
     | None -> "new"
@@ -62,6 +62,76 @@ let work () =
   change "a file that is no program" (write (Filename.concat src "notes.txt") "a") "kept";
   change "the package" (write manifest "[package]\nname = \"other\"\n") "new";
   change "no package" (fun () -> Sys.remove manifest) "new";
+  (* What a package has that it uses, and what a package has that this one uses, counts as much as its own files. *)
+  let tools = Filename.concat folder "tools" and deep = Filename.concat folder "deep" in
+  let lib = Filename.concat tools "src/lib.tes" and inner = Filename.concat tools "src/inner.tes" and deep_lib = Filename.concat deep "src/lib.tes" in
+  let permissions = Filename.concat package Manifest.permissions_file in
+  let good_package = good in
+  let good () =
+    good_package ();
+    List.iter (fun one -> Build.make_folder (Filename.concat one "src")) [ tools; deep ];
+    Build.write_file manifest "[package]\nname = \"whole\"\n[dependencies]\ntools = { path = \"../tools\" }\n";
+    Build.write_file (Filename.concat tools "tessera.toml") "[package]\nname = \"tools\"\n[dependencies]\ndeep = { path = \"../deep\" }\n";
+    Build.write_file (Filename.concat deep "tessera.toml") "[package]\nname = \"deep\"\n";
+    Build.write_file main "main(input: String) → String ← f\"{self.other.n + tools.three}\\n\"\n";
+    Build.write_file lib "pub three ← self.inner.two + deep.one\nleft(w: Width) → I64 ← w.n\n";
+    Build.write_file inner "pub two ← 2\npub type Width ← ⟨n: I64⟩\n";
+    Build.write_file deep_lib "pub one ← 1\n";
+    if Sys.file_exists permissions then Sys.remove permissions
+  in
+  let change name work wanted = good (); keep main; let first = found main in work (); check name ~got:(first ^ " " ^ found main) ~wanted:("kept " ^ wanted) in
+  change "with packages" ignore "kept";
+  change "lib.tes of a package" (write lib "pub three ← 4\n") "new";
+  change "another file of a package" (write inner "pub two ← 3\npub type Width ← ⟨n: I64⟩\n") "new";
+  change "the package of a package" (write deep_lib "pub one ← 5\n") "new";
+  change "tessera.toml of a package" (write (Filename.concat tools "tessera.toml") "[package]\nname = \"tools\"\n") "new";
+  change "a permission file where there was none" (write permissions "[nobody]\nuses = [\"net\"]\n") "new";
+  let with_permissions = "[tools]\nuses = [\"net\"]\n" in
+  let kept_with_permissions name work =
+    good (); write permissions with_permissions (); keep main;
+    let first = found main in
+    work (); check name ~got:(first ^ " " ^ found main) ~wanted:"kept new"
+  in
+  kept_with_permissions "less in the permission file" (write permissions "[tools]\nuses = []\n");
+  kept_with_permissions "the permission file is gone" (fun () -> Sys.remove permissions);
+  let second = Filename.concat tools "src/second.tes" in
+  change "one more file in a package, with the same type" (write second "pub type Width ← ⟨a: I64⟩\n") "new";
+  Sys.remove second;
+  change "a package is gone" (fun () -> Sys.rename tools (tools ^ "-away")) "new";
+  Sys.rename (tools ^ "-away") tools;
+  (* The texts stay as they are, but a link leads somewhere else: then ../deep is another folder, or two folders are no longer one package. *)
+  let away = Filename.concat folder "away" in
+  let moved = Filename.concat away "tools" in
+  let copy_deep into text =
+    Build.make_folder (Filename.concat into "src");
+    Build.write_file (Filename.concat into "tessera.toml") "[package]\nname = \"deep\"\n";
+    Build.write_file (Filename.concat into "src/lib.tes") text
+  in
+  let move () = Build.make_folder away; Sys.rename tools moved; Unix.symlink moved tools in
+  let move_back () = Sys.remove tools; Sys.rename moved tools in
+  change "a package has moved, and a link leads there" move "new";
+  move_back ();
+  copy_deep (Filename.concat away "deep") "pub one ← 100\n";
+  change "a package has moved to where its ../deep is another one" move "new";
+  move_back ();
+  let link = Filename.concat folder "deep-link" in
+  Unix.symlink deep link;
+  let good_packages = good in
+  let good () =
+    good_packages ();
+    Build.write_file manifest "[package]\nname = \"whole\"\n[dependencies]\ntools = { path = \"../tools\" }\ndeep = { path = \"../deep-link\" }\n";
+    Build.write_file main "main(input: String) → String ← f\"{self.other.n + tools.three + deep.one}\\n\"\n"
+  in
+  good (); keep main;
+  let first = found main in
+  Sys.remove link;
+  copy_deep (Filename.concat away "deep") "pub one ← 1\n";
+  Unix.symlink (Filename.concat away "deep") link;
+  check "one package has become two" ~got:(first ^ " " ^ found main) ~wanted:"kept new";
+  Sys.remove link;
+  Sys.remove manifest;
+  let good = good_package in
+  let change name work wanted = good (); keep main; let first = found main in work (); check name ~got:(first ^ " " ^ found main) ~wanted:("kept " ^ wanted) in
   (* Whoever reads the pipe gets the same text. *)
   let writer = ref 0 in
   let pipe () =

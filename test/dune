@@ -61,6 +61,8 @@
   both_disks.ml
   (glob_files ../backend/runtime/src/*.rs)
   packages.txt
+  packages_used.txt
+  packages_allowed.txt
   harness.ml
   (glob_files parts/*.ml)
   machine_text.ml

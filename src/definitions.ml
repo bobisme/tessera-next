@@ -564,4 +564,4 @@ let define world names functions ~library definition =
       Records.define_defaults env functions key;
       define_rule env functions key rules pos;
       []
-  | Alias _ | File _ | Type_named _ | Offer _ -> []
+  | Alias _ | File _ | Package _ | Type_named _ | Offer _ -> []

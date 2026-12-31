@@ -1,0 +1,801 @@
+== a program with a package: functions, types, cases, constants, operators, chains
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+shapes = { path = "../shapes" }
+--- app/src/main.tes
+twice(s: shapes.Shape) → shapes.Shape ← shapes.scaled(s, 2)
+area(s: shapes.Shape) → I64 ← match s
+  Dot → 0
+  Box(size) → size.wide × size.high
+sum(a: shapes.Cents, b: shapes.Cents) → String ← f"{a + b}"
+main() → Result Unit IOError
+  uses stdout
+  ← std.io.print(join([f"{area(twice(shapes.Shape.Box(shapes.unit)))}", f"{[shapes.Shape.Dot] → length}", 3 → shapes.square → shapes.scaledBy(2) → area → toText, sum(shapes.cents(1), shapes.cents(2)), shapes.Size.words(shapes.unit)], " "))
+toText(n: I64) → String ← f"{n}"
+--- shapes/tessera.toml
+[package]
+name = "shapes"
+--- shapes/src/lib.tes
+pub Shape
+pub Size
+pub Cents
+pub self.make.square
+pub self.make.unit
+pub self.make.scaled
+pub cents(n: I64) → Cents ← self.make.ofCents(n)
+pub scaledBy(s: Shape, k: I64) → Shape ← self.make.scaled(s, k)
+--- shapes/src/make.tes
+pub type Size ← ⟨wide: I64, high: I64⟩
+  pub words(s: Size) → String ← f"{s.wide}x{s.high}"
+pub type Shape ← Dot | Box(Size)
+pub opaque type Cents ← Cents(I64)
+  Cents(a) + Cents(b) ← Cents(a + b)
+  f"{Cents(n)}" ← f"{n} ct"
+pub ofCents(n: I64) → Cents ← Cents(n)
+pub unit: Size ← ⟨wide: 1, high: 1⟩
+pub square(n: I64) → Shape ← Box(⟨wide: n, high: n⟩)
+pub scaled(s: Shape, k: I64) → Shape ← match s
+  Dot → Dot
+  Box(size) → Box(⟨wide: k × size.wide, high: k × size.high⟩)
+test "of the package, which nobody runs here"
+  assert 1 = 2
+-- 4 1 36 3 ct 1x1
+
+== one package that two others need, once through a link, is one package
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+left = { path = "../left" }
+right = { path = "../right" }
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses stdout
+  ← std.io.print(right.shown(left.made(3)))
+--- left/tessera.toml
+[package]
+name = "left"
+[dependencies]
+base = { path = "../base" }
+--- left/src/lib.tes
+pub made(n: I64) → base.Held ← base.Held.Held(n)
+--- right/tessera.toml
+[package]
+name = "right"
+[dependencies]
+base = { path = "../link" }
+--- right/src/lib.tes
+pub shown(held: base.Held) → String ← match held
+  Held(n) → f"held {n}"
+--- base/tessera.toml
+[package]
+name = "base"
+--- base/src/lib.tes
+pub type Held ← Held(I64)
+--- link → base
+-- held 3
+
+== two packages with the same type name have two types
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+left = { path = "../left" }
+right = { path = "../right" }
+--- app/src/main.tes
+f(t: left.Table) → right.Table ← t
+g(t: left.Table) → I64 ← right.rows(t)
+--- left/tessera.toml
+[package]
+name = "left"
+--- left/src/lib.tes
+pub type Table ← ⟨rows: I64⟩
+--- right/tessera.toml
+[package]
+name = "right"
+--- right/src/lib.tes
+pub type Table ← ⟨rows: I64⟩
+pub rows(t: Table) → I64 ← t.rows
+-- app/src/main.tes:1:34: expected right.Table, got left.Table
+-- app/src/main.tes:2:37: expected right.Table, got left.Table
+
+== files, functions and types of the program and of a package with the same names
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+other = { path = "../other" }
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses stdout
+  ← std.io.print(f"{self.paths.name()} {other.name()} {rows(⟨rows: 1⟩)}")
+type Table ← ⟨rows: I64⟩
+rows(t: Table) → I64 ← t.rows
+--- app/src/paths.tes
+pub name() → String ← "mine"
+--- other/tessera.toml
+[package]
+name = "other"
+--- other/src/lib.tes
+pub name() → String ← self.paths.name()
+--- other/src/paths.tes
+pub name() → String ← "theirs"
+type Table ← ⟨rows: I64⟩
+-- mine theirs 1
+
+== a value with the name of a package is that value
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+other = { path = "../other" }
+--- app/src/main.tes
+type Row ← ⟨name: String⟩
+f(other: Row) → String ← other.name
+main() → Result Unit IOError
+  uses stdout
+  ← std.io.print(f(⟨name: "mine"⟩))
+--- other/tessera.toml
+[package]
+name = "other"
+--- other/src/lib.tes
+pub name() → String ← "theirs"
+-- mine
+
+== but nothing else in the file has it
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+other = { path = "../other" }
+--- app/src/main.tes
+other(n: I64) → I64 ← n
+main() → Result Unit IOError
+  uses stdout
+  ← std.io.print(other.name())
+--- other/tessera.toml
+[package]
+name = "other"
+--- other/src/lib.tes
+pub name() → String ← "theirs"
+-- app/src/main.tes:1:1: other is a package that this file uses, so nothing else in it has this name
+
+== what lib.tes does not offer
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+other = { path = "../other" }
+--- app/src/main.tes
+a() → I64 ← other.hidden()
+b() → I64 ← other.inner()
+c(t: other.Inner) → I64 ← 1
+d() → I64 ← self.inner.inner()
+--- other/tessera.toml
+[package]
+name = "other"
+--- other/src/lib.tes
+hidden() → I64 ← 1
+pub shown() → I64 ← hidden() + self.inner.inner()
+--- other/src/inner.tes
+pub type Inner ← ⟨n: I64⟩
+pub inner() → I64 ← 1
+-- app/src/main.tes:4:13: cannot read the file of self.inner: app/src/inner.tes: No such file or directory
+
+== the same, without the file that is not there
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+other = { path = "../other" }
+--- app/src/main.tes
+a() → I64 ← other.hidden()
+b() → I64 ← other.inner()
+c(t: other.Inner) → I64 ← 1
+--- other/tessera.toml
+[package]
+name = "other"
+--- other/src/lib.tes
+hidden() → I64 ← 1
+pub shown() → I64 ← hidden() + self.inner.inner()
+--- other/src/inner.tes
+pub type Inner ← ⟨n: I64⟩
+pub inner() → I64 ← 1
+-- app/src/main.tes:3:6: the package other offers no type Inner; all that it offers stands in its src/lib.tes
+
+== a package of a package has no name in the program
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+other = { path = "../other" }
+--- app/src/main.tes
+a() → I64 ← base.one() + other.two()
+--- other/tessera.toml
+[package]
+name = "other"
+[dependencies]
+base = { path = "../base" }
+--- other/src/lib.tes
+pub two() → I64 ← 2 × base.one()
+--- base/tessera.toml
+[package]
+name = "base"
+--- base/src/lib.tes
+pub one() → I64 ← 1
+-- app/src/main.tes:1:13: there is no value base; for a file of your own write self.base.one
+
+== a type that shows in what is offered has to be offered: function, field, case, constant, second name, below a type
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+other = { path = "../other" }
+--- app/src/main.tes
+a() → I64 ← length(other.all())
+--- other/tessera.toml
+[package]
+name = "other"
+--- other/src/lib.tes
+pub self.inner.all
+pub Outer
+pub Way
+pub self.inner.none
+pub Rows
+pub Open
+pub Closed
+--- other/src/inner.tes
+pub type Inner ← ⟨n: I64⟩
+pub all() → Array Inner ← []
+pub type Outer ← ⟨inner: Option Inner⟩
+pub type Way ← Up | To(Inner)
+pub none ← [Inner⟨n: 1⟩]
+pub type Rows ← Array Inner
+pub type Open ← ⟨n: I64⟩
+  pub inner(o: Open) → Inner ← ⟨n: o.n⟩
+  own(o: Open) → Inner ← ⟨n: o.n⟩
+pub opaque type Closed ← Closed(Inner)
+-- other/src/lib.tes:1:1: this package offers all, but not the type Inner in it, so others could not name that; write pub Inner in lib.tes, too
+-- other/src/lib.tes:2:1: this package offers Outer, but not the type Inner in it, so others could not name that; write pub Inner in lib.tes, too
+-- other/src/lib.tes:3:1: this package offers Way, but not the type Inner in it, so others could not name that; write pub Inner in lib.tes, too
+-- other/src/lib.tes:4:1: this package offers none, but not the type Inner in it, so others could not name that; write pub Inner in lib.tes, too
+-- other/src/lib.tes:5:1: this package offers Rows, but not the type Inner in it, so others could not name that; write pub Inner in lib.tes, too
+-- other/src/lib.tes:6:1: this package offers Open.inner, but not the type Inner in it, so others could not name that; write pub Inner in lib.tes, too
+
+== a mistake in a package stands in its file, with its own words
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+other = { path = "../other" }
+--- app/src/main.tes
+a() → I64 ← other.one(other.zero)
+--- other/tessera.toml
+[package]
+name = "other"
+--- other/src/lib.tes
+pub type Inner ← ⟨n: I64⟩
+pub zero: Inner ← ⟨n: 0⟩
+pub one(i: Inner) → I64 ← i
+-- other/src/lib.tes:3:27: expected I64, got Inner
+
+== an opaque type of a package
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+money = { path = "../money" }
+--- app/src/main.tes
+a() → money.Cents ← money.Cents(3)
+b(c: money.Cents) → I64 ← match c
+  Cents(n) → n
+c() → money.Cents ← "x"
+d(c: money.Cents) → I64 ← c.n
+--- money/tessera.toml
+[package]
+name = "money"
+--- money/src/lib.tes
+pub opaque type Cents ← Cents(I64)
+pub ofCents(n: I64) → Cents ← Cents(n)
+-- app/src/main.tes:1:21: money.Cents is opaque: only the package money knows what is in it; money.ofCents(…) gives one
+-- app/src/main.tes:3:3: money.Cents is opaque: only the package money knows what is in it
+-- app/src/main.tes:4:21: expected money.Cents, got String
+-- app/src/main.tes:5:28: money.Cents is opaque: only the package money knows what is in it, so .n is not known here; a function is called as n(value)
+
+== a record of a package without a hint, and cases with their type
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+shapes = { path = "../shapes" }
+--- app/src/main.tes
+a() → I64 ← ⟨wide: 1, high: 2⟩.wide
+b() → Bool ← shapes.Shape.Dot = shapes.Shape.Round
+c() → shapes.Shape ← shapes.Dot
+d ← Dot
+--- shapes/tessera.toml
+[package]
+name = "shapes"
+--- shapes/src/lib.tes
+pub type Size ← ⟨wide: I64, high: I64⟩
+pub type Shape ← Dot | Box(Size)
+-- app/src/main.tes:1:13: no record type of this file has just these fields; write shapes.Size⟨wide: …, high: …⟩
+-- app/src/main.tes:2:33: shapes.Shape has no case Round; its cases are Dot and Box
+-- app/src/main.tes:3:22: write Dot: the type that is wanted is known here
+-- app/src/main.tes:4:5: nothing here says the type of this case; write shapes.Shape.Dot
+
+== another name than the package has
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+form = { path = "../shapes" }
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses stdout
+  ← std.io.print("x")
+--- shapes/tessera.toml
+[package]
+name = "shapes"
+--- shapes/src/lib.tes
+a ← 1
+-- app/tessera.toml:4:1: the package in ../shapes is called shapes, so write shapes = { path = "../shapes" }
+
+== two folders with one name, and who wants which
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+util = { path = "../util" }
+left = { path = "../left" }
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses stdout
+  ← std.io.print("x")
+--- left/tessera.toml
+[package]
+name = "left"
+[dependencies]
+util = { path = "more/util" }
+--- left/src/lib.tes
+a ← 1
+--- left/more/util/tessera.toml
+[package]
+name = "util"
+--- left/more/util/src/lib.tes
+a ← 1
+--- util/tessera.toml
+[package]
+name = "util"
+--- util/src/lib.tes
+a ← 1
+-- left/tessera.toml:4:1: a program can have only one package called util: app wants the one in util, and left wants the one in left/more/util
+
+== a package with the name of the program
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+app = { path = "../other" }
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses stdout
+  ← std.io.print("x")
+--- other/tessera.toml
+[package]
+name = "app"
+--- other/src/lib.tes
+a ← 1
+-- app/tessera.toml:4:1: a program can have only one package called app: the program itself is one, in app, and app wants the one in other
+
+== packages in a circle, and one that wants itself
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+left = { path = "../left" }
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses stdout
+  ← std.io.print("x")
+--- left/tessera.toml
+[package]
+name = "left"
+[dependencies]
+right = { path = "../right" }
+--- left/src/lib.tes
+a ← 1
+--- right/tessera.toml
+[package]
+name = "right"
+[dependencies]
+left = { path = "../left" }
+--- right/src/lib.tes
+a ← 1
+-- right/tessera.toml:4:1: packages cannot need each other in a circle: left → right → left
+
+== a folder that is not there
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+left = { path = "../left" }
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses stdout
+  ← std.io.print("x")
+-- app/tessera.toml:4:1: there is no folder app/../left for the package left
+
+== a folder that is no package
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+left = { path = "../left" }
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses stdout
+  ← std.io.print("x")
+--- left/a.tes
+a ← 1
+-- app/tessera.toml:4:1: left is no package: it has no tessera.toml
+
+== a package without lib.tes
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+left = { path = "../left" }
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses stdout
+  ← std.io.print(left.a)
+--- left/tessera.toml
+[package]
+name = "left"
+--- left/src/main.tes
+a ← 1
+-- app/src/main.tes:3:18: the package left offers nothing, since its src/lib.tes cannot be read: left/src/lib.tes: No such file or directory
+
+== a package that is called lib, and files called lib and main on both sides
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+lib = { path = "../lib" }
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses stdout
+  ← std.io.print(f"{lib.name()} {self.lib.name()}")
+--- app/src/lib.tes
+pub name() → String ← "mine"
+--- lib/tessera.toml
+[package]
+name = "lib"
+--- lib/src/lib.tes
+pub name() → String ← self.main.name()
+--- lib/src/main.tes
+pub name() → String ← "theirs"
+-- theirs mine
+
+== the only case of a type of a package needs the type
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+other = { path = "../other" }
+--- app/src/main.tes
+a ← other.Meters(3)
+b: other.Meters ← Meters(3)
+c(m: other.Meters) → I64 ← other.Meters.long(m)
+d(m: other.Meters) → I64 ← long(m)
+e(m: other.Meters) → other.Meters ← m + Meters(1)
+--- other/tessera.toml
+[package]
+name = "other"
+--- other/src/lib.tes
+pub type Meters ← Meters(I64)
+  Meters(a) + Meters(b) ← Meters(a + b)
+  pub long(m: Meters) → I64 ← match m
+    Meters(n) → n
+-- good
+
+== and without it, where nothing says the type
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+other = { path = "../other" }
+--- app/src/main.tes
+a ← Meters(3)
+--- other/tessera.toml
+[package]
+name = "other"
+--- other/src/lib.tes
+pub type Meters ← Meters(I64)
+-- app/src/main.tes:1:5: there is no case Meters
+
+== a file that names a package
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+other = { path = "../other" }
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses stdout
+  ← std.io.print(self.part.name())
+--- app/src/part.tes
+pub name() → String ← other.name()
+--- other/tessera.toml
+[package]
+name = "other"
+--- other/src/lib.tes
+pub name() → String ← "theirs"
+-- theirs
+
+== the same file, where tessera.toml does not list the package
+--- app/tessera.toml
+[package]
+name = "app"
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses stdout
+  ← std.io.print(self.part.name())
+--- app/src/part.tes
+pub name() → String ← other.name()
+--- other/tessera.toml
+[package]
+name = "other"
+--- other/src/lib.tes
+pub name() → String ← "theirs"
+-- app/src/part.tes:1:23: there is no value other; for a file of your own write self.other.name
+
+== how values look in a text does not say whose package it is
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+p = { path = "../p" }
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses stdout
+  ← std.io.print(p.show())
+--- p/tessera.toml
+[package]
+name = "p"
+--- p/src/lib.tes
+pub show() → String ← join([f"{self.money.of(3)}", f"{[Some(self.money.of(3))]}", f"{self.money.row}", f"{self.money.way}", self.money.failed(1), self.money.failed(2), self.money.read("{}")], "; ")
+--- p/src/money.tes
+pub opaque type Cents ← Cents(I64)
+pub of(n: I64) → Cents ← Cents(n)
+pub type Row ← ⟨way: Way, all: Array Way⟩
+pub type Way ← Up | To(I64)
+pub row: Row ← ⟨way: To(1), all: [Up]⟩
+pub way ← Way.To(2)
+type One ← One(I64) | Two
+type Other ← Other | More
+fails(n: I64) → Result I64 (One | Other) ← if n = 1 then Err(One.One(1)) else Err(Other.More)
+pub failed(n: I64) → String ← f"{fails(n)}"
+pub read(text: String) → String ← match Row.fromJson(text)
+  Ok(_) → "good"
+  Err(why) → f"{why}"
+-- Cents(…); [Some(Cents(…))]; ⟨way: To(1), all: [Up]⟩; To(2); Err(One(1)); Err(More); way: missing
+
+== a program with a lib.tes of its own is no package that offers something
+--- app/tessera.toml
+[package]
+name = "app"
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses stdout
+  ← std.io.print(f"{self.lib.a()}")
+--- app/src/lib.tes
+pub a() → Inner ← Inner.Inner(1)
+--- app/src/inner.tes
+pub type Inner ← Inner(I64)
+-- Inner(1)
+
+== names that are not there or have no pub, in and outside of a package
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+p = { path = "../p" }
+--- app/src/main.tes
+a(t: p.T) → I64 ← p.T.secret(t)
+b(t: p.T) → I64 ← t → secret
+--- p/tessera.toml
+[package]
+name = "p"
+--- p/src/lib.tes
+pub type T ← ⟨n: I64⟩
+  secret(t: T) → I64 ← t.n
+-- app/src/main.tes:1:19: p.T.secret has no pub in lib.tes of the package p, so other files cannot use it
+-- app/src/main.tes:2:23: p.T.secret has no pub in lib.tes of the package p, so other files cannot use it
+
+== the same between two files of the package
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+p = { path = "../p" }
+--- app/src/main.tes
+a(t: p.T) → I64 ← 1
+--- p/tessera.toml
+[package]
+name = "p"
+--- p/src/lib.tes
+pub T
+a() → I64 ← self.x.zz()
+b() → I64 ← self.x.own()
+c() → I64 ← self.x.secret(⟨n: 1⟩)
+d(t: T) → I64 ← T.secret(t)
+--- p/src/x.tes
+pub type T ← ⟨n: I64⟩
+  secret(t: T) → I64 ← t.n
+own() → I64 ← 1
+-- p/src/lib.tes:2:13: there is no value zz in x.tes
+-- p/src/lib.tes:3:13: own has no pub in x.tes, so other files cannot use it
+-- p/src/lib.tes:4:13: secret stands below a type in x.tes; with its full name it is T.secret
+-- p/src/lib.tes:5:17: T.secret has no pub in x.tes of the package p, so other files cannot use it
+
+== a package with the name of a module: only std in front means the library
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+fs = { path = "../fs" }
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses stdout, fs.read
+  ← std.io.print(if fs.readText("x") is Ok(_) then "a" else "b")
+--- fs/tessera.toml
+[package]
+name = "fs"
+--- fs/src/lib.tes
+pub zz() → I64 ← 1
+-- app/src/main.tes:3:21: the package fs offers no value readText; all that it offers stands in its src/lib.tes
+
+== and the effects are still those of the library
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+fs = { path = "../fs" }
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses fs.read, stdout
+  ← std.io.print(if std.fs.readText("x") is Ok(_) then "a" else f"{fs.zz()}")
+--- fs/tessera.toml
+[package]
+name = "fs"
+--- fs/src/lib.tes
+pub zz() → I64 ← 1
+-- 1
+
+== an effect with the name of a package does not bring that package in
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+fs = { path = "../fs" }
+--- app/src/main.tes
+main() → Result Unit IOError
+  uses fs.read, stdout
+  ← std.io.print(if std.fs.readText("x") is Ok(_) then "a" else "b")
+--- fs/tessera.toml
+[package]
+name = "fs"
+--- fs/src/lib.tes
+pub zz() → I64 ← "no number"
+-- b
+
+== a name that a package does not offer: where the whole name begins
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+p = { path = "../p" }
+--- app/src/main.tes
+a() → I64 ← p.zz()
+--- p/tessera.toml
+[package]
+name = "p"
+--- p/src/lib.tes
+pub h(n: I64) → I64
+  requires n > 3
+  ← n
+-- app/src/main.tes:1:13: the package p offers no value zz; all that it offers stands in its src/lib.tes
+
+== a broken promise of a package: where the whole name begins
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+p = { path = "../p" }
+--- app/src/main.tes
+a() → I64 ← p.h(1)
+--- p/tessera.toml
+[package]
+name = "p"
+--- p/src/lib.tes
+pub h(n: I64) → I64
+  requires n > 3
+  ← n
+-- app/src/main.tes:1:13: h requires n > 3, but n = 1
+
+== an old line with use for a package
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+p = { path = "../p" }
+--- app/src/main.tes
+use p (T, f)
+a() → I64 ← 1
+--- p/tessera.toml
+[package]
+name = "p"
+--- p/src/lib.tes
+pub type T ← ⟨n: I64⟩
+pub f() → I64 ← 1
+-- app/src/main.tes:1:1: there are no lines with use; what the package p offers has its full name wherever it is used, p.T, p.f
+
+== the same for all of it
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+p = { path = "../p" }
+--- app/src/main.tes
+use p
+a() → I64 ← 1
+--- p/tessera.toml
+[package]
+name = "p"
+--- p/src/lib.tes
+pub f() → I64 ← 1
+-- app/src/main.tes:1:1: there are no lines with use; what the package p offers has its full name wherever it is used, p.…
+
+== the make of a type of a package, beside a type of one's own with this name
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+p = { path = "../p" }
+--- app/src/main.tes
+type S ← ⟨n: I64⟩
+  requires n > 5
+a(n: I64) → p.S ← p.S⟨n⟩
+--- p/tessera.toml
+[package]
+name = "p"
+--- p/src/lib.tes
+pub type S ← ⟨n: I64⟩
+  requires n > 0
+-- app/src/main.tes:3:19: S requires n > 0; nothing says that this is so here. Write p.S.make(⟨…⟩), which gives a Result, or compare in front of this, with an if or a guard
+
+== an effect that comes from another file of the package
+--- app/tessera.toml
+[package]
+name = "app"
+[dependencies]
+p = { path = "../p" }
+--- app/src/main.tes
+a() → String ← p.f()
+--- p/tessera.toml
+[package]
+name = "p"
+--- p/src/lib.tes
+pub f() → String ← "a"
+i() → Result Unit IOError ← self.x.w()
+j() → Result Unit IOError ← i()
+--- p/src/x.tes
+pub w() → Result Unit IOError
+  uses fs.write
+  ← std.fs.writeText("a", "b")
+-- p/src/lib.tes:2:29: self.x.w uses fs.write, so i does too; its signature needs 'uses fs.write'
+-- p/src/lib.tes:3:29: i uses fs.write, so j does too; its signature needs 'uses fs.write'

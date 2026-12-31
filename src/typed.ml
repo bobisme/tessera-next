@@ -275,6 +275,7 @@ type program = {
   constants : (string, expr) Hashtbl.t;
   tests : test list;
   file : string; (* the one that the compiler was given, as in the positions *)
+  packages : (string * string) list; (* those that it uses, each with the folder of its files, as in the positions *)
 }
 
 (* The same as a built program has it: see `built`. A plain record outside of its type was proven to keep the rule. But where the rule calls a function, or can stop, the proof
@@ -391,7 +392,12 @@ let around_text program ty =
 
 (* The file of this place as it stands in the names of types: "" for the one that the compiler was given. *)
 let file_of (program : program) (pos : Place.pos) =
-  if pos.file = program.file then "" else if pos.file = "library" then "the library" else Filename.remove_extension (Filename.basename pos.file)
+  if pos.file = program.file then "" else if pos.file = "library" then "the library"
+  else
+    let own = Filename.remove_extension (Filename.basename pos.file) in
+    match if program.packages = [] then None else List.find_opt (fun (_, folder) -> String.starts_with ~prefix:folder pos.file) program.packages with
+    | Some (package, _) -> in_package package own
+    | None -> own
 
 (* An opaque type without a text of its own shows only its name in other files. `from`: the file with the f-string, None: somebody who may see all. *)
 let hides_text program from ty =
@@ -399,6 +405,7 @@ let hides_text program from ty =
   | Con (name, _), Some file -> is_opaque program.types name && fst (split_file name) <> file && own_text program ty = None
   | _ -> false
 
+(* A value of the program, so nobody's package stands in it: the tests of a package have to hold for those who use it. *)
 let hidden_text ty = match look ty with Con (name, _) -> plain name ^ "(…)" | _ -> ""
 
 (* The same for its random values: a Date has to be a day that exists. *)

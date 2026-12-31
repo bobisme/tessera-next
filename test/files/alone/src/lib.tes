@@ -1,6 +1,7 @@
 # What others may use.
 
 pub Shape
+pub Point
 pub self.shapes.area
 
 ## The area of a round field.

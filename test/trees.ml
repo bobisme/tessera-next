@@ -149,6 +149,7 @@ let of_definition definition =
       make pos ("rows " ^ name) (List.map row rows)
   | File { file; pos } -> make pos ("names in " ^ quoted file) []
   | Type_named { name; pos; _ } -> make pos ("named " ^ name) []
+  | Package { name; pos } -> make pos ("package " ^ name) []
   | Offer { file; name; pos } -> make pos (words ("offer" :: Option.to_list file @ [ name ])) []
   | BlockTest { name; body; pos } -> make pos ("test " ^ quoted name) (List.map of_statement body)
   | Property { name; draws; body; pos } -> make pos ("property " ^ quoted name) (List.map (typed "draw") draws @ List.map of_statement body)

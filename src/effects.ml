@@ -78,6 +78,7 @@ and one = {
   written : (string * pos) list option; (* the same as it stands behind `uses`; None: the compiler has made this function *)
   body : mentions option; (* None: the runtime has it *)
   conditions : mentions list;
+  starts : (string option * pos) list; (* the programs of the system that it starts, by the text in the call; None: no text stands there *)
   given : (string option * pos) list; (* where it calls a function that it has got, None, or hands one to this function *)
 }
 
@@ -98,9 +99,21 @@ let rec summary ?(library : (string, T.func) Hashtbl.t = Hashtbl.create 1) ~(tab
   let written = Hashtbl.create 64 in
   List.iter (fun (id, uses) -> Hashtbl.replace written id uses) definitions;
   let holds = holds_function table in
+  let starts e =
+    let found = ref [] in
+    let is_start id = id = "process.run" || id = "process.lines" in
+    let rec go (e : T.expr) =
+      match e.e with
+      | Call ({ e = Global (id, _); pos; _ }, ({ e = Text program; _ } :: _ as arguments)) when is_start id -> found := (Some program, pos) :: !found; List.iter go arguments
+      | Global (id, _) when is_start id -> found := (None, e.pos) :: !found
+      | _ -> List.iter go (T.children e)
+    in
+    go e;
+    List.rev !found
+  in
   let one id (f : T.func) found =
     let given = if List.exists (fun (_, ty) -> holds ty) f.params then given ~library ~holds f else [] in
-    { id; at = f.at; says = f.uses; written = Hashtbl.find_opt written id; body = Option.map mentions (T.the_body f); conditions = List.map mentions (T.conditions f); given } :: found
+    { id; at = f.at; says = f.uses; written = Hashtbl.find_opt written id; body = Option.map mentions (T.the_body f); conditions = List.map mentions (T.conditions f); starts = Option.fold ~none:[] ~some:starts (T.the_body f); given } :: found
   in
   let rec makes (e : T.expr) = (match e.e with Product _ -> Rules.has_rule table e.ty 0 | Case (tag, _) -> Rules.has_rule table e.ty tag | Keeps _ -> true | _ -> false) || List.exists makes (T.children e) in
   let ruled () =
@@ -259,10 +272,12 @@ let check_effects (library : (string, T.func) Hashtbl.t) summaries =
   let find id =
     match Hashtbl.find_opt known id with
     | Some one -> one
-    | None -> let f = Hashtbl.find library id in { id; at = f.at; says = f.uses; written = None; body = None; conditions = []; given = [] }
+    | None -> let f = Hashtbl.find library id in { id; at = f.at; says = f.uses; written = None; body = None; conditions = []; starts = []; given = [] }
   in
   (* The name of a function, for a message about this place. *)
-  let short (pos : pos) id = short ~file:(if (find id).at.file = pos.file then fst (split_file id) else "") id in
+  let files = Hashtbl.create 16 in
+  Hashtbl.iter (fun id (one : one) -> if one.written <> None then Hashtbl.replace files one.at.file (fst (split_file id))) known;
+  let short (pos : pos) id = short ~file:(Option.value (Hashtbl.find_opt files pos.file) ~default:"") id in
   let list some = String.concat ", " (List.filter (fun one -> List.mem one some) effects) in
   let own =
     List.concat_map

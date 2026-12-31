@@ -15,6 +15,7 @@ let check_library text =
       table = Hashtbl.create 32;
       library = new_names ();
       program = new_names ();
+      offers = new_names ();
       sources = Hashtbl.create 16;
       done_constants = Hashtbl.create 16;
       open_constants = ref [];
@@ -116,6 +117,7 @@ let let_through : (pos * string) list ref option ref = ref None
 
 type source = {
   name : string; (* report for report.tes, or "" for the one that the compiler was given *)
+  is_lib : bool; (* it says what its package offers *)
   path : string;
   text : string; (* its digest *)
   uses : string list; (* files of the program *)
@@ -128,7 +130,7 @@ type source = {
 
 (* A program of one file, of which nothing is kept. *)
 let single path definitions =
-  { name = ""; path; text = ""; uses = []; alone = []; definitions = Lazy.from_val definitions; outline = Lazy.from_val definitions; signatures = Lazy.from_val ""; key = Lazy.from_val None }
+  { name = ""; is_lib = false; path; text = ""; uses = []; alone = []; definitions = Lazy.from_val definitions; outline = Lazy.from_val definitions; signatures = Lazy.from_val ""; key = Lazy.from_val None }
 
 (* What is known of one file without mistakes: kept from another time, or found out now. *)
 type known = { source : source; mutable facts : Kept.facts; effects : Effects.summary Lazy.t; rest : Kept.rest Lazy.t; mutable changed : bool (* since it was kept *); fresh : bool }
@@ -137,7 +139,7 @@ type known = { source : source; mutable facts : Kept.facts; effects : Effects.su
 let first_local = 100_000
 
 (* `reuse`: also what is kept. `whole`: with the functions and tests of files that are the same as before. *)
-let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~on_unused ~file sources =
+let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~on_unused ~packages ~rights ~file sources =
   let checked, library_functions = Lazy.force !library_now in
   ignore (Unused.take ());
   T.some_kept := false;
@@ -153,6 +155,7 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~on_unused ~file sources =
       closed = Hashtbl.create 16;
       file = "";
       program = new_names ();
+      offers = new_names ();
       files = Hashtbl.create 4;
       alone = Hashtbl.create 4;
       below = Hashtbl.create 16;
@@ -199,13 +202,13 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~on_unused ~file sources =
     if not (fresh || Hashtbl.mem needed source.name) then None
     else
       let world =
-        { shared with file = source.name; program = new_names (); files = Hashtbl.create 4; alone = Hashtbl.create 4; has_owners = Hashtbl.create 8; reaches = Below.start numbers source.name; seen_fields = ref None; all_fields = ref None }
+        { shared with file = source.name; program = new_names (); offers = new_names (); files = Hashtbl.create 4; alone = Hashtbl.create 4; has_owners = Hashtbl.create 8; reaches = Below.start numbers source.name; seen_fields = ref None; all_fields = ref None }
       in
       let definitions = Lazy.force (if fresh then source.definitions else source.outline) in
       made_kinds := [];
       (* Nothing is known of what a file with a mistake in its names offers, so nothing is said about those that use it. *)
       let sure = not (List.exists (Hashtbl.mem failed) source.uses) in
-      match if sure then declare ~others ~alone:source.alone world world.program ~library:false definitions with
+      match if sure then declare ~is_lib:source.is_lib ~others ~alone:source.alone world world.program ~library:false definitions with
       | () when sure ->
           Hashtbl.replace others source.name world;
           if fresh then Some (source, world, definitions, !made_kinds) else None
@@ -251,9 +254,18 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~on_unused ~file sources =
           failed (pos, too_many_hints)
     in
     let tests = List.concat_map one definitions in
-    (source, own, uses_of world ~library:false definitions, tests, !made_kinds, !good)
+    ((source, own, uses_of world ~library:false definitions, tests, !made_kinds, !good), if source.is_lib && !good then Some (world, definitions) else None)
   in
   let defined = List.map define_file (List.filter_map declared sources) in
+  (* All of them together, so that what stands below types is sorted once. *)
+  let below = lazy (Offered.below_types shared.below) in
+  let offered ((source, own, uses, tests, kinds, good), lib) =
+    let found = match lib with Some (world, definitions) -> Offered.check world ~below:(Lazy.force below) definitions | None -> [] in
+    if found <> [] then serious := true;
+    List.iter note found;
+    (source, own, uses, tests, kinds, good && found = [])
+  in
+  let defined = List.map offered defined in
   let has_rules = lazy (Rules.any_rules shared.table) in
   (* ---- what is known of the new ones ---- *)
   (* Of each file, by the name of the file in front of a name. *)
@@ -323,7 +335,7 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~on_unused ~file sources =
     List.iter (fun one -> List.iter (fun id -> Hashtbl.replace limited id ()) one.facts.limited) all;
     (* With all functions that code of this file can get to: they stand in the files below it. Each file is gone through once, whoever asks, and all get the same
        program: the evaluator keeps what it has made ready for one. *)
-    let gone = Hashtbl.create 64 and program = { T.types = shared.table; functions; constants = shared.done_constants; tests = []; file } in
+    let gone = Hashtbl.create 64 and program = { T.types = shared.table; functions; constants = shared.done_constants; tests = []; file; packages } in
     let to_run one =
       let rec go name =
         if not (Hashtbl.mem gone name) then (
@@ -418,7 +430,8 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~on_unused ~file sources =
       if List.for_all Fun.id (List.map is_signed all) then ([], Effects.unused library_functions (List.map (fun one -> one.facts.effectful) all))
       else Effects.check_effects library_functions (List.map (fun one -> Lazy.force one.effects) all)
     in
-    (match effects @ broken with
+    let refused = match rights with Some rights when effects = [] -> Permissions.check ~rights ~library:says (List.map (fun one -> Lazy.force one.effects) all) | _ -> [] in
+    (match effects @ refused @ broken with
     | [] -> ()
     | found -> mistakes := List.rev (List.sort compare (found @ !mistakes)));
     (* Only `tessera check` asks. *)
@@ -445,10 +458,12 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~on_unused ~file sources =
           one.changed <- true;
           found
     in
+    (* What a package could do better is told to its owner. *)
+    let all = List.filter (fun one -> fst (split_package one.source.name) = "") all in
     if !mistakes = [] then (
       Option.iter (fun on_call -> List.iter (fun one -> List.iter on_call (calls one)) all) on_call;
       Option.iter (fun on_dropped -> List.iter (fun one -> List.iter on_dropped (dropped one)) all) on_dropped;
-      Option.iter (fun on_unused -> List.iter on_unused (Lazy.force unused)) on_unused));
+      Option.iter (fun on_unused -> List.iter (fun (one : Effects.unused) -> if List.exists (fun known -> known.source.path = one.at.file) all then on_unused one) (Lazy.force unused)) on_unused));
   (* Each file without mistakes is kept, also if there are some in others. *)
   let save one key =
     if one.fresh then (
@@ -460,11 +475,11 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~on_unused ~file sources =
   if !mistakes <> [] then Error (List.rev !mistakes)
   else
     let tests = List.concat_map (fun one -> if whole || one.fresh then (Lazy.force one.rest).tests else []) all in
-    Ok { T.types = shared.table; functions; constants = shared.done_constants; tests; file }
+    Ok { T.types = shared.table; functions; constants = shared.done_constants; tests; file; packages }
 
 (* The files of a program, each behind those that it uses; `file` is the path of the last one, that the compiler was given. All
    mistakes, one for each definition. Not `whole`: only whether there are mistakes; the program lacks what is the same as before. *)
-let program ?(helpers = false) ?(whole = true) ?on_call ?on_dropped ?on_unused ~file sources =
+let program ?(helpers = false) ?(whole = true) ?on_call ?on_dropped ?on_unused ?(packages = []) ?rights ~file sources =
   (* Handed on at the end, since what is kept can get lost halfway. *)
   let calls = ref [] and dropped = ref [] and unused = ref [] in
   let noted all = Option.map (fun _ one -> all := one :: !all) in
@@ -472,7 +487,7 @@ let program ?(helpers = false) ?(whole = true) ?on_call ?on_dropped ?on_unused ~
     calls := [];
     dropped := [];
     unused := [];
-    check ~reuse ~whole ~helpers ~on_call:(noted calls on_call) ~on_dropped:(noted dropped on_dropped) ~on_unused:(noted unused on_unused) ~file sources
+    check ~reuse ~whole ~helpers ~on_call:(noted calls on_call) ~on_dropped:(noted dropped on_dropped) ~on_unused:(noted unused on_unused) ~packages ~rights ~file sources
   in
   let found = try check true with Kept.Lost -> check false in
   Kept.finish ();

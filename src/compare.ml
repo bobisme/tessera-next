@@ -150,8 +150,8 @@ let digest_of (f : func) =
 (* The functions and constants of a program that are not from the library, with their code. *)
 let parts program =
   let all = Hashtbl.create 256 in
-  Hashtbl.iter (fun id (f : func) -> if f.at.file <> "library" then Hashtbl.replace all id (digest_of f, code_of f)) program.functions;
-  Hashtbl.iter (fun id (value : expr) -> if value.pos.file <> "library" then Hashtbl.replace all id (digest (bare [ value ] []), [ value ])) program.constants;
+  Hashtbl.iter (fun id (f : func) -> if f.at.file <> "library" && package_of id = "" then Hashtbl.replace all id (digest_of f, code_of f)) program.functions;
+  Hashtbl.iter (fun id (value : expr) -> if value.pos.file <> "library" && package_of id = "" then Hashtbl.replace all id (digest (bare [ value ] []), [ value ])) program.constants;
   all
 
 (* ---- types that are not the same in both programs ---- *)
@@ -1132,7 +1132,7 @@ let after_change ?(since = "@") ~keep (program : program) ~texts =
   | [] -> nothing
   | changed -> (
       let read path = match List.assoc_opt (Filename.basename path) changed with Some text -> Ok text | None -> Build.try_read path in
-      match Result.map (fun text -> Files.program ~keep ~package:Manifest.somewhere ~files:(fun () -> Places.files_at ~since (Filename.dirname program.file)) ~read program.file text) (read program.file) with
+      match Result.map (fun text -> Files.program ~keep ~package:(Manifest.of_file program.file) ~files:(fun () -> Places.files_at ~since (Filename.dirname program.file)) ~read program.file text) (read program.file) with
       | Error why -> why ^ "\n"
       | Ok (Error mistakes, _) ->
           let first = match mistakes with ((pos : Syntax.pos), message) :: _ -> Printf.sprintf ": %s:%d: %s" (Filename.basename pos.file) pos.line message | [] -> "" in

@@ -73,7 +73,7 @@ name = "shop"
 name = "blog"
 [dependencies]
 weather = { path = "../weather" }
--- 4:1: packages of others are not built yet
+-- blog 0.1.0 1 weather=../weather
 
 == a name with a sign
 [package]
@@ -161,7 +161,7 @@ name = "bl\u006fg"
 [package]
 name = "blog"
 [dependencies.weather]
--- 3:2: packages of others are not built yet
+-- 3:2: write this below [dependencies], as in weather = { path = "../weather" }
 
 == a key with letters that no key has
 [package]

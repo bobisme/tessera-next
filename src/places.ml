@@ -90,10 +90,10 @@ let functions_of text definitions =
     | TSized (one, _, words) -> typ one ^ "[" ^ words ^ "]"
   in
   let place = function
-    | S.Function { pos; _ } | Constant { pos; _ } | RecordType { pos; _ } | CaseType { pos; _ } | File { pos; _ } | Type_named { pos; _ } | Offer { pos; _ } | Alias { pos; _ } | RowTest { pos; _ } | BlockTest { pos; _ } | Property { pos; _ } -> pos.line
+    | S.Function { pos; _ } | Constant { pos; _ } | RecordType { pos; _ } | CaseType { pos; _ } | File { pos; _ } | Package { pos; _ } | Type_named { pos; _ } | Offer { pos; _ } | Alias { pos; _ } | RowTest { pos; _ } | BlockTest { pos; _ } | Property { pos; _ } -> pos.line
   in
   (* From the line of a definition to that of the next one. *)
-  let starts = List.filter_map (function S.File _ | Type_named _ -> None | one -> Some (place one)) definitions in
+  let starts = List.filter_map (function S.File _ | Package _ | Type_named _ -> None | one -> Some (place one)) definitions in
   let code = Hashtbl.create 64 in
   let add (at, rest) (l : Lexer.lexeme) =
     let at, rest = match rest with next :: rest when next <= l.at.line -> (next, rest) | _ -> (at, rest) in
