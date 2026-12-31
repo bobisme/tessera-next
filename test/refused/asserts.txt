@@ -1,0 +1,80 @@
+== an assert as the last line
+f(n: I64) → I64 ←
+  assert n > 0
+-- 2:3: behind an assert the function goes on, so what it gives stands below it
+
+== an assert behind the ←
+f(n: I64) → I64 ← assert n > 0
+-- 1:19: an assert stands on a line of its own, and what the function gives stands below it
+
+== an assert of no condition
+f(n: I64) → I64 ←
+  assert n
+  n
+-- 2:10: expected Bool, got I64
+
+== in a pipeline, a function of another type
+f(n: I64) → I64 ← n → assert(isEmpty)
+-- 1:30: there is no isEmpty for I64, only for Array, Dict, Set, String
+
+== in a pipeline, a condition
+f(n: I64) → I64 ← n → assert(n > 0)
+-- 1:32: expected I64 → Bool, got Bool
+
+== in a pipeline, without a bracket
+f(n: I64) → I64 ← n → assert
+-- 2:1: behind → assert stands a function in brackets, as in → assert(isSorted)
+
+== in a pipeline, two functions
+isBig(n: I64) → Bool ← n > 9
+f(n: I64) → I64 ← n → assert(isBig, isBig)
+-- 2:21: assert takes one function here, as in → assert(isSorted)
+
+== assert as a value
+f(n: I64) → I64 ← (assert n > 0) + 1
+-- 1:20: expected a value, found assert
+
+== a name behind is, which only a guard gives to the lines below
+f(x: Option I64) → I64 ←
+  assert x is Some(n)
+  n
+-- 3:3: there is no value n
+
+== a name in front of an assert, bound again and forgotten
+f(n: I64) → I64 ←
+  m ← n + 1
+  assert n > 0
+  n
+-- 2:3: nobody uses this m; leave it out, or write _ ← …
+
+== numbers of which nothing is known
+f() → String ← f"{sum([])}"
+-- 1:19: nothing says what numbers these are; give the value in here a name with its type on a line above, as in xs: Array I64 ← []
+
+== the difference of nothing
+f() → String ← f"{[] - []}"
+-- 1:22: nothing says what numbers these are; give the value in here a name with its type on a line above, as in xs: Array I64 ← []
+
+== in a lambda that never runs
+f() → String ← f"{map([], x ↦ x + x)}"
+-- 1:33: nothing says what numbers these are; give the value in here a name with its type on a line above, as in xs: Array I64 ← []
+
+== a Date that is not written out
+use std.date (Date)
+f(d: Date) → Result Date BrokenRule ← Date.make(d)
+-- 2:39: Date.make takes the record written out: Date.make(⟨year, month, day⟩)
+
+== a Date with a field too few
+use std.date (Date)
+f() → Result Date BrokenRule ← Date.make(⟨year: 1, month: 2⟩)
+-- 2:32: Date.make takes the record written out: Date.make(⟨year, month, day⟩)
+
+== Date.make handed on
+use std.date (Date)
+f() → Array (Result Date BrokenRule) ← map([1], Date.make)
+-- 2:49: Date.make takes a record written out, so it stands in a lambda, as in x ↦ Date.make(⟨…⟩)
+
+== a Date without make
+use std.date (Date)
+f() → Date ← ⟨year: 2023, month: 13, day: 1⟩
+-- 2:14: a Date is made with Date.make(⟨year, month, day⟩), which gives an Err if there is no such day, or with Date.parse

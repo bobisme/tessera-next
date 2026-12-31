@@ -79,7 +79,9 @@ isInNumber(c: Rune) → Bool ← isDigit(c) ∨ c = '_'
 
 number(line: Line, start: I64) → Result (Token, I64) Mistake ←
   whole ← skip(line, start, isInNumber)
-  hasFraction ← peek(line, whole) = '.' ∧ isDigit(peek(line, whole + 1))
+  # f(x).0.1 reads part 1 of part 0. In 0..<n the dot in front belongs to the sign.
+  isPart ← start > 0 ∧ peek(line, start - 1) = '.' ∧ ¬(start > 1 ∧ peek(line, start - 2) = '.')
+  hasFraction ← ¬isPart ∧ peek(line, whole) = '.' ∧ isDigit(peek(line, whole + 1))
   mantissa ← if hasFraction then skip(line, whole + 1, isInNumber) else whole
   end ← exponent(line, mantissa)?
   word ← replace(between(line, start, end), "_", "")

@@ -44,7 +44,7 @@ let asked_again (value : expr) = match value.e with Name name -> [ name ] | _ ->
 
 (* Where one of several kinds of errors is wanted, each of them will do. *)
 let rec expr env want (e : expr) : T.expr =
-  let passes = match e.e with If _ | Match _ | Let _ | Line _ | Guard _ -> true | _ -> false in
+  let passes = match e.e with If _ | Match _ | Let _ | Line _ | Holds _ | Guard _ -> true | _ -> false in
   let is_result = match look want with Con ("Result", [ _; bad ]) -> kinds_in env bad <> [] | _ -> false in
   if passes then plain_expr env want e
   else if kinds_in env want <> [] then
@@ -223,6 +223,17 @@ and plain_expr env want (e : expr) : T.expr =
       check_behind inner [ body ];
       make want (T.Let ({ T.p = T.PAny; pty = unit }, line, body))
   | For (target, list, body, guarded) -> for_each env e target list body guarded
+  | Holds (test, words, rest) ->
+      let test = expr env bool test in
+      let rest = expr env want rest in
+      make want (T.If (test, rest, broken env want e.pos ("this does not hold: " ^ words) (shown_in env test)))
+  | Held (value, test, words) ->
+      let value = expr env want value in
+      let test = expr env (Fun ([ value.ty ], bool)) test in
+      let own = made "value" in
+      let it = { value with T.e = T.Local own } in
+      let asked = { T.e = T.Call (test, [ it ]); ty = bool; pos = e.pos } in
+      make value.ty (T.Let ({ T.p = T.PName own; pty = value.ty }, value, make value.ty (T.If (asked, it, broken env value.ty e.pos ("this does not hold: " ^ words) [ ("the value", it) ]))))
   | Guard (test, other, rest) ->
       let returns = match env.returns with Some returns -> returns | None -> error e.pos "a guard ends the function around it, and there is none here; write if … then … else …" in
       tried := true;
@@ -405,6 +416,24 @@ and asked env (e : expr) : T.expr * (string * (string * ty)) list =
       let b, names = asked (bind env before) b in
       (make e bool (T.If (a, b, { b with T.e = T.Bool false })), names @ before)
   | _ -> (expr env bool e, [])
+
+(* Stops, and says what does not hold and with which values, as `requires` does. *)
+and broken env want pos why shown =
+  let text e = { T.e; ty = string; pos } in
+  let library id arguments ty = { T.e = T.Call ({ T.e = T.Global (id, []); ty = Fun (List.map (fun (a : T.expr) -> a.ty) arguments, ty); pos }, arguments); ty; pos } in
+  let one i (name, (value : T.expr)) =
+    demand_text env pos value.ty;
+    let words = if look value.ty = string then library "String.quoted" [ value ] string else text (T.Show value) in
+    let size, what =
+      match look value.ty with
+      | Con ("Array", [ item ]) -> ({ T.e = T.Call ({ T.e = T.Global ("Array.length", [ item ]); ty = Fun ([ value.ty ], i64); pos }, [ value ]); ty = i64; pos }, "items")
+      | Con ("String", _) -> (library "String.length" [ value ] i64, "characters")
+      | _ -> ({ T.e = T.Int 0L; ty = i64; pos }, "")
+    in
+    [ text (T.Text ((if i = 0 then ", but " else ", ") ^ name ^ " = ")); library "String.shortened" [ words; size; text (T.Text what) ] string ]
+  in
+  let why = text (T.Join (text (T.Text why) :: List.concat (List.mapi one shown))) in
+  { T.e = T.Call ({ T.e = T.Global (".stop", [ want ]); ty = Fun ([ string ], want); pos }, [ why ]); ty = want; pos }
 
 (* What stands behind the else of a guard: the result of the function around it. *)
 and given_back env returns (e : expr) =

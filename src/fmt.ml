@@ -111,6 +111,7 @@ let space (a : word) (b : word) =
     | _, SIGN ("," | ")" | "]" | "⟩" | ":" | "." | ".." | "?" | "²") -> false
     | SIGN ("..<" | "..="), _ | _, SIGN ("..<" | "..=") -> false
     (* f(x) is a call, f (x) is not. *)
+    | WORD "assert", SIGN "(" when not a.lexeme.first -> false
     | (LOWER _ | UPPER _ | INT _ | FLOAT _ | TEXT _ | RUNE _ | FORMAT _ | SIGN (")" | "]" | "⟩" | "²" | "?") | WORD ("true" | "false")), next when is_opening next -> not b.lexeme.glued
     | _ -> true
 
@@ -363,8 +364,8 @@ and operands ?(alone = false) ?(ranges = true) r =
     | SIGN "." ->
         let before = p.tokens.(p.i - 1).token in
         let dot = take r in
-        (* x.0 .1, since 0.1 would be a number. And A .b is a field of a value, A.b belongs to a type. *)
-        (match (before, peek p) with INT _, INT _ -> dot.apart <- true | UPPER _, _ -> dot.apart <- not dot.lexeme.glued | _ -> ());
+        (* A .b is a field of a value, A.b belongs to a type. *)
+        (match before with UPPER _ -> dot.apart <- not dot.lexeme.glued | _ -> ());
         add (of_word dot);
         add (take_one r);
         behind ()

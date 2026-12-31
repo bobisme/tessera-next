@@ -106,6 +106,9 @@ let demand env pos group ty why =
         | None -> ()
       else
         match (belonging env.world.table env.given group ty, look ty) with
+        (* -x of nothing known needs no number. *)
+        | `Yes, Unknown _ when (group = "Num" || group = "Sum") && why <> "-" ->
+            error pos "nothing says what numbers these are; give the value in here a name with its type on a line above, as in xs: Array I64 ← []"
         | `Yes, _ -> ()
         | `Too_many, _ -> error pos "%s does not work for %s: %s" why (show ty) (more_and_more env.world.table group ty)
         | `No, Var name -> error pos "%s needs 'where %s %s' in the signature" why (if group = "Sum" then "Num" else group) name
@@ -260,3 +263,35 @@ let settle env want (value : T.expr) =
   match (look want, look value.ty) with
   | Con ("Result", [ good; bad ]), Con ("Result", _) when kinds_in env bad <> [] -> fst (result_into_kinds env value.pos good bad value)
   | _ -> value
+
+(* The names of values from outside that an expression mentions, each once: parameters, names of the result, constants. *)
+let mentioned env test =
+  let rec go found (e : T.expr) =
+    let found =
+      match e.e with
+      | T.Local own -> (
+          match Names.find_opt own env.written with
+          | Some name when not (List.mem_assoc name found) -> (name, e) :: found
+          | _ -> found)
+      | T.Constant key when not (List.mem_assoc (plain key) found) -> (plain key, e) :: found
+      | _ -> found
+    in
+    List.fold_left go found (T.children e)
+  in
+  List.rev (go [] test)
+
+(* The same for a message. A name that stands only in length(xs) is shown as that. *)
+let shown_in env test =
+  let value_of (e : T.expr) = match e.e with T.Local own -> Some own | T.Constant key -> Some key | _ -> None in
+  let rec uses own (e : T.expr) = (if value_of e = Some own then 1 else 0) + List.fold_left (fun n e -> n + uses own e) 0 (T.children e) in
+  let rec lengths own (e : T.expr) =
+    match e.e with
+    | T.Call ({ e = T.Global (("Array.length" | "String.length" | "Dict.length" | "Set.length"), _); _ }, [ of_ ]) when value_of of_ = Some own -> [ e ]
+    | _ -> List.concat_map (lengths own) (T.children e)
+  in
+  let length_only (name, (e : T.expr)) =
+    let own = Option.get (value_of e) in
+    match lengths own test with length :: _ as all when List.length all = uses own test -> ("length(" ^ name ^ ")", length) | _ -> (name, e)
+  in
+  let is_value (_, (e : T.expr)) = match look e.ty with Fun _ -> false | ty -> not (Once.holds ty) in
+  List.map length_only (List.filter is_value (mentioned env test))

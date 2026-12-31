@@ -59,6 +59,8 @@ and expr_desc =
   | Line of expr * expr (* io.print("...")? on a line of its own, and what follows *)
   | For of pattern * expr * expr * bool (* for name in names, and its lines, which end with a Unit; stands only as a Line. Is there a guard in them? *)
   | Guard of expr * expr * expr (* guard n > 0 else None, and what follows *)
+  | Holds of expr * string * expr (* assert n > 0, how the condition is written, and what follows *)
+  | Held of expr * expr * string (* xs → assert(isSorted): the value, the function, and how it is written *)
   | Arithmetic of arithmetic * expr * expr
   | Range of expr * expr * bool (* 0..<n, or 1..=n, which is true *)
   | Compare of expr * (compare * expr) list (* 1 ≤ n ≤ 9 *)
@@ -94,7 +96,7 @@ let inner e =
   | Format pieces -> List.filter_map (function Letters _ -> None | Value e -> Some e) pieces
   | Call (f, arguments) -> f :: arguments
   | Field (a, _) | Part (a, _) | Reads a | Inside (_, a) | Lambda (_, a) | Is (a, _) | Not a | Negative a | Square a | Try a -> [ a ]
-  | Index (a, b) | Each (a, b) | Line (a, b) | Arithmetic (_, a, b) | Range (a, b, _) | In (a, b) | And (a, b) | Or (a, b) | Product (a, b) | For (_, a, b, _) -> [ a; b ]
+  | Index (a, b) | Each (a, b) | Line (a, b) | Holds (a, _, b) | Held (a, b, _) | Arithmetic (_, a, b) | Range (a, b, _) | In (a, b) | And (a, b) | Or (a, b) | Product (a, b) | For (_, a, b, _) -> [ a; b ]
   | Array items -> List.map (function One e | Spread e -> e) items
   | Tuple parts -> parts
   | Record (base, fields) | Named (_, base, fields) -> (match base with Old e -> [ e ] | New | Defaults -> []) @ List.map snd fields

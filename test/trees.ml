@@ -80,6 +80,8 @@ let rec of_expr (e : expr) =
     | Let (b, body) -> ("let", [ of_binding b; of_expr body ])
     | Line (line, body) -> all "line" [ line; body ]
     | Guard (test, other, rest) -> ("guard", [ of_expr test; of_expr other; of_expr rest ])
+    | Holds (test, _, rest) -> all "assert" [ test; rest ]
+    | Held (value, test, _) -> all "asserted" [ value; test ]
     | For (target, list, body, _) -> ("for", [ of_pattern target; of_expr list; of_expr body ])
     | Arithmetic (op, a, b) ->
         all (match op with Add -> "add" | Sub -> "subtract" | Mul -> "multiply" | Div -> "divide" | FloorDiv -> "floorDivide") [ a; b ]

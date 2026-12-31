@@ -88,7 +88,13 @@ let module_constant env pos m name =
 
 let open_signature env pos (f : signature) =
   let vars = instantiate f.tparams in
-  List.iter (fun (group, var) -> demand env pos group (List.assoc var vars) (short ~file:env.world.file f.id)) f.where;
+  let needs (group, var) =
+    let ty = List.assoc var vars in
+    (* mean([]) = None: a function of the program may well do without adding. If it does add, whole numbers are as good as any. *)
+    if (group = "Num" || group = "Sum") && not (Hashtbl.mem env.world.library.functions f.id) then later env (fun () -> if is_unknown ty then ignore (unify ty i64));
+    demand env pos group ty (short ~file:env.world.file f.id)
+  in
+  List.iter needs f.where;
   let global = T.Global (f.id, List.map snd vars) in
   (global, List.map (substitute vars) f.ptypes, substitute vars f.result)
 
@@ -223,6 +229,20 @@ let from_number env pos (typ : typ) name =
 (* Score.make(⟨points, most⟩): the record, which goes to Score.make field by field. Only a record written out can stand here, since every other Score keeps its rule already. *)
 let is_maker env (f : signature) = match look f.result with Con ("Result", [ ty; _ ]) -> (match look ty with Con (key, _) -> f.id = maker_id key && (Hashtbl.find env.world.table key).makes | _ -> false) | _ -> false
 
+(* Date.make(⟨year, month, day⟩). No other place takes a Date as a record, so each one is a day that exists. *)
+let is_date_maker (f : signature) = f.id = "date.Date.make"
+
+let make_date env want pos typ (f : signature) arguments =
+  match arguments with
+  | [ `Open { e = Record (New, fields); _ } ] when List.sort compare (List.map fst fields) = [ "day"; "month"; "year" ] ->
+      expect pos want f.result;
+      (* In the order in which they stand there. *)
+      let parts = List.map (fun (name, value) -> (name, made name, expr env i64 value)) fields in
+      let local name = let _, own, (value : T.expr) = List.find (fun (one, _, _) -> one = name) parts in { value with e = T.Local own } in
+      let call = { T.e = T.Call ({ T.e = T.Global (f.id, []); ty = Fun (f.ptypes, f.result); pos }, List.map local [ "year"; "month"; "day" ]); ty = f.result; pos } in
+      List.fold_right (fun (_, own, (value : T.expr)) (rest : T.expr) -> { rest with T.e = T.Let ({ T.p = T.PName own; pty = i64 }, value, rest) }) parts call
+  | _ -> error pos "%s.make takes the record written out: %s.make(⟨year, month, day⟩)" typ typ
+
 let make_record env want pos typ (f : signature) arguments =
   Not_in_tessera.form "requires below a type";
   match arguments with
@@ -260,7 +280,7 @@ let member_value env want pos typ name =
   | None -> (
       let f = member env pos (named_type pos typ name) name in
       match f.id with
-      | _ when is_maker env f ->
+      | _ when is_maker env f || is_date_maker f ->
           let own = named_type pos typ name in
           error pos "%s.make takes a record written out, so it stands in a lambda, as in x ↦ %s.make(⟨…⟩)" own own
       | "F64.pi" ->
@@ -283,6 +303,7 @@ let member_call env want pos typ name arguments =
   | None ->
       let f = member env pos (named_type pos typ name) name in
       if f.id = "F64.pi" then error pos "F64.pi is a number, not a function; write it without ()";
+      if is_date_maker f then make_date env want pos (named_type pos typ name) f arguments else
       if is_maker env f then make_record env want pos (named_type pos typ name) f arguments else
       apply env want pos f arguments
 
@@ -393,7 +414,7 @@ let rec shown env param (e : expr) =
   | Tuple _ -> Type (Tuple [])
   | If (_, a, b) -> together (shown a) (shown b)
   | Match (_, arms) -> List.fold_left (fun found (arm : arm) -> together found (shown arm.body)) (Type (fresh ())) arms
-  | Let (_, body) | Line (_, body) | Guard (_, _, body) -> shown body
+  | Let (_, body) | Line (_, body) | Holds (_, _, body) | Guard (_, _, body) -> shown body
   (* A whole number written out can become an F64. *)
   | _ -> ( match number e with Some ty -> Type (if look param = f64 then f64 else ty) | None -> Look)
 
@@ -458,7 +479,7 @@ let unknown_function env pos name first =
       error pos "there is no function %s; for the module write 'use std.%s' at the top" name name
   | [] when name = "return" -> error pos "%s" Parser.no_return
   | [] when name = "log" -> no_log pos
-  | [] when name = "make" && env.owner <> "" && (match Hashtbl.find_opt env.world.table env.owner with Some d -> d.makes | None -> false) -> error pos "there is no function make; its full name is %s.make" (plain env.owner)
+  | _ when name = "make" && env.owner <> "" && (match Hashtbl.find_opt env.world.table env.owner with Some d -> d.makes | None -> false) -> error pos "there is no function make; its full name is %s.make" (plain env.owner)
   | [] when Hashtbl.mem Parser.ok_ifs pos -> error pos "there is no function okIf; on a line of its own write %s" (Hashtbl.find Parser.ok_ifs pos)
   | [] -> error pos "there is no function %s%s" name (instead (elsewhere env.world "value" name))
   | types when is_unknown first -> error pos "%s is there for %s; the type of its first argument is not known here" name (String.concat ", " types)

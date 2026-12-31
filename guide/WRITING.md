@@ -15,8 +15,6 @@
 | what a field or a case says of its value, where a parameter, a binding or a lambda takes it apart: `number(Cents(n): Cents) → I64[0..]` | a function of the file with a `match`, and call it: `number(c: Cents) → I64[0..] ← match c` |
 | limits of the items of the second array of `zipWith(labels, counts, (label, count) ↦ bar(count))`, in a lambda or a function handed on by its name | `map(zip(labels, counts), ((_, count)) ↦ bar(count))` |
 | two lengths: `Array F64 [m, n]`, `Array F64 [rows, columns]`, `[_, _]`, `type Image a [h, w]`; and that rows are equally long, behind `transpose`, `@`, `toGrid`, `reshape` and `size(a) = size(b)` | `Array (Array F64)`, and compare: `length(a[0]) = length(b[0])`, `all(grid, row ↦ length(row) = n)` |
-| `assert m > n` in the middle of a function, `assert(isSorted)` in a pipeline; as a line of a test the first one works | `guard m > n else impossible("why this cannot be")` |
-| `Date.make` | `Date.parse` |
 | a word about rules that go through a whole list | such a rule is checked for each new value, so keep the list short or count along |
 | `shrinks` for a function that comes back to itself through others, an operator or its own signature | leave it out |
 | `loopDecreasing` | a function that calls itself, with `shrinks`, or `loopFuel` |
@@ -144,7 +142,7 @@ owl         2    2.0
 line 4: unknown place desert
 ```
 
-`tessera run p.tes --text < in.txt` gives the input text to `main` and prints exactly the text it returns; it adds no newline.
+`tessera run p.tes < in.txt` gives the input text to `main` and prints exactly the text it returns; it adds no newline.
 `tessera build p.tes -o report` makes a command of it that does the same: `./report < in.txt`.
 
 A program that uses `args` gets all words behind its name, as in `./scores a.csv`, or those behind `--` in

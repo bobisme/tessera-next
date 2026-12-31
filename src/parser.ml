@@ -481,6 +481,7 @@ let rec expr p =
 
 (* x → f(a) is f(x, a); x → f(a, _) is f(a, x). *)
 and stage p at value =
+  if is_word p "assert" then assured p at value else
   let head_at = pos p in
   let head =
     match peek p with
@@ -508,6 +509,16 @@ and stage p at value =
     | _ :: second :: _ -> error second.pos "the value in front of → goes into one gap; to use it twice, give it a name on a line above"
   in
   postfix p (make at (Call (head, arguments)))
+
+(* xs → sort → assert(isSorted) hands the value on. *)
+and assured p at value =
+  Not_in_tessera.form "assert in a function";
+  advance p;
+  if not (is p "(" && (raw p).glued) then error (pos p) "behind → assert stands a function in brackets, as in → assert(isSorted)";
+  let from = p.i + 1 in
+  match brackets p ")" (fun () -> expr p) with
+  | [ test ] -> postfix p (make at (Held (value, test, kept p from (p.i - 1))))
+  | _ -> error at "assert takes one function here, as in → assert(isSorted)"
 
 and disjunction p =
   let left = conjunction p in
@@ -819,6 +830,12 @@ and block p =
         | Some other -> `Guard (at, test, other)
         | None when peek p <> END -> fail p "else, as in 'guard n > 0 else None', or 'guard x is Some(n) else None' to take a value out"
         | None -> error at "this guard has no else; behind that stands what the function gives if the condition is false, as in guard n > 0 else None")
+      else if is_word p "assert" then (
+        Not_in_tessera.form "assert in a function";
+        advance p;
+        let from = p.i in
+        let test = expr p in
+        `Holds (at, test, kept p from p.i))
       else if is_word p "for" then (
         advance p;
         let target = pattern p in
@@ -829,7 +846,7 @@ and block p =
         let lines = lines_of p line in
         (match List.nth lines (List.length lines - 1) with
         | `Bind (b : binding) -> error b.target.ppos "nobody can use this name, since each round of the for ends here; to add up use fold or sum"
-        | `Value _ | `For _ | `Guard _ -> ());
+        | `Value _ | `For _ | `Guard _ | `Holds _ -> ());
         `For (make at (For (target, list, build (lines @ [ `Value (make at Unit) ]), p.guards > guards))))
       else if is_binding p then `Bind (binding p)
       else
@@ -842,16 +859,19 @@ and block p =
       | [ `Value value ] -> value
       | [ `For { pos; _ } ] -> error pos "a for has no value; below it stands what this block gives, such as Ok(())"
       | [ `Guard (at, _, _) ] -> error at "behind a guard the function goes on, so more lines stand below it; in the last line write if … then … else …"
+      | [ `Holds (at, _, _) ] -> error at "behind an assert the function goes on, so what it gives stands below it"
       | [ `Bind { target = { p = PName name; _ }; value; _ } ] ->
           error value.pos "a block ends with its value, not with a binding; behind it %s is forgotten. To go on with a new value, write %s ← if … then … else …" name name
       | [ `Bind { value; _ } ] -> error value.pos "a block ends with its value, not with a binding"
       | `Bind b :: rest -> make b.target.ppos (Let (b, build rest))
       | `Guard (at, test, other) :: rest -> make at (Guard (test, other, build rest))
+      | `Holds (at, test, words) :: rest -> make at (Holds (test, words, build rest))
       | (`Value value | `For value) :: rest -> make value.pos (Line (value, build rest))
       | [] -> error at "expected a value"
     in
     build (lines_of p line)
   else if is_guard p then error (pos p) "a guard stands on a line of its own, with the lines that need it below"
+  else if is_word p "assert" then error (pos p) "an assert stands on a line of its own, and what the function gives stands below it"
   else expr p
 
 and binding p =

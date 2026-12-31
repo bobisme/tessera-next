@@ -102,8 +102,10 @@ let number s =
   let digits () = while is_digit (peek s) || peek s = '_' do s.i <- s.i + 1 done in
   let at = here s in
   digits ();
+  (* f(x).0.1 reads part 1 of part 0. In 0..<n the dot in front belongs to the sign. *)
+  let is_part = from > 0 && s.text.[from - 1] = '.' && not (from > 1 && s.text.[from - 2] = '.') in
   let fraction =
-    peek s = '.' && s.i + 1 < String.length s.text && is_digit s.text.[s.i + 1]
+    (not is_part) && peek s = '.' && s.i + 1 < String.length s.text && is_digit s.text.[s.i + 1]
     && (s.i <- s.i + 1; digits (); true)
   in
   let exponent =

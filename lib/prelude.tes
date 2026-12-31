@@ -2833,6 +2833,14 @@ pub date.Date.parse(text: String) → Result date.Date date.DateError ←
     day ← date.digits(text, 8, 10, 0)
     if 1 ≤ month ≤ 12 ∧ 1 ≤ day ≤ date.daysIn(year, month) then Ok(⟨year, month, day⟩) else Err(⟨text, form⟩)
 
+## The date if this day exists, otherwise what does not hold. A program writes Date.make(⟨year, month, day⟩): Calls.make_date.
+pub date.Date.make(year: I64, month: I64, day: I64) → Result date.Date BrokenRule ←
+  if ¬(0 ≤ year ≤ 9999) then Err(⟨rule: "0 ≤ year ≤ 9999"⟩)
+  else if ¬(1 ≤ month ≤ 12) then Err(⟨rule: "1 ≤ month ≤ 12"⟩)
+  else
+    days ← date.daysIn(year, month)
+    if 1 ≤ day ≤ days then Ok(⟨year, month, day⟩) else Err(⟨rule: f"1 ≤ day ≤ {days}"⟩)
+
 date.isWritten(text: String, i: I64) → Bool ←
   if i = 10 then true
   else

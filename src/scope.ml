@@ -227,7 +227,9 @@ let imported world ~library what name = if library then None else Hashtbl.find_o
 (* An opaque type of another file: this one does not see what is in it. *)
 let is_foreign world key = is_opaque world.table key && fst (split_file key) <> world.file
 let opaque_words key = Printf.sprintf "%s is opaque: only %s.tes knows what is in it" (plain key) (fst (split_file key))
-let no_record env ty = match look ty with Con (key, _) when is_foreign env.world key -> opaque_words key | _ -> show ty ^ " is no record"
+let no_record env ty = match look ty with Con (key, _) when is_foreign env.world key -> opaque_words key
+  | Con ("date.Date", _) -> "a Date is made with Date.make(⟨year, month, day⟩), which gives an Err if there is no such day, or with Date.parse"
+  | _ -> show ty ^ " is no record"
 
 (* The case of this type with this name. *)
 let case_in table key name =

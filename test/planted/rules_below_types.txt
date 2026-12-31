@@ -120,7 +120,7 @@ src/declarations.ml
 
 == Score.make as a value
 src/calls.ml
---       | _ when is_maker env f ->
+--       | _ when is_maker env f || is_date_maker f ->
 ++       | _ when is_maker env f && false ->
 
 == the rule says that a condition has no effects
@@ -200,7 +200,7 @@ src/definitions.ml
 
 == make below the type
 src/calls.ml
---   | [] when name = "make" && env.owner <> "" && (match Hashtbl.find_opt env.world.table env.owner with Some d -> d.makes | None -> false) -> error pos "there is no function make; its full name is %s.make" (plain env.owner)
+--   | _ when name = "make" && env.owner <> "" && (match Hashtbl.find_opt env.world.table env.owner with Some d -> d.makes | None -> false) -> error pos "there is no function make; its full name is %s.make" (plain env.owner)
 ++   | [] when name = "makes" && env.owner <> "" && (match Hashtbl.find_opt env.world.table env.owner with Some d -> d.makes | None -> false) -> error pos "there is no function make; its full name is %s.make" (plain env.owner)
 
 == make of a public type is hidden

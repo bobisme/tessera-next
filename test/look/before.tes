@@ -162,3 +162,9 @@ property "add takes any order"
   for a: I64, b: I64
     assert add(a, b) = add(b, a)
 # The end.
+
+asserted(n: I64) → I64 ←
+  assert(n > 0) ∧ n < 100
+  n → assert( isBig ) → assert(x ↦ x > 1)
+
+parts(p: ((I64, (I64, I64)), I64)) → I64 ← p.0 .0 + p.0.1 .1 + p .0 .1 .0

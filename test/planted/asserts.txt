@@ -1,0 +1,59 @@
+== an assert that does not hold goes on
+src/expressions.ml
+--       make want (T.If (test, rest, broken env want e.pos ("this does not hold: " ^ words) (shown_in env test)))
+++       ignore words; make want (T.If (test, rest, rest))
+
+== the message of an assert has no values
+src/expressions.ml
+-- ("this does not hold: " ^ words) (shown_in env test)
+++ ("this does not hold: " ^ words) (ignore (shown_in env test); [])
+
+== a text in the message of an assert has no quotes
+src/expressions.ml
+-- if look value.ty = string then library
+++ if false then library
+
+== an assert may be the last line
+src/parser.ml
+--       | [ `Holds (at, _, _) ] -> error at "behind an assert the function goes on, so what it gives stands below it"
+++       | [ `Holds (at, test, words) ] -> make at (Holds (test, words, make at Unit))
+
+== a part of a part is a number
+src/lexer.ml
+--     (not is_part) && peek s = '.' &&
+++     (is_part || not is_part) && peek s = '.' &&
+
+== the sum of nothing known
+src/fit.ml
+-- | `Yes, Unknown _ when (group = "Num" || group = "Sum") && why <> "-" ->
+++ | `Yes, Unknown _ when (group = "Num" && group = "Sum") && why <> "-" ->
+
+== Date.make takes the fields as they stand there
+src/calls.ml
+-- List.map local [ "year"; "month"; "day" ])
+++ List.map local (List.map fst fields))
+
+== Date.make allows each day
+lib/prelude.tes
+--     if 1 ≤ day ≤ days then Ok(⟨year, month, day⟩) else
+++     if 1 ≤ day ≤ 31 then Ok(⟨year, month, day⟩) else
+
+== fmt takes the bracket away from assert
+src/fmt.ml
+--     | WORD "assert", SIGN "(" when not a.lexeme.first -> false
+++     | WORD "assert", SIGN "(" when false -> false
+
+== mean of nothing known is refused
+src/calls.ml
+-- (fun () -> if is_unknown ty then ignore (unify ty i64));
+++ (fun () -> if is_unknown ty && false then ignore (unify ty i64));
+
+== minus of nothing known is refused
+src/fit.ml
+-- | `Yes, Unknown _ when (group = "Num" || group = "Sum") && why <> "-" ->
+++ | `Yes, Unknown _ when group = "Num" || group = "Sum" ->
+
+== the message of an assert shows a stream
+src/fit.ml
+-- | ty -> not (Once.holds ty) in
+++ | ty -> true || not (Once.holds ty) in

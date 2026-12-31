@@ -59,7 +59,7 @@ f(x: Date) → I64 ← x.hour
 g(year: I64) → Date ← ⟨year, month: 1, day: 1⟩
 h(x: Date) → I64 ← toDays("2024-01-01")
 -- 2:21: date.Date has no field hour, only year, month, day
--- 3:23: date.Date is no record
+-- 3:23: a Date is made with Date.make(⟨year, month, day⟩), which gives an Err if there is no such day, or with Date.parse
 -- 4:20: there is no toDays for String, only for date.Date
 
 == a date without use

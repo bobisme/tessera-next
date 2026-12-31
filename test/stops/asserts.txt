@@ -1,0 +1,33 @@
+== a line with a value
+half(n: I64) → I64 ←
+  assert n > 0
+  n // 2
+main(input: String) → String ← f"{half(length(input))}"
+-- stopped: line 2: this does not hold: n > 0, but n = 0
+
+== a line with a text and an array
+f(name: String, xs: Array I64) → I64 ←
+  assert name = "" ∨ xs = []
+  0
+main(input: String) → String ← f"{f(f"a \"{input}\"", [1, 2])}"
+-- stopped: line 2: this does not hold: name = "" ∨ xs = [], but name = "a \"\"", xs = [1, 2]
+
+== only the length of an array
+f(xs: Array I64) → I64 ←
+  assert length(xs) > 3
+  xs[3]
+main(input: String) → String ← f"{f([length(input), 2])}"
+-- stopped: line 2: this does not hold: length(xs) > 3, but length(xs) = 2
+
+== in a pipeline
+isSorted(xs: Array I64) → Bool ← xs = sort(xs)
+main(input: String) → String ← f"{[2, length(input)] → assert(isSorted)}"
+-- stopped: line 2: this does not hold: isSorted, but the value = [2, 0]
+
+== in a for
+f(xs: Array I64) → Result Unit String ←
+  for x in xs
+    assert x > 0
+  Ok(())
+main(input: String) → String ← f"{f([1, length(input), -1])}"
+-- stopped: line 3: this does not hold: x > 0, but x = 0

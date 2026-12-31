@@ -62,42 +62,10 @@ let statements env body =
 
 (* ---- what a function promises ---- *)
 
-(* The names of values from outside that an expression mentions, each once: parameters, names of the result, constants. *)
-let mentioned env test =
-  let rec go found (e : T.expr) =
-    let found =
-      match e.e with
-      | T.Local own -> (
-          match Names.find_opt own env.written with
-          | Some name when not (List.mem_assoc name found) -> (name, e) :: found
-          | _ -> found)
-      | T.Constant key when not (List.mem_assoc (plain key) found) -> (plain key, e) :: found
-      | _ -> found
-    in
-    List.fold_left go found (T.children e)
-  in
-  List.rev (go [] test)
-
-(* The same for a message. A name that stands only in length(xs) is shown as that. *)
-let shown env test =
-  let value_of (e : T.expr) = match e.e with T.Local own -> Some own | T.Constant key -> Some key | _ -> None in
-  let rec uses own (e : T.expr) = (if value_of e = Some own then 1 else 0) + List.fold_left (fun n e -> n + uses own e) 0 (T.children e) in
-  let rec lengths own (e : T.expr) =
-    match e.e with
-    | T.Call ({ e = T.Global (("Array.length" | "String.length" | "Dict.length" | "Set.length"), _); _ }, [ of_ ]) when value_of of_ = Some own -> [ e ]
-    | _ -> List.concat_map (lengths own) (T.children e)
-  in
-  let length_only (name, (e : T.expr)) =
-    let own = Option.get (value_of e) in
-    match lengths own test with length :: _ as all when List.length all = uses own test -> ("length(" ^ name ^ ")", length) | _ -> (name, e)
-  in
-  let is_value (_, (e : T.expr)) = match look e.ty with Fun _ -> false | _ -> true in
-  List.map length_only (List.filter is_value (mentioned env test))
-
 (* `said`: take requires *)
 let condition env said (c : condition) =
   let test = in_function None (fun () -> expr { env with returns = None } bool c.test) in
-  { T.test; words = said ^ " " ^ c.words; shown = shown env test; advice = None; limit = None }
+  { T.test; words = said ^ " " ^ c.words; shown = shown_in env test; advice = None; limit = None }
 
 (* Array.zipAdvice in the library says something behind the message if a call breaks what Array.zip requires. It gets the same arguments. *)
 let advice env name pos =
@@ -449,7 +417,7 @@ let define world names functions ~library definition =
       let requires = List.map (condition env (said ^ " requires")) promises.requires in
       let number (c : condition) = expr { env with returns = None } i64 c.test in
       let requires =
-        requires @ match promises.shrinks with Some c -> let test = in_function None (fun () -> number c) in [ not_below_zero own c test (shown env test) ] | None -> []
+        requires @ match promises.shrinks with Some c -> let test = in_function None (fun () -> number c) in [ not_below_zero own c test (shown_in env test) ] | None -> []
       in
       let requires = if library then List.map (fun c -> { c with T.advice = advice env name pos }) requires else sizes.requires @ List.map (Sizes.in_condition sizes) requires in
       let validates = List.map (fun one -> let test, bad = validated env own s.result one in (Sizes.within sizes test, Sizes.within sizes bad)) promises.validates in

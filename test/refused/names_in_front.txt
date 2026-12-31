@@ -89,7 +89,7 @@ pub hidden() → I64 ← Hidden⟨n: 1⟩.n + Token⟨n: 2⟩.n
 -- 6:13: Token is opaque: only other.tes knows what is in it; other.token(…) gives one
 -- 7:13: there is no type Row; write other.Row
 -- 8:13: there is no module missing; if it is a file of your own, write 'use self.missing' at the top
--- 9:14: date.Date is no record
+-- 9:14: a Date is made with Date.make(⟨year, month, day⟩), which gives an Err if there is no such day, or with Date.parse
 -- 10:17: fs.Info is no record
 
 == a name in front with a space
