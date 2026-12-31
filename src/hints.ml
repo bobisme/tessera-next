@@ -44,15 +44,22 @@ let said (call : Proven.call) = if call.is_too_much then call.words ^ ", which i
 (* The same words at the same place of the same definition. *)
 let key hint = (hint.block, hint.line, hint.at.col, match hint.found with Unproven call -> call.words | Drops one -> "drops " ^ one.old | Unused one -> "uses " ^ one.what)
 
+(* Files of packages that the commit does not have: nobody knows whether a hint is really older. *)
+let unknown = ref []
+
 (* Says of each whether the last commit had it as well. The program from there is checked for it, unless nothing has changed: a call can also lose its
    proof by a change in another function. Without git, without a commit, or if that program has mistakes, nobody knows, and all count as new. *)
 let compare_with_commit ~keep ~file ~texts hints =
   let folder = Filename.dirname file and name = Filename.basename in
   let from_commit names = Places.texts_at ~since:"HEAD" folder names in
-  let old = from_commit (List.map (fun (path, _) -> name path) texts) in
+  let before = Before.at ~since:"HEAD" file in
+  let own, _ = List.partition (fun (path, _) -> Filename.dirname path = folder) texts in
+  let old = from_commit (List.map (fun (path, _) -> name path) own) in
   match List.assoc_opt (name file) old with
   | None -> ()
-  | Some _ when List.for_all (fun (path, text) -> List.assoc_opt (name path) old = Some text) texts -> List.iter (fun hint -> hint.is_new <- false) hints
+  | Some _ when List.for_all (fun (path, text) -> List.assoc_opt (name path) old = Some text) own && not (Before.is_other before file texts) ->
+      unknown := Before.unknown before file texts;
+      List.iter (fun hint -> hint.is_new <- false) hints
   | Some main -> (
       let files = lazy (Places.files_at ~since:"HEAD" folder) in
       let all = lazy (from_commit (List.filter (fun one -> Filename.check_suffix one Files.ending && not (List.mem_assoc one old)) (Lazy.force files))) in
@@ -61,8 +68,10 @@ let compare_with_commit ~keep ~file ~texts hints =
         let found = if List.mem_assoc (name path) old then old else Lazy.force all in
         Option.to_result ~none:"not in the last commit" (List.assoc_opt (name path) found)
       in
-      match found (fun ~on_call ~on_dropped ~on_unused -> Files.program ~keep ~package:(Manifest.of_file file) ~files:(fun () -> Lazy.force files) ~wanted:Mistakes ~on_call ~on_dropped ~on_unused ~read file main) with
+      let load disk = found (fun ~on_call ~on_dropped ~on_unused -> Files.program ~keep ~disk ~package:(Before.package before file) ~files:(fun () -> Lazy.force files) ~wanted:Mistakes ~on_call ~on_dropped ~on_unused ~read file main) in
+      match Before.load before ~is_bad:(fun ((found, _), _) -> Result.is_error found) load with
       | (Ok _, old_texts), all ->
+          unknown := Before.unknown before file old_texts;
           let known = Hashtbl.create 16 in
           List.iter (fun hint -> Hashtbl.replace known (key hint) ()) (placed old_texts all);
           List.iter (fun hint -> hint.is_new <- not (Hashtbl.mem known (key hint))) hints
@@ -120,7 +129,8 @@ let unused ~all ~command (found : Effects.unused list) =
 let show ~all ~file hints =
   let news, older = List.partition (fun hint -> hint.is_new) hints in
   let command = Printf.sprintf "tessera check %s --all" file in
-  let count = Printf.sprintf "%d older hint%s: %s\n" (List.length older) (several (List.length older)) command in
+  let count = Printf.sprintf "%d older hint%s%s: %s\n" (List.length older) (several (List.length older))
+    (match !unknown with [] -> "" | all -> Printf.sprintf " (if this is as it was, which git does not know: %s)" (String.concat ", " all)) command in
   let drops = List.filter_map (fun hint -> match hint.found with Drops one -> Some one | Unproven _ | Unused _ -> None) news in
   let calls = List.filter_map (fun hint -> match hint.found with Unproven call -> Some call | Drops _ | Unused _ -> None) news in
   let effects = List.filter_map (fun hint -> match hint.found with Unused one -> Some one | Drops _ | Unproven _ -> None) news in

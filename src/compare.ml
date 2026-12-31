@@ -150,8 +150,8 @@ let digest_of (f : func) =
 (* The functions and constants of a program that are not from the library, with their code. *)
 let parts program =
   let all = Hashtbl.create 256 in
-  Hashtbl.iter (fun id (f : func) -> if f.at.file <> "library" && package_of id = "" then Hashtbl.replace all id (digest_of f, code_of f)) program.functions;
-  Hashtbl.iter (fun id (value : expr) -> if value.pos.file <> "library" && package_of id = "" then Hashtbl.replace all id (digest (bare [ value ] []), [ value ])) program.constants;
+  Hashtbl.iter (fun id (f : func) -> if f.at.file <> "library" then Hashtbl.replace all id (digest_of f, code_of f)) program.functions;
+  Hashtbl.iter (fun id (value : expr) -> if value.pos.file <> "library" then Hashtbl.replace all id (digest (bare [ value ] []), [ value ])) program.constants;
   all
 
 (* ---- types that are not the same in both programs ---- *)
@@ -917,6 +917,15 @@ let targets old now =
     is_made old.program && is_made now.program && Hashtbl.find_all callers id = []
   in
   let changed = List.filter (fun id -> not (is_silent id)) changed in
+  (* Of packages only what the program uses, before or now. *)
+  let unused =
+    if not (List.exists (fun id -> package_of id <> "") changed) then []
+    else
+      let used { program; _ } parts = Places.reached ~json:true program (Hashtbl.fold (fun id (_, code) all -> if package_of id = "" then code @ all else all) parts (List.concat_map Places.code_of_test program.tests)) in
+      let was = used old before and is = used now after in
+      List.filter (fun id -> package_of id <> "" && not (Hashtbl.mem was id || Hashtbl.mem is id)) changed
+  in
+  let changed = List.filter (fun id -> not (List.mem id unused)) changed in
   let chosen = Hashtbl.create 16 and lost = ref [] in
   let one id =
     let seen = Hashtbl.create 16 in
@@ -945,13 +954,15 @@ let targets old now =
     List.sort_uniq compare (good @ List.concat_map (around (next @ seen)) others)
   in
   let lost = List.filter (fun (id, _) -> not (List.mem id quiet)) (List.rev !lost) in
-  (List.sort compare (List.map fst (List.of_seq (Hashtbl.to_seq chosen))), lost, changed @ only after before @ only before after, quiet, above, fun id -> List.filter (( <> ) id) (around [ id ] id))
+  (* Those of the program itself come first. *)
+  let order a b = compare (package_of a <> "", a) (package_of b <> "", b) in
+  (List.sort order (List.map fst (List.of_seq (Hashtbl.to_seq chosen))), lost, unused, changed @ only after before @ only before after, quiet, above, fun id -> List.filter (( <> ) id) (around [ id ] id))
 
 let most_callers = 6
 let most_seconds = 20.0
 
 let find ~is_new old now =
-  let chosen, lost, changed, quiet, direct, above = targets old now in
+  let chosen, lost, unused, changed, quiet, direct, above = targets old now in
   let one seeds id =
     let reached = Places.reached_from now.program id and before = Places.reached_from old.program id in
     let changed = List.filter (fun id -> Hashtbl.mem reached id || Hashtbl.mem before id) changed in
@@ -990,7 +1001,7 @@ let find ~is_new old now =
   in
   (* Code that is the same is only shown if it gives something else. *)
   let says = function Compared (c, _, _) -> c.differ > 0 || not (List.mem c.id quiet) | Lost (id, _) -> not (List.mem id quiet) in
-  List.filter says (List.map whole chosen) @ List.map (fun (id, why) -> Lost (id, why)) lost
+  (List.filter says (List.map whole chosen) @ List.map (fun (id, why) -> Lost (id, why)) lost, unused)
 
 (* ---- what is shown ---- *)
 
@@ -1025,6 +1036,7 @@ let rec brief ~from side ty ?other (value : Eval.value) =
   | _ -> shown ~from side ty value
 
 let most_differing = 5
+let most_names = 20
 
 let shorten most text = let all = characters text in if List.length all > most then String.concat "" (List.take (most - 3) all) ^ "..." else text
 
@@ -1051,6 +1063,8 @@ let call_text ?plain side id input =
       let record = "⟨" ^ String.concat ", " (List.map2 (fun name value -> name ^ ": " ^ value) fields values) ^ "⟩" in
       if is_rule id then record else Printf.sprintf "%s(%s)" (Scope.title id) record
   | _ -> Printf.sprintf "%s(%s)" (Scope.title id) (String.concat ", " values)
+
+let some_of most names = String.concat ", " (List.take most names) ^ if List.length names > most then ", ..." else ""
 
 let show old now answers =
   let from_of = from_of old and value = value_text and call ?plain = call_text ?plain old in
@@ -1090,7 +1104,7 @@ let show old now answers =
         let of_callers =
           (if other = [] then "" else Printf.sprintf "  so do its callers: %s\n" (names other))
           ^ (if equal = [] then "" else Printf.sprintf "  no difference found in callers: %s\n" (names equal))
-          ^ if unknown = [] then "" else Printf.sprintf "  callers that were not compared: %s%s\n" (String.concat ", " (List.take 6 unknown)) (if List.length unknown > 6 then ", ..." else "")
+          ^ if unknown = [] then "" else Printf.sprintf "  callers that were not compared: %s\n" (some_of 6 unknown)
         in
         let why_none =
           if c.endless > 0 then "it takes too much for all inputs that were tried"
@@ -1116,7 +1130,7 @@ let show old now answers =
   let different, others = List.partition is_different answers in
   let more = List.drop most_differing different in
   String.concat "" (List.map one (List.take most_differing different))
-  ^ (if more = [] then "" else Printf.sprintf "%d more give something else: %s\n" (List.length more) (names (List.filter_map (function Compared (c, _, _) -> Some c | Lost _ -> None) more)))
+  ^ (if more = [] then "" else Printf.sprintf "%d more give something else: %s\n" (List.length more) (some_of most_names (List.filter_map (function Compared (c, _, _) -> Some (Scope.title c.id) | Lost _ -> None) more)))
   ^ String.concat "" (List.map one others)
 
 let nothing = "no function differs that was there before\n"
@@ -1137,17 +1151,22 @@ let answer ~old:(before, old_files) ~now:(after, new_files) =
     | _ -> true
   in
   let old = side before and now = side after in
-  match find ~is_new old now with [] -> nothing | answers -> show old now answers
+  match find ~is_new old now with
+  | [], [] -> nothing
+  | answers, unused -> show old now answers ^ if unused = [] then "" else Printf.sprintf "not compared, since this program does not use them: %s\n" (some_of 6 (List.map (fun id -> Scope.title id) unused))
 
 (* `texts`: all files of the program as they are now. "@" is HEAD, but without a commit it is a mistake. *)
 let after_change ?(since = "@") ~keep (program : program) ~texts =
-  match Places.old_texts ~since (Filename.dirname program.file) with
-  | [] -> nothing
-  | changed -> (
+  let changed = Places.old_texts ~since (Filename.dirname program.file) and before = Before.at ~since program.file in
+  (* `files`: those of the old program. *)
+  let unknown files = match Before.unknown before program.file files with [] -> "" | all -> Printf.sprintf "not in this commit, so taken as they are now: %s\n" (String.concat ", " all) in
+  if changed = [] && not (Before.is_other before program.file texts) then nothing ^ unknown texts
+  else (
       let read path = match List.assoc_opt (Filename.basename path) changed with Some text -> Ok text | None -> Build.try_read path in
-      match Result.map (fun text -> Files.program ~keep ~package:(Manifest.of_file program.file) ~files:(fun () -> Places.files_at ~since (Filename.dirname program.file)) ~read program.file text) (read program.file) with
+      let load text disk = Files.program ~keep ~disk ~package:(Before.package before program.file) ~files:(fun () -> Places.files_at ~since (Filename.dirname program.file)) ~read program.file text in
+      match Result.map (fun text -> Before.load before ~is_bad:(fun (found, _) -> Result.is_error found) (load text)) (read program.file) with
       | Error why -> why ^ "\n"
       | Ok (Error mistakes, _) ->
           let first = match mistakes with ((pos : Syntax.pos), message) :: _ -> Printf.sprintf ": %s:%d: %s" (Filename.basename pos.file) pos.line message | [] -> "" in
           "nothing is compared, since the old program does not compile" ^ first ^ "\n"
-      | Ok (Ok before, old_files) -> answer ~old:(before, old_files) ~now:(program, texts))
+      | Ok (Ok old, old_files) -> answer ~old:(old, old_files) ~now:(program, texts) ^ unknown old_files)

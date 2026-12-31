@@ -149,7 +149,8 @@ total gives something else for 207 of 728 inputs:
 shorten: the same for 684 inputs; no input reaches p.tes:14
 ```
 
-The same for all inputs that were tried is no proof, least of all for a line that none reaches; `not compared` says nothing at all. Functions with effects are not compared, so
+The same for all inputs that were tried is no proof, least of all for a line that none reaches; `not compared` says nothing at all. Packages of the same repository are taken from that
+commit too; `not in this commit, so taken as they are now` names those of which nobody knows how they were. Functions with effects are not compared, so
 keep calculations in functions of their own. If a difference is wanted, write a test for it.
 
 A property may draw several values: `for n: I64, d: I64[1..=9]`. They keep what their types say, also of each other: `for a: Array F64 [n], b: Array F64 [n]` are always

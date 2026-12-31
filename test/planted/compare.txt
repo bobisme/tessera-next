@@ -60,8 +60,8 @@ src/compare.ml
 
 == a new function is not looked at
 src/compare.ml
---   (List.sort compare (List.map fst (List.of_seq (Hashtbl.to_seq chosen))), lost, changed @ only after before @ only before after,
-++   ignore only; (List.sort compare (List.map fst (List.of_seq (Hashtbl.to_seq chosen))), lost, changed,
+--   (List.sort order (List.map fst (List.of_seq (Hashtbl.to_seq chosen))), lost, unused, changed @ only after before @ only before after,
+++   ignore only; (List.sort order (List.map fst (List.of_seq (Hashtbl.to_seq chosen))), lost, unused, changed,
 
 == another order of the cases changes nothing
 src/compare.ml

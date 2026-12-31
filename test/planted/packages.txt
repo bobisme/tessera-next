@@ -31,8 +31,8 @@ src/manifest.ml
 
 == an old program of several files needs the package of today
 src/compare.ml
--- Files.program ~keep ~package:(Manifest.of_file program.file) ~files
-++ Files.program ~keep ~files
+-- Files.program ~keep ~disk ~package:(Before.package before program.file) ~files
+++ Files.program ~keep ~disk ~files
 
 == a package may do what nobody has allowed
 src/check.ml
@@ -193,3 +193,73 @@ src/records.ml
 src/records.ml
 -- if name = command && base = None && not env.in_library then
 ++ if name = command && base = None && parts <> [] && not env.in_library then
+
+== an old program has the packages of today
+src/before.ml
+--     | Some text -> Ok text
+++     | Some text -> ignore text; Build.disk.read path
+
+== only the files of the program itself decide whether there is something to compare
+src/compare.ml
+-- if changed = [] && not (Before.is_other before program.file texts) then
+++ if changed = [] then
+
+== hints are old if only a package is another one
+src/hints.ml
+-- own && not (Before.is_other before file texts) ->
+++ own ->
+
+== another folder for a package is no change
+src/before.ml
+--      || match Manifest.of_file file with Package (path, text) -> was path <> Some text | None_here _ -> false)
+++      || match Manifest.of_file file with Package (path, text) -> was path <> Some text && false | None_here _ -> false)
+
+== a package that has moved is there only today
+src/before.ml
+--     if entry full <> None || has_folder full then Some full else
+++     if false then Some full else
+
+== a file that is new in a package has taken the place of none
+src/before.ml
+-- (was path <> Some text || lacks before path) in
+++ was path <> Some text in
+
+== a link leads where it leads today
+src/before.ml
+--           let link = match entry full with Some Link -> text full | Some _ -> None | None ->
+++           let link = match entry full with Some _ | None ->
+
+== nobody hears that a package is taken as it is now
+src/before.ml
+-- else [ Filename.dirname (Filename.dirname path) ]
+++ else []
+
+== nobody hears that a file of a package is taken as it is now
+src/before.ml
+-- else if lacks before path then [ path ] else
+++ else if lacks before path then [] else
+
+== a hint is older, and nobody hears that git does not know that
+src/hints.ml
+--       unknown := Before.unknown before file texts;
+++       unknown := [];
+
+== what a package does otherwise is no difference
+src/compare.ml
+--   Hashtbl.iter (fun id (f : func) -> if f.at.file <> "library" then
+++   Hashtbl.iter (fun id (f : func) -> if f.at.file <> "library" && package_of id = "" then
+
+== the functions of packages stand in front of those of the program
+src/compare.ml
+--   let order a b = compare (package_of a <> "", a) (package_of b <> "", b) in
+++   let order a b = compare (package_of a = "", a) (package_of b = "", b) in
+
+== what differs in a package counts also where the program does not use it
+src/compare.ml
+--   let changed = List.filter (fun id -> not (List.mem id unused)) changed in
+++   let changed = List.filter (fun id -> not (List.mem id unused && false)) changed in
+
+== what only a test uses is not used
+src/compare.ml
+-- parts (List.concat_map Places.code_of_test program.tests)) in
+++ parts []) in

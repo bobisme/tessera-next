@@ -128,6 +128,26 @@ let command (tessera : tessera) (check : Keys.check) cache =
   git [ "commit"; "-qam"; "c" ];
   Build.write_file main (need ^ "f(n: I64) → I64 ← need(n)\n");
   hints first;
+  (* A package that promises less, and nothing else is new. *)
+  let rates = Filename.concat root "rates" in
+  let rate least = Build.write_file (Filename.concat rates "src/lib.tes") (Printf.sprintf "pub rate(n: I64) → (r: I64)\n  ensures r ≥ %d\n  ← max(n, %d)\n" least least) in
+  let is_new = Build.read_file main and manifest = Filename.concat root Manifest.file in
+  let toml = Build.read_file manifest in
+  Build.make_folder (Filename.concat rates "src");
+  Build.write_file (Filename.concat rates Manifest.file) "[package]\nname = \"rates\"\n";
+  Build.write_file manifest (toml ^ "[dependencies]\nrates = { path = \"rates\" }\n");
+  Build.write_file main (need ^ "f(n: I64) → I64 ← need(n)\ng(n: I64) → I64 ← need(rates.rate(n))\n");
+  rate 1;
+  git [ "add"; "." ];
+  git [ "commit"; "-qm"; "a package" ];
+  rate 0;
+  hints (Printf.sprintf "%s  need requires n > 0: %s:5:19\n%s%s" head main repair (count 1));
+  (* Git does not know the package any more. *)
+  git [ "rm"; "-rq"; "--cached"; "rates" ];
+  git [ "commit"; "-qam"; "without" ];
+  hints (Printf.sprintf "a good program; 2 older hints (if this is as it was, which git does not know: %s): tessera check %s --all\n" rates main);
+  Build.write_file manifest toml;
+  Build.write_file main is_new;
   (* What git says makes no sense. *)
   let path = Sys.getenv "PATH" and fake = file "fake" in
   Build.make_folder fake;
