@@ -33,7 +33,8 @@ let signs =
 let signs_from = Array.init 256 (fun byte -> List.filter (fun (written, _) -> Char.code written.[0] = byte) signs)
 
 type state = { file : string; text : string; mutable i : int; mutable line : int; mutable start : int (* of the line *);
-  mutable known : int; mutable col : int (* the column of a place on this line, to count on from there *) }
+  mutable known : int; mutable col : int (* the column of a place on this line, to count on from there *);
+  note : (from:int -> until:int -> unit) option (* gets where each token stands in the text, for fmt.ml *) }
 
 (* The last one stands first in `found`. Not Array.of_list: that fills the array with the first item, and if the array is long and the item new, OCaml first
    collects all that is new. For a long file that cost more than reading it. *)
@@ -177,12 +178,13 @@ and tokens s ~inside =
   let found = ref [] in
   let first = ref (not inside) in
   let depth = ref 0 in
-  let add ~glued at token =
+  let add ~from ~glued at token =
+    (match s.note with Some note when not inside -> note ~from ~until:s.i | _ -> ());
     found := { token; at; first = !first; glued } :: !found;
     first := false
   in
   let rec go glued =
-    let at = here s and add = add ~glued in
+    let at = here s and add = add ~from:s.i ~glued in
     match peek s with
     | '\000' when s.i >= String.length s.text ->
         if inside then error at "a value in this text has no closing }";
@@ -243,7 +245,7 @@ and tokens s ~inside =
   go false;
   backwards !found
 
-let read file text = tokens { file; text; i = 0; line = 1; start = 0; known = 0; col = 1 } ~inside:false
+let read ?note file text = tokens { file; text; i = 0; line = 1; start = 0; known = 0; col = 1; note } ~inside:false
 
 (* For a digest that stays the same if only other lines have changed. The columns count, since the layout has a meaning. *)
 let rec without_lines tokens =
