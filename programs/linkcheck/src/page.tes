@@ -65,6 +65,7 @@ test found
     (1, Link("b.md")),
     (1, Link("d/e.png")),
   ]
+  "backquotes on both sides of a line ===": "a ` b\n===\n[c](gone.md) ` e" ⇒ [(3, Link("gone.md"))]
   "a picture in a link": "[![a](b.png)](c.md)" ⇒ [(1, Link("b.png")), (1, Link("c.md"))]
   "words from the line above": "\nsee [the\nother file](b.md)" ⇒ [(3, Link("b.md"))]
   "without a [ in the same paragraph or item": "see [the\n\nother](b.md)\n- c [the\n- other](d.md) e](f.md)" ⇒ [
