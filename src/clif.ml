@@ -423,6 +423,28 @@ let if_there s v name act =
 
 type env = { vars : string M.t; labels : (int * string) list }
 
+(* A way out of a long function drops all that it had by then. So many at once are a call of the runtime, one line and not seven for each: with 500 `?` one behind
+   the other that is most of the code. Fewer are done in place, which takes less time. *)
+let at_once = 8
+
+(* All that is dropped here, and what comes then. `explain memory` wants to see each. *)
+let rec drops vs = function Drop (v, e) -> drops (v :: vs) e | e -> (List.rev vs, e)
+
+let drop_all s env e =
+  let vs, e = drops [] e in
+  let one v =
+    in_function s "drop" (M.find v env.vars);
+    if_there s v (M.find v env.vars) drop
+  in
+  let rec go vs left =
+    if left < at_once || s.n.counting <> None then List.iter one vs
+    else (
+      ignore (runtime s "dropEight" (List.map (fun v -> M.find v env.vars) (List.take at_once vs)));
+      go (List.drop at_once vs) (left - at_once))
+  in
+  go vs (List.length vs);
+  e
+
 let kind_of s = function Var v -> Table.find s.n.kinds v | _ -> Raw
 
 (* Which words of an object are references. `code`: it is a function, whose first word is its code. *)
@@ -648,10 +670,7 @@ let rec emit s env ~last e =
       in_function s "dup" (M.find v env.vars);
       if_there s v (M.find v env.vars) dup;
       emit s env ~last e
-  | Drop (v, e) ->
-      in_function s "drop" (M.find v env.vars);
-      if_there s v (M.find v env.vars) drop;
-      emit s env ~last e
+  | Drop _ -> emit s env ~last (drop_all s env e)
   | Release (v, e) ->
       ignore (runtime s "release" [ M.find v env.vars ]);
       emit s env ~last e
@@ -802,10 +821,7 @@ and branch s env test yes no =
       in_function s "dup" (M.find v env.vars);
       if_there s v (M.find v env.vars) dup;
       branch s env e yes no
-  | Drop (v, e) ->
-      in_function s "drop" (M.find v env.vars);
-      if_there s v (M.find v env.vars) drop;
-      branch s env e yes no
+  | Drop _ -> branch s env (drop_all s env test) yes no
   | Op (op, [ a; b ]) when comparison op <> None -> (
       match two s env a b (fun a b -> Some [ compare s op a b ]) with
       | None -> ()

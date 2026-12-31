@@ -71,6 +71,29 @@ let command (tessera : tessera) (check : Keys.check) cache =
   hints "";
   Build.write_file main (rows ^ "write(rows: Array Row) → String ← toCsv(rows)\nproperty \"there and back\"\n  for rows: Array Row\n    assert (Array Row).fromCsv(toCsv(rows)) = Ok(rows)\n");
   hints "";
+  let write = "read(text: String) → Result (Array Row) std.csv.CsvError ← (Array Row).fromCsv(text)\nwrite(rows: Array Row) → String ← toCsv(rows)\n" in
+  let back body = Printf.sprintf "property \"back\"\n  for rows: Array Row, t: String\n    assert %s\n" body in
+  let proposed line = Printf.sprintf "a good program. But no property asks parse whether it reads what the look of these types writes into a table:\n  %s:%d:35: Cents\n    %s\n" main line (String.concat "\n    " (String.split_on_char '\n' (String.trim property))) in
+  (* Through one's own functions; but not if it only reads. *)
+  Build.write_file main (rows ^ write ^ back "read(write(rows)) = Ok(rows)");
+  hints "";
+  Build.write_file main (rows ^ write ^ back "isOk(read(t)) ∨ rows = rows");
+  hints (proposed 9);
+  Build.write_file main (rows ^ write ^ back "isOk(Cents.parse(t)) ∨ rows = rows");
+  hints (proposed 9);
+  Build.write_file main (rows ^ "write(rows: Array Row) → String ← toCsv(rows)\nread: String → Result (Array Row) std.csv.CsvError ← (Array Row).fromCsv\n" ^ back "read(write(rows)) = Ok(rows)");
+  hints "";
+  (* A type whose parts are larger types without an end: a property for it would be refused. *)
+  Build.write_file main (Str.global_replace (Str.regexp_string "Cents(I64)") "Cents(I64, Nest I64)" (Str.global_replace (Str.regexp_string "Cents(n)") "Cents(n, _)" rows) ^ "type Nest a ← Flat(a) | Deep(Nest (a, a))\nwrite(rows: Array Row) → String ← toCsv(rows)\n");
+  hints "";
+  (* A constant writes one as well. *)
+  Build.write_file main (rows ^ "headers: Array Row → String     ← toCsv\n");
+  hints (proposed 8);
+  (* No property could draw or compare these. *)
+  Build.write_file main "type Fn ← Fn(I64 → I64)\n  f\"{Fn(_)}\" ← \"f\"\n\n  parse(text: String) → Result Fn String ← Err(text)\ntype Row ← ⟨f: Fn, n: I64⟩\nwrite(rows: Array Row) → String ← toCsv(rows)\n";
+  hints "";
+  Build.write_file main "type Num ← Num(I64)\n  f\"{Num(n)}\" ← f\"{n}\"\n\n  parse(text: String) → Result Num (I64 → I64) ← Ok(Num(length(text)))\ntype Row ← ⟨f: Num, n: I64⟩\nwrite(rows: Array Row) → String ← toCsv(rows)\n";
+  hints "";
   (* An effect that is not used: ten of them, and all. *)
   let allow = "a good program. But these signatures allow more than the function does:\n" in
   let take_out = "Take it out, unless callers should be ready for it: they have to say it too.\n" in

@@ -21,6 +21,20 @@ let refuse format = Printf.ksprintf (fun why -> raise (Refused why)) format
 
 let has_line_end text = List.exists (fun part -> String.ends_with ~suffix:"\r" part) (match List.rev (String.split_on_char '\n' text) with _ :: ended -> ended | [] -> [])
 
+(* Without the blanks at both ends, as trim does it in Tessera: a header is read that way. *)
+let trimmed text =
+  let is_blank rune = (rune >= 9 && rune <= 13) || List.mem rune [ 32; 0x85; 0xa0; 0x1680; 0x2028; 0x2029; 0x202f; 0x205f; 0x3000 ] || (rune >= 0x2000 && rune <= 0x200a) in
+  let rec places i found =
+    if i >= String.length text then List.rev found
+    else
+      let rune = String.get_utf_8_uchar text i in
+      let width = Uchar.utf_decode_length rune in
+      places (i + width) (if is_blank (Uchar.to_int (Uchar.utf_decode_uchar rune)) then found else (i, i + width) :: found)
+  in
+  match places 0 [] with [] -> "" | (start, _) :: _ as all -> let _, last = List.nth all (List.length all - 1) in String.sub text start (last - start)
+
+let rec has_parameter ty = match look ty with Var _ -> true | Con (_, parts) | Tuple parts -> List.exists has_parameter parts | Fun (parts, result) -> List.exists has_parameter (result :: parts) | Unknown _ -> false
+
 (* `texts`: Date. `library`: is this a type of the library? *)
 let rec cell table ~texts ~library ~own ty =
   let shown = show ty in
@@ -44,6 +58,9 @@ let rec cell table ~texts ~library ~own ty =
       let is_plain = List.for_all (fun (_, parts) -> parts = []) in
       if parts <> [] then refuse "a cell of a type with parameters, such as %s, is not built yet" shown;
       match (found.parse, found.look, shape table key parts) with
+      (* The words make a parse, so there can be no other. *)
+      | _ when is_opaque table key && words table key <> [] ->
+          refuse "%s is opaque, and only its own file goes by its words. For a cell take them out, as \"…\", and write both below the type: %s, and what it reads, %s" named parse_line look_line
       | None, _, _ | _, false, _ when is_opaque table key -> refuse "%s is opaque, so a cell needs both below the type: %s, and what it reads, %s" named parse_line look_line
       (* As in JSON, a word counts whatever the look is. *)
       | _, _, Cases cases when is_plain cases && List.exists (fun (_, word) -> has_line_end word) (words table key) ->
@@ -57,6 +74,7 @@ let rec cell table ~texts ~library ~own ty =
           (match (List.map look params, look result) with
           | [ Con ("String", _) ], Con ("Result", [ good; _ ]) when show ~exact:true good = show ~exact:true ty -> ()
           | _ -> refuse "%s.parse has to take a text and give one or an error: %s" named parse_line);
+          (match look result with Con (_, [ _; bad ]) when has_parameter bad -> refuse "the error of %s.parse can be of any type, and nobody says which one here; write it: %s" named parse_line | _ -> ());
           Option.iter (refuse "%s.parse is called for each cell, where nobody sees what it %s; it has to do without" named) asks;
           match has_look with
           | false -> refuse "%s has a parse, but no look of its own that it could read: write %s below the type" named look_line
@@ -84,8 +102,13 @@ let refused table ~texts ~library ~own ~writes given ty =
                 in
                 let cells = List.map one fields in
                 List.iter (fun (field, _) -> if has_line_end field then refuse "the name of the field %s has \\r\\n in it, and a table gives \\n back for that" (field_text field)) fields;
+                let first = fst (List.hd fields) in
+                if String.starts_with ~prefix:"\xef\xbb\xbf" first then refuse "the name of the first field %s begins with the sign U+FEFF, which many programs write in front of a table, so nobody would take it for a part of the name" (field_text first);
+                let names = Hashtbl.create 16 in
                 let rec twice = function
-                  | (field, _) :: rest -> if List.exists (fun (other, _) -> String.trim other = String.trim field) rest then refuse "two fields would be the column %s, since blanks around a name in the header do not count" (String.trim field) else twice rest
+                  | (field, _) :: rest ->
+                      let name = trimmed field in
+                      if Hashtbl.mem names name then refuse "two fields would be the column %s, since blanks around a name in the header do not count" name else (Hashtbl.replace names name (); twice rest)
                   | [] -> ()
                 in
                 twice fields;
@@ -114,7 +137,7 @@ let columns_body program ty =
   let key, _, fields = fields_of program ty in
   let has_default (field, _) = List.mem field (defaults program.types key) in
   let pair = Tuple [ string; bool ] in
-  list pair (List.map (fun ((field, _) as one) -> make pair (Product [ text (String.trim field); truth (has_default one) ])) fields)
+  list pair (List.map (fun ((field, _) as one) -> make pair (Product [ text (trimmed field); truth (has_default one) ])) fields)
 
 (* The cell as it stands in the table, with its quotes: whether it has some can matter. *)
 let rec read program ty raw =
@@ -165,15 +188,21 @@ let rec read program ty raw =
 
 let value i = Printf.sprintf "value.%d" i
 
-let read_body program ty cells =
+(* With more fields than this, a row is read in groups. *)
+let most_alone = 32
+
+(* As many fields, or groups of them, as one function reads. *)
+let most_together = 16
+
+(* Whoever reads one field behind the other drops at each wrong cell all that was read before, so the code grows with the square of the fields: 5 s for 500, and
+   1,000 did not fit into 4 GB. So with many fields a function reads some of them into a tuple, another one some of these tuples, and so on. *)
+let read_body program own ty cells =
   let key, arguments, fields = fields_of program ty in
+  let refuse_in outcome place why = make outcome (Case (1, [ (if place = "" then why else call "csv.at" [] [ text place; why ] string) ])) in
   let outcome = result ty string in
-  let err why = make outcome (Case (1, [ why ])) in
-  let numbered = List.mapi (fun i (field, part) -> (i, field, part)) fields in
-  let product = make ty (Product (List.map (fun (i, _, part) -> local (value i) part) numbered)) in
-  let refuse place why = err (if place = "" then why else make string (Join [ text (place ^ ": "); why ])) in
-  let whole = Rules.if_it_fits program ty 0 ~own:value ~place:(fun i -> fst (List.nth fields i)) ~refuse (make outcome (Case (0, [ product ]))) in
-  let one (i, field, part) rest =
+  let whole ?from ~refuse body = Rules.if_it_fits ?from program ty 0 ~own:value ~place:(fun i -> fst (List.nth fields i)) ~refuse body in
+  let product = make outcome (Case (0, [ make ty (Product (List.mapi (fun i (_, part) -> local (value i) part) fields)) ])) in
+  let one outcome (i, field, part) rest =
     let raw = local "raw" string and found = result part string in
     let read =
       let read = read program part raw in
@@ -185,9 +214,41 @@ let read_body program ty cells =
     in
     bind "raw"
       (call "csv.rawAt" [] [ cells; int i ] string)
-      (choose read [ (case 0 [ name (value i) part ] found, rest); (case 1 [ name "why" string ] found, refuse field (local "why" string)) ] outcome)
+      (choose read [ (case 0 [ name (value i) part ] found, rest); (case 1 [ name "why" string ] found, refuse_in outcome field (local "why" string)) ] outcome)
   in
-  List.fold_right one numbered whole
+  let numbered = List.mapi (fun i (field, part) -> (i, field, part)) fields in
+  if List.length fields <= most_alone then List.fold_right (one outcome) numbered (whole ~refuse:(refuse_in outcome) product)
+  else
+    let rec in_groups all = if List.length all <= most_together then [ all ] else List.filteri (fun i _ -> i < most_together) all :: in_groups (List.filteri (fun i _ -> i >= most_together) all) in
+    let groups = ref 0 in
+    (* A function that reads all of this into one tuple, and the pattern that gives each value its name again. *)
+    let group read_all parts =
+      let id = Printf.sprintf "%s part %d" own !groups in
+      incr groups;
+      let ty = Tuple (List.map (fun (_, pattern) -> pattern.pty) parts) in
+      let outcome = result ty string in
+      define program id [ ("cells", array string) ] outcome (read_all outcome (make outcome (Case (0, [ make ty (Product (List.map fst parts)) ]))));
+      (id, { p = PProduct (List.map snd parts); pty = ty })
+    in
+    let of_fields some = group (fun outcome all -> List.fold_right (one outcome) some all) (List.map (fun (i, _, part) -> (local (value i) part, name (value i) part)) some) in
+    let read_group outcome (id, pattern) own rest =
+      let found = result pattern.pty string in
+      choose (call id [] [ cells ] found) [ (case 0 [ name own pattern.pty ] found, rest); (case 1 [ name "why" string ] found, refuse_in outcome "" (local "why" string)) ] outcome
+    in
+    let rec together = function
+      | [ one ] -> one
+      | several ->
+          let of_groups some =
+            let named = List.mapi (fun i one -> (Printf.sprintf "group.%d" i, one)) some in
+            group (fun outcome all -> List.fold_right (fun (own, one) rest -> read_group outcome one own rest) named all) (List.map (fun (own, (_, pattern)) -> (local own pattern.pty, pattern)) named)
+          in
+          together (List.map of_groups (in_groups several))
+    in
+    let ((_, pattern) as all) = together (List.map of_fields (in_groups numbered)) in
+    let it = local "all" pattern.pty in
+    let rec places it (pattern : pattern) = match pattern.p with PProduct parts -> List.concat (List.mapi (fun i (part : pattern) -> places (make part.pty (Part (it, i))) part) parts) | _ -> [ it ] in
+    let places = Array.of_list (places it pattern) in
+    read_group outcome all "all" (whole ~from:(Array.get places) ~refuse:(refuse_in outcome) (choose it [ (pattern, product) ] outcome))
 
 let rec write program ty (it : expr) =
   match cell_of program ty with
@@ -209,7 +270,7 @@ let write_body program ty it =
 let () =
   let types = [ "a" ] in
   Hashtbl.replace makers "csv.columnsOf" (fun program ty own _ -> define program own ~types [ ("none", option ty) ] (array (Tuple [ string; bool ])) (columns_body program ty));
-  Hashtbl.replace makers "csv.readRow" (fun program ty own _ -> define program own ~types [ ("cells", array string) ] (result ty string) (read_body program ty (local "cells" (array string))));
+  Hashtbl.replace makers "csv.readRow" (fun program ty own _ -> define program own ~types [ ("cells", array string) ] (result ty string) (read_body program own ty (local "cells" (array string))));
   Hashtbl.replace makers "csv.cellsOf" (fun program ty own _ -> define program own ~types [ ("row", ty) ] (array string) (write_body program ty (local "row" ty)))
 
 (* The types whose parse and look a table with such rows calls. *)
@@ -224,8 +285,8 @@ let cells program ty =
 type trials = { cells : (string * Place.pos) list; tried : string list }
 type untried = { at : Place.pos; key : string }
 
-(* Looks into no other function, so what comes out hangs on this file and its types alone. *)
-let trials table (functions : func list) tests =
+(* Looks into no function of another file, so what comes out hangs on this file and its types alone. *)
+let trials table (functions : func list) constants tests =
   let cells = ref [] and tried = ref [] in
   let cells_of note row =
     let rec one ty = match look ty with Con ("Option", [ inner ]) -> one inner | Con (key, []) -> note key | _ -> () in
@@ -238,20 +299,52 @@ let trials table (functions : func list) tests =
     | _ -> ());
     List.iter tables (children e)
   in
-  let rec parses (e : expr) =
-    (match e.e with
-    | Global (id, _) when String.ends_with ~suffix:".parse" id -> tried := String.sub id 0 (String.length id - 6) :: !tried
-    | Global (("csv.fromCsv" | "csv.fromCsvStrict" | "csv.fromCsvRows"), types) -> List.iter (cells_of (fun key -> tried := key :: !tried)) types
-    | _ -> ());
-    List.iter parses (children e)
-  in
+  let own = Hashtbl.create 64 in
+  List.iter (fun (f : func) -> Option.iter (Hashtbl.replace own f.id) (the_body f)) functions;
+  List.iter (fun (id, value) -> Hashtbl.replace own id value) constants;
+  (* A property tries a type if it both writes and reads it, by itself or through functions of this file. *)
   let property = function
-    | Property { body; _ } -> List.iter (function Assert (e, _) | Bind (_, e) -> parses e) body
+    | Property { body; _ } ->
+        let read = ref [] and written = ref [] and seen = Hashtbl.create 8 in
+        let note all key = all := key :: !all in
+        let rec go (e : expr) =
+          (match e.e with
+          | Show value -> ( match look value.ty with Con (key, []) -> note written key | _ -> ())
+          | Global (".toCsv", types) -> List.iter (cells_of (note written)) types
+          | Global (("csv.fromCsv" | "csv.fromCsvStrict" | "csv.fromCsvRows"), types) -> List.iter (cells_of (note read)) types
+          | Global (id, _) when String.ends_with ~suffix:".parse" id -> note read (String.sub id 0 (String.length id - 6))
+          | (Global (id, _) | Constant id) when not (Hashtbl.mem seen id) ->
+              Hashtbl.replace seen id ();
+              Option.iter go (Hashtbl.find_opt own id)
+          | _ -> ());
+          List.iter go (children e)
+        in
+        List.iter (function Assert (e, _) | Bind (_, e) -> go e) body;
+        tried := List.filter (fun key -> List.mem key !written) !read @ !tried
     | Row _ | Block _ -> ()
   in
   List.iter (fun f -> Option.iter tables (the_body f)) functions;
+  List.iter (fun (_, value) -> tables value) constants;
   List.iter property tests;
   { cells = List.rev !cells; tried = List.sort_uniq compare !tried }
+
+(* Can a property draw and compare its values? Then all that is in it is known in its own file, and none of it is a function. *)
+let can_be_drawn table key =
+  let home = fst (split_file key) and seen = Hashtbl.create 8 in
+  let rec go ty =
+    match look ty with
+    | Fun _ -> false
+    | Tuple parts -> List.for_all go parts
+    | Con (name, parts) when Hashtbl.mem seen name -> List.for_all go parts
+    (* Each name once, not each type: type Nest a ← Flat(a) | Deep(Nest (a, a)) has types without an end. *)
+    | Con (name, parts) -> (
+        Hashtbl.replace seen name ();
+        (not (is_opaque table name && fst (split_file name) <> home))
+        && List.for_all go parts
+        && match shape table name parts with Basic -> true | Record fields -> List.for_all (fun (_, ty) -> go ty) fields | Cases cases -> List.for_all (fun (_, parts) -> List.for_all go parts) cases)
+    | _ -> true
+  in
+  go (Con (key, []))
 
 (* Each type once, where the first file uses it. `has_parse`: of the program, not of the library, and none that comes from the words of its cases. *)
 let untried ~has_parse all =

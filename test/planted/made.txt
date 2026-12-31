@@ -52,11 +52,9 @@ src/clif.ml
 
 == drops are not counted
 src/clif.ml
---       in_function s "drop" (M.find v env.vars);
---       if_there s v (M.find v env.vars) drop;
---       emit s env ~last e
-++       if_there s v (M.find v env.vars) drop;
-++       emit s env ~last e
+--     in_function s "drop" (M.find v env.vars);
+--     if_there s v (M.find v env.vars) drop
+++     if_there s v (M.find v env.vars) drop
 
 == a function that is called counts as given away
 src/clif.ml

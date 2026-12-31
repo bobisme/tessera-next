@@ -111,7 +111,7 @@ write(rows: Array Two) → String ← toCsv(rows)
 pub opaque type Color ← Red | Green
 pub opaque type Shade ← Light as "light" | Dark as "dark"
 -- 3:60: fromCsv does not work for Row: field color: Color is opaque, so a cell needs both below the type: parse(text: String) → Result Color String ← …, and what it reads, f"{own}" ← …
--- 4:35: toCsv does not work for Two: field shade: Shade is opaque, so a cell needs both below the type: parse(text: String) → Result Shade String ← …, and what it reads, f"{own}" ← …
+-- 4:35: toCsv does not work for Two: field shade: Shade is opaque, and only its own file goes by its words. For a cell take them out, as "…", and write both below the type: parse(text: String) → Result Shade String ← …, and what it reads, f"{own}" ← …
 
 == a parse that requires something: nobody would see it
 type A ← A(I64)
@@ -141,3 +141,20 @@ f(text: String) → I64 ←
     Ok(rows) → length(rows)
     Err(_) → 0
 -- 3:16: expected , or ), found Row
+
+== a parse whose error can be of any type
+type A ← A(I64)
+  f"{A(n)}" ← f"{n}"
+
+  parse(text: String) → Result A e ← Ok(A(length(text)))
+type Row ← ⟨a: A, other: I64⟩
+read(text: String) → Result (Array Row) std.csv.CsvError ← (Array Row).fromCsv(text)
+-- 6:60: fromCsv does not work for Row: field a: the error of A.parse can be of any type, and nobody says which one here; write it: parse(text: String) → Result A String ← …
+
+== names of fields that a header would not give back: a blank that is no ASCII, and the mark in front of a table
+type One ← ⟨x: I64, " x": I64⟩
+type Two ← ⟨"﻿x": I64, y: I64⟩
+one(rows: Array One) → String ← toCsv(rows)
+two(rows: Array Two) → String ← toCsv(rows)
+-- 3:33: toCsv does not work for One: two fields would be the column x, since blanks around a name in the header do not count
+-- 4:33: toCsv does not work for Two: the name of the first field "﻿x" begins with the sign U+FEFF, which many programs write in front of a table, so nobody would take it for a part of the name

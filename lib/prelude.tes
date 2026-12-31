@@ -1959,6 +1959,7 @@ Json.handOn(place: String, step: JsonStep b, found: Option (Array JsonProblem)) 
   _ → stop("Json.handOn got no error")
 
 Json.failed(problems: Array JsonProblem, found: Option (Array JsonProblem)) → JsonStep a ← JsonStep.JsonBad(Json.together(found, problems))
+Json.unfit(expected: String, found: I64) → String ← f"{expected}{found}"
 Json.refuse(place: String, why: String, found: Option (Array JsonProblem)) → JsonStep a ← JsonStep.JsonBad(Json.together(found, [⟨place, why⟩]))
 
 Json.expected(text: String, i: I64, what: String) → JsonStep a ← Json.refuse("", f"expected {what}, found {Json.found(text, i)}", None)
@@ -3258,6 +3259,7 @@ csv.isNothing(raw: String) → Bool ← String.byteLength(raw) = 0
 csv.isBare(raw: String) → Bool ← ¬csv.isQuoted(raw) ∧ trim(raw) = ""
 csv.isEmpty(raw: String) → Bool ← csv.bare(raw) = ""
 
+csv.at(column: String, why: String) → String ← f"{column}: {why}"
 csv.expected(what: String, found: String) → Result a String ← Err(f"expected {what}, found {if found = "" then "an empty cell" else Json.quoted(found)}")
 
 # 007: as a number it could never be written like this again.

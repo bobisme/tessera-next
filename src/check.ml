@@ -651,12 +651,15 @@ let check_files ~reuse ~wanted ~helpers ~on_call ~on_dropped ~on_unused ~on_untr
       match one.facts.trials with
       | Some found -> found
       | None ->
-          let found = Csv.trials shared.table (written one) (Lazy.force one.rest).tests in
+          let found = Csv.trials shared.table (written one) one.facts.constants (Lazy.force one.rest).tests in
           one.facts <- { one.facts with trials = Some found };
           one.changed <- true;
           found
     in
-    let has_parse key = is_own key && Hashtbl.mem shared.below (below_id key "parse") && words shared.table key = [] in
+    let has_parse key =
+      is_own key && words shared.table key = [] && Csv.can_be_drawn shared.table key
+      && match Hashtbl.find_opt shared.below (below_id key "parse") with Some (f, _) -> belongs shared.table [] "Eq" (Lazy.force f).result | None -> false
+    in
     (* What a package could do better is told to its owner. *)
     let all = List.filter (fun one -> fst (split_package one.source.name) = "") all in
     if !mistakes = [] then (

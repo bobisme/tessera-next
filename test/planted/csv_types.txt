@@ -22,8 +22,8 @@ lib/prelude.tes
 
 == limits do not count in what a table gives
 src/csv.ml
--- let whole = Rules.if_it_fits program ty 0 ~own:value ~place:(fun i -> fst (List.nth fields i)) ~refuse (make outcome (Case (0, [ product ]))) in
-++ let whole = ignore refuse; make outcome (Case (0, [ product ])) in
+-- let whole ?from ~refuse body = Rules.if_it_fits ?from program ty 0 ~own:value ~place:(fun i -> fst (List.nth fields i)) ~refuse body in
+++ let whole ?from ~refuse body = ignore from; ignore refuse; body in
 
 == a column with a default that is there does not count
 src/csv.ml
@@ -32,8 +32,8 @@ src/csv.ml
 
 == a missing column without a default is taken
 src/csv.ml
--- make pair (Product [ text (String.trim field); truth (has_default one) ])
-++ make pair (Product [ text (String.trim field); truth (has_default one || String.length field > 5) ])
+-- make pair (Product [ text (trimmed field); truth (has_default one) ])
+++ make pair (Product [ text (trimmed field); truth (has_default one || String.length field > 5) ])
 
 == a parse in a table may have effects
 src/csv.ml
@@ -75,3 +75,38 @@ src/csv.ml
 src/declarations.ml
 -- else if promises.requires <> [] then Some "requires" else None
 ++ else None
+
+== the last fields of a wide row are left out of its groups
+src/csv.ml
+-- (Printf.sprintf "group.%d" i, one)) some in
+++ (Printf.sprintf "group.%d" (i / 2), one)) some in
+
+== a limit in a wide row looks at the field beside it
+src/csv.ml
+-- (whole ~from:(Array.get places)
+++ (whole ~from:(fun i -> places.(if i = 5 then 1 else i))
+
+== a limit in a wide record of JSON looks at another field
+src/json.ml
+-- whole ~from:(Array.get places)
+++ whole ~from:(fun i -> places.(if i = 5 then 1 else i))
+
+== a property that only reads counts as one that tries a type
+src/csv.ml
+-- List.filter (fun key -> List.mem key !written) !read
+++ !read
+
+== a table with an error of any type goes to the machine code
+src/csv.ml
+-- when has_parameter bad ->
+++ when has_parameter bad && bad <> bad ->
+
+== a no-break space at the end of a name counts in a table that is written
+src/csv.ml
+-- List.mem rune [ 32; 0x85; 0xa0;
+++ List.mem rune [ 32; 0x85;
+
+== a hint asks for types without an end
+src/csv.ml
+--     | Con (name, parts) when Hashtbl.mem seen name -> List.for_all go parts
+++     | Con (name, parts) when Hashtbl.mem seen name && parts = [] -> List.for_all go parts

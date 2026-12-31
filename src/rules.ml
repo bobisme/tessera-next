@@ -283,8 +283,23 @@ let has_end table key pos =
   go [] key
 
 (* What is read from a text is made only if it keeps the lengths and limits in its type: nobody has proven anything about it. `place`: that of each part, `own` its local, and
-   `refuse` what comes instead, for a place and the reason. *)
-let if_it_fits (program : T.program) ty tag ~own ~place ~refuse (body : T.expr) =
+   `refuse` what comes instead, for a place and the reason. `from`: where each part is, if it has no local yet. Then it is read right in front of what asks for it: with
+   1,000 of them read at once, Cranelift would look for a place for all of them all the time. *)
+let if_it_fits ?from (program : T.program) ty tag ~own ~place ~refuse (body : T.expr) =
+  let count = match look ty with Con (key, arguments) -> List.length (parts_of program.types key arguments tag) | _ -> 0 in
+  let numbers = if from = None then Hashtbl.create 1 else Hashtbl.of_seq (Seq.init count (fun i -> (own i, i))) in
+  let read asked (rest : T.expr) =
+    match from with
+    | None -> rest
+    | Some from ->
+        let found = ref [] in
+        let rec go (e : T.expr) =
+          (match e.e with T.Local name -> Option.iter (fun i -> if not (List.mem i !found) then found := i :: !found) (Hashtbl.find_opt numbers name) | _ -> ());
+          List.iter go (T.children e)
+        in
+        List.iter go asked;
+        List.fold_left (fun rest i -> bind (own i) (from i) rest) rest !found
+  in
   let one (rule : rule) (rest : T.expr) =
     let limit = Option.get rule.holds.limit and test = asked ~own rule in
     let shown e = make string (T.Show e) in
@@ -292,8 +307,10 @@ let if_it_fits (program : T.program) ty tag ~own ~place ~refuse (body : T.expr) 
     let expected = Printf.sprintf "expected %s%s, found %s" limit.wants which (if limit.is_length then "the length " else "") in
     let it = measure program.types rule.value in
     let names = List.concat_map (fun (name, value) -> [ text (Printf.sprintf ", and %s is " name); shown value ]) rule.names in
-    let why = make string (T.Join (text expected :: shown it :: names)) in
-    make rest.ty (T.If (test, rest, refuse (place rule.part) why))
+    (* A call, since a record can have a limit at each of 1,000 fields, and this stands there for each. *)
+    let why = if names = [] then call "Json.unfit" [] [ text expected; it ] string else make string (T.Join (text expected :: shown it :: names)) in
+    let refused : T.expr = refuse (place rule.part) why in
+    read [ test; refused ] (make rest.ty (T.If (test, rest, refused)))
   in
   let body =
     match look ty with
@@ -301,7 +318,8 @@ let if_it_fits (program : T.program) ty tag ~own ~place ~refuse (body : T.expr) 
         let parts = List.mapi (fun i (_, ty) -> local (own i) ty) (parts_of program.types key arguments tag) and why = local "why" string in
         let result = result ty broken in
         let refused = make string (T.Join [ text (Printf.sprintf "the rule of %s is broken: " (told key)); why ]) in
-        choose
+        read parts
+        @@ choose
           (call (maker_id key) arguments parts result)
           [ (case 0 [ any ty ] result, body); (case 1 [ { T.p = T.PProduct [ name "why" string ]; pty = broken } ] result, refuse "" refused) ]
           body.ty

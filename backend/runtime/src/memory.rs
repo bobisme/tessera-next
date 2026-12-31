@@ -300,6 +300,16 @@ pub unsafe extern "C" fn tes_drop(object: *mut Word) {
     }
 }
 
+/// Eight at once, for the ways out of a long function: see `drop_all` in clif.ml. 0: there is none.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_dropEight(a: *mut Word, b: *mut Word, c: *mut Word, d: *mut Word, e: *mut Word, f: *mut Word, g: *mut Word, h: *mut Word) {
+    unsafe {
+        for object in [a, b, c, d, e, f, g, h] {
+            if !object.is_null() { tes_drop(object) }
+        }
+    }
+}
+
 /// Objects that nobody holds any more, but whose parts are still to be counted down. Not on the stack of the program, since
 /// a chain can be long.
 static mut WAITING: *mut *mut Word = ptr::null_mut();

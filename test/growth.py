@@ -323,13 +323,32 @@ def bindings(n):
     return f"run(x: I64, t: String) → String ←\n{lines}  join([{', '.join(f't{i}' for i in range(n // 2))}], \",\")\nmain(input: String) → String ← run(length(input), input)\n"
 
 
-# One long function: how large, and the most that four times as much may cost, to check and to make the code for Cranelift.
+KINDS = ("String", "I64", "Option F64", "std.date.Date", "I64[0..=9]", "Bool")
+
+
+def table(n):
+    """A record as wide as a table, read from it and from JSON, written, compared and shown."""
+    return f"type R ← ⟨{fields(n, lambda i: KINDS[i % 6])}⟩\n  requires f1 ≤ f7\n" + '''main(input: String) → String ← match (Array R).fromCsv(input)
+  Ok(rows) → f"{rows}{toCsv(rows)}{toJson(rows)}{rows = reverse(rows)}{map(rows, row ↦ ⟨..row, f0: "a"⟩)}{(Array R).fromJson(input)}"
+  Err(why) → f"{why}"
+'''
+
+
+def ways_out(n):
+    """Each ? drops all texts before it."""
+    lines = "".join(f"  x{i} ← one(i + {i})?\n" for i in range(n))
+    return f'one(i: I64) → Option String ← if i > 0 then Some(f"{{i}}") else None\nall(i: I64) → Option String\n  ←\n{lines}  Some(join([{", ".join(f"x{i}" for i in range(n))}], ","))\nmain(input: String) → String ← f"{{all(length(input))}}"\n'
+
+
+# One long function: how large, and the most that four times as much may cost, to check, to make the code for Cranelift and, of some, to build.
 LONG = {
     "a line for each field": (setters, 75, 24, 22),
     "a line that reads each field": (getters, 250, 24, 12),
     "a line for each command": (commands, 250, 7, 6),
     "a line for each case": (kinds, 250, 11, 9),
     "bindings": (bindings, 500, 9, 7),
+    "a record as wide as a table": (table, 250, 7, 9, 8),
+    "a line with ? for each": (ways_out, 125, 7, 17, 14),
 }
 
 
@@ -343,6 +362,8 @@ def long_functions(own, checker, compiler, environment):
                 file.write(text(n))
         said = []
         ways = {"check": ([compiler, "check"], most[0]), "code": ([compiler, "clif"], most[1])}
+        if len(most) > 2:
+            ways["build"] = (["sh", "-c", f'exec "{compiler}" build "$0" -o "{own}/long"'], most[2])
         if BOTH:
             ways["Tessera"] = ([checker, "mistakes", f"{HERE}/lib/prelude.tes"], most[0])
         for name, (command, limit) in ways.items():
@@ -357,7 +378,7 @@ def long_functions(own, checker, compiler, environment):
 
 def main(own):
     checker = f"{own}/checker"
-    environment = {**os.environ, "TESSERA_BACKEND": f"{HERE}/backend/target/release"}
+    environment = {**os.environ, "TESSERA_BACKEND": f"{HERE}/backend/target/release", "TESSERA_KEEP_CODE": "0"}
     if BOTH:
         subprocess.run([f"{HERE}/_build/default/bin/main.exe", "build", f"{HERE}/programs/compiler/src/checker.tes", "-o", checker], check=True, env=environment, stdout=subprocess.DEVNULL)
     # The command itself, without what is kept: until 2026-12-30 this asked compare_checked, which looks at all files together where `check` looks at each.

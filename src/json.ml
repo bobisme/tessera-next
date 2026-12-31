@@ -204,8 +204,8 @@ let opened ty sign body =
     [ (case 0 [] (step ty), body); (name "wrong" (step ty), local "wrong" (step ty)) ]
     (step ty)
 
-let if_it_fits program ty tag ~own ~place found body =
-  Rules.if_it_fits program ty tag ~own ~place ~refuse:(fun place why -> call "Json.refuse" [ ty ] [ text place; why; found ] body.ty) body
+let if_it_fits ?from program ty tag ~own ~place found body =
+  Rules.if_it_fits ?from program ty tag ~own ~place ~refuse:(fun place why -> call "Json.refuse" [ ty ] [ text place; why; found ] body.ty) body
 
 let read_tuple ty parts =
   let count = List.length parts in
@@ -292,25 +292,26 @@ let read_record program own ty type_name arguments fields =
     choose index (List.map2 arm fields slots @ [ (any i64, call ".stop" [ step ty ] [ text "Json.member gave a number too large" ] (step ty)) ]) (step ty)
   in
   let product ty fields = make ty (Product (List.map (fun (i, _, part) -> local (value i) part) fields)) in
-  let whole = if_it_fits program ty 0 ~own:value ~place:(fun i -> place (fst (List.nth fields i))) found_so_far (good ty (product ty numbered) (local "next" i64) found_so_far) in
-  (* Each of these fields from its slot, or what stands for it, then `whole`. *)
-  let rec all ty whole = function
-    | [] -> whole
+  let whole ?from good = if_it_fits ?from program ty 0 ~own:value ~place:(fun i -> place (fst (List.nth fields i))) found_so_far good in
+  let made = good ty (product ty numbered) (local "next" i64) found_so_far in
+  (* Each of these fields from its slot, or what stands for it, then `body`. *)
+  let rec all ty body = function
+    | [] -> body
     | (i, field, part) :: rest -> (
         let there = case 1 [ name (value i) part; any i64; any found ] (step part) in
         let slot = local (slot i) (step part) in
         match fallback program type_name arguments field part with
         | None ->
             let missing = call "Json.missing" [ ty ] [ text (place field); found_so_far ] (step ty) in
-            choose slot [ (there, all ty whole rest); (any (step part), missing) ] (step ty)
-        | Some other -> bind (value i) (choose slot [ (there, local (value i) part); (any (step part), other) ] part) (all ty whole rest))
+            choose slot [ (there, all ty body rest); (any (step part), missing) ] (step ty)
+        | Some other -> bind (value i) (choose slot [ (there, local (value i) part); (any (step part), other) ] part) (all ty body rest))
   in
   let empty fields = List.map (fun (_, _, part) -> make (step part) (Case (0, []))) fields in
   (* The parameters of the loop, what they are at the start, what reads the field with this index, and what stands at the end. *)
   let state, empty, known, finished =
     if List.length fields <= most_alone then
       let next i slots found = go_on (local "next" i64) ~hint:(int (i + 1)) found slots in
-      (List.map (fun (i, _, part) -> (slot i, step part)) numbered, empty numbered, read_field ty numbered slots next, all ty whole numbered)
+      (List.map (fun (i, _, part) -> (slot i, step part)) numbered, empty numbered, read_field ty numbered slots next, all ty (whole made) numbered)
     else
       let group g fields =
         let read = Tuple (List.map (fun (_, _, part) -> step part) fields) and values = Tuple (List.map (fun (_, _, part) -> part) fields) in
@@ -342,16 +343,18 @@ let read_record program own ty type_name arguments fields =
               let last = List.fold_left (fun _ (i, _, _) -> i) 0 fields in
               make (step ty) (If (make bool (Compare (Common.Le, index, int last)), here, known rest))
       in
-      let rec finished = function
-        | [] -> whole
-        | ((fields, _, _, values, _, takes), group) :: rest ->
-            let parts = { p = PProduct (List.map (fun (i, _, part) -> name (value i) part) fields); pty = values } in
-            or_wrong values (call takes [] [ local "next" i64; found_so_far; group ] (step values)) (case 1 [ parts; any i64; any found ] (step values)) (finished rest)
+      let in_values g = Printf.sprintf "values.%d" g in
+      let places = Array.of_list (List.concat (List.mapi (fun g (fields, _, _, values, _, _) -> List.mapi (fun i (_, _, part) -> make part (Part (local (in_values g) values, i))) fields) groups)) in
+      let apart g (fields, _, _, values, _, _) body = choose (local (in_values g) values) [ ({ p = PProduct (List.map (fun (i, _, part) -> name (value i) part) fields); pty = values }, body) ] body.ty in
+      let rec finished g = function
+        | [] -> whole ~from:(Array.get places) (List.fold_right Fun.id (List.mapi apart groups) made)
+        | ((_, _, _, values, _, takes), group) :: rest ->
+            or_wrong values (call takes [] [ local "next" i64; found_so_far; group ] (step values)) (case 1 [ name (in_values g) values; any i64; any found ] (step values)) (finished (g + 1) rest)
       in
       let with_values = List.combine groups handed_on in
       ( List.map (fun (_, own, read, _, _, _) -> (own, read)) groups,
         List.map (fun (fields, _, read, _, _, _) -> make read (Product (empty fields))) groups,
-        known with_values, finished with_values )
+        known with_values, finished 0 with_values )
   in
   let state_now = List.map (fun (own, ty) -> local own ty) state in
   let skipped =

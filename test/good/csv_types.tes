@@ -185,3 +185,86 @@ streamed(cut: Array String) → Result (Array (I64, One)) String ←
   mapErr(rows, why ↦ match why
     Reading(wrong) → wrong
     Table(wrong) → f"{wrong}")
+
+# With more than 32 fields a row is read in groups, and JSON keeps what it has read in groups.
+type Broad ← ⟨
+  f0: String,
+  f1: I64[0..=99],
+  f2: Option I64,
+  f3: String,
+  f4: String,
+  f5: I64[0..=99],
+  f6: Option I64,
+  f7: String,
+  f8: String,
+  f9: I64[0..=99],
+  f10: Option I64,
+  f11: String,
+  f12: String,
+  f13: I64[0..=99],
+  f14: Option I64,
+  f15: String,
+  f16: String,
+  f17: I64[0..=99],
+  f18: Option I64,
+  f19: String,
+  f20: String,
+  f21: I64[0..=99],
+  f22: Option I64,
+  f23: String,
+  f24: String,
+  f25: I64[0..=99],
+  f26: Option I64,
+  f27: String,
+  f28: String,
+  f29: I64[0..=99],
+  f30: Option I64,
+  f31: String,
+  f32: String,
+  f33: I64[0..=99],
+  f34: Option I64,
+  f35: String,
+  f36: String,
+  f37: I64[0..=99],
+  f38: Option I64,
+  f39: String,
+⟩
+  requires f1 ≤ f37
+
+broad(change: (I64, String) → String) → (String, String) ←
+  isNumber ← (i: I64) ↦ modulo(i, 4) ∈ [1, 2]
+  cells ← map(0..<40, i ↦ change(i, if isNumber(i) then f"{i}" else f"t{i}"))
+  names ← map(0..<40, i ↦ f"f{i}")
+  json ← join(
+    map(0..<40, i ↦ f"\"{names[i]}\":{if isNumber(i) then cells[i] else toJson(cells[i])}"),
+    ",",
+  )
+  (f"{join(reverse(names), ",")}\n{join(reverse(cells), ",")}", f"{{{json}}}")
+
+wrong(change: (I64, String) → String) → (String, String) ←
+  (table, json) ← broad(change)
+  (
+    match (Array Broad).fromCsv(table)
+      Ok(rows) →
+        if (Array Broad).fromCsv(toCsv(rows)) = Ok(rows) then
+          f"{rows[0].f0} {rows[0].f17} {rows[0].f38} {rows[0].f39}"
+        else "another one"
+      Err(why) → f"{why}",
+    match Broad.fromJson(json)
+      Ok(row) →
+        if Broad.fromJson(toJson(row)) = Ok(row) then f"{row.f0} {row.f17} {row.f38} {row.f39}"
+        else "another one"
+      Err(why) → f"{why}",
+  )
+
+test wrong
+  "all of them": (_, cell) ↦ cell ⇒ ("t0 17 Some(38) t39", "t0 17 Some(38) t39")
+  "the first wrong cell in the order of the fields": (i, cell) ↦
+      if i ∈ [18, 37] then "x" else cell
+    ⇒ ("line 2: f18: expected a whole number, found \"x\"", "f18: expected a whole number, found x")
+  "in the last group": (i, cell) ↦ if i = 38 then "1.5" else cell ⇒ ("line 2: f38: expected a whole number, found \"1.5\"", "f38: expected a whole number, found 1.5")
+  "a limit": (i, cell) ↦ if i ∈ [5, 33] then "100" else cell ⇒ ("line 2: f5: expected I64[0..=99], found 100", "f5: expected I64[0..=99], found 100")
+  "a cell behind it is worse than a limit": (i, cell) ↦
+      if i = 5 then "100" else if i = 38 then "1.5" else cell
+    ⇒ ("line 2: f38: expected a whole number, found \"1.5\"", "f38: expected a whole number, found 1.5")
+  "the rule": (i, cell) ↦ if i = 1 then "38" else cell ⇒ ("line 2: the rule of Broad is broken: f1 ≤ f37", "the rule of Broad is broken: f1 ≤ f37")

@@ -78,3 +78,13 @@ src/memory.ml
 src/memory.ml
 --         ~on_the_way:(S.union (if jumps b || jumps c then a.taken else a.on_the_way)
 ++         ~on_the_way:(S.union a.on_the_way
+
+== of eight that are dropped at once one is left
+backend/runtime/src/memory.rs
+-- for object in [a, b, c, d, e, f, g, h] {
+++ for object in [a, b, c, d, e, f, g] {
+
+== behind eight that are dropped at once the others are forgotten
+src/clif.ml
+--       go (List.drop at_once vs) (left - at_once))
+++       go [] 0)
