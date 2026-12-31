@@ -994,3 +994,8 @@
 1798708641266950	tessera-6rf/sub-rmn	itc:AQ		item.create	bn-2k8m	{"kind":"task","title":"Silent wrong result in main: an array of one's own is freed too early behind a match in an arm of a match of the same value (random held 104242)"}	blake3:_rFwTE2pKwbffOLrgEnk_WVNNpV3nImivZ50kfZlOX8
 1798708922054188	tessera-6rf/sub-jwd	itc:AQ		item.move	bn-1ukg	{"state":"doing"}	blake3:eoCEbAgrs1yC-OH5b3PJFkiSbegnckEszB88bvrbSrg
 1798708922113562	tessera-6rf/sub-jwd	itc:AQ		item.assign	bn-1ukg	{"action":"assign","agent":"tessera-6rf/sub-jwd"}	blake3:GKI0SeE7br6HoXyIBX9842DcEttJoSXnyCNB8YaV0J0
+1798710885969600	tessera-6rf/sub-rmn	itc:AQ		item.create	bn-3324	{"kind":"task","title":"random held makes no records and no types with one case, and does not notice if 'a read says the case' in memory.ml is switched off (review of bn-2gut)"}	blake3:-ItzDyHWrzrVxlclfd2-7yfbmBEEjbhneNP7_1anCAA
+1798710891457686	tessera-6rf/sub-rmn	itc:AQ		item.comment	bn-17di	{"body":"In main as 0d0bcd56: ./finish, landings by turns; .maw/finish.sh calls it. Two reviews, 32 cases, 46 of 46 planted mistakes found. First landing through it: 68a59a4f, one call."}	blake3:2ZUpoFfdodXCMi2fT6sAuRYllfLx_RU6NA7Jyzj0rio
+1798710891472334	tessera-6rf/sub-rmn	itc:AQ		item.move	bn-17di	{"state":"done"}	blake3:O3NO9hN2y_ZlE3muoPd2uqBNmv-74hfT0fArL3ppX-Y
+1798710942255509	tessera-6rf/sub-jwd	itc:AQ		item.move	bn-3d8z	{"state":"doing"}	blake3:ByeoxZTRYea5aIaXz2hjVwzJ9X3Q6LN9FY0uB6ZvDGw
+1798710942272177	tessera-6rf/sub-jwd	itc:AQ		item.assign	bn-3d8z	{"action":"assign","agent":"tessera-6rf/sub-jwd"}	blake3:pjpAtqlgmUmdUWqqHU--CR-NgESQ5qLWVR0rPb56pjA
