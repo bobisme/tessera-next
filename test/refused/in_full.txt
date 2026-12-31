@@ -87,3 +87,9 @@ f() → I64 ← std.fs
 == a file alone behind an arrow
 f(n: I64) → I64 ← n → self.lib
 -- 1:23: self stands only in front of a file of your own and a name in it, as in self.report.total, so nothing else has this name
+
+== a name in full stands in one piece
+f() → I64 ← self.report
+  # here
+  .total(1)
+-- 1:13: self stands only in front of a file of your own and a name in it, as in self.report.total, so nothing else has this name

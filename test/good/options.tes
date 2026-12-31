@@ -1,0 +1,84 @@
+# ? in a function that gives an Option: the value of a Some, or the function ends with None. Also in the lines of a for, and in a lambda.
+
+second(xs: Array I64) → Option I64 ← Some(get(xs, 1)? + 1)
+
+same(xs: Array I64) → Option I64 ← Some(get(xs, 0)?)
+
+both(xs: Array I64, ys: Array I64) → Option (I64, I64) ←
+  n ← get(xs, 0)?
+  (a, b) ← (get(ys, n)?, get(ys, n + 1)?)
+  if a > b then None else Some((a, b))
+
+total(xss: Array (Array I64)) → Option I64 ←
+  for xs in xss
+    get(xs, 0)? → ignored
+  Some(length(xss))
+
+ignored(n: I64) → Unit ← ()
+
+guarded(xss: Array (Array I64)) → Option I64 ←
+  for xs in xss
+    guard length(xs) < 3 else Some(-1)
+    for x in xs
+      ignored(get(xs, x)?)
+  Some(length(xss))
+
+inside(xss: Array (Array I64)) → Array I64 ← filterMap(xss, xs ↦ Some(get(xs, 0)? + get(xs, 1)?))
+
+nested(x: Option (Option I64)) → Option I64 ← Some(x?? + 1)
+
+pipe(line: String) → Option String ←
+  (_, rest) ← line → trim → cut("=")?
+  rest → stripPrefix("a")? → trim → Some
+
+test "options"
+  assert [second([1]), second([1, 2])] = [None, Some(3)]
+  assert [same([]), same([4])] = [None, Some(4)]
+  assert both([0], [1, 2]) = Some((1, 2)) ∧ both([1], [1, 2]) = None ∧ both([], []) = None
+  assert total([[1], []]) = None ∧ total([[1], [2]]) = Some(2)
+  assert guarded([[0], [1, 2, 3]]) = Some(-1)
+    ∧ guarded([[5], [1, 2, 3]]) = None
+    ∧ guarded([[0]]) = Some(1)
+  assert inside([[1, 2], [3], [4, 5]]) = [3, 9]
+  assert [nested(None), nested(Some(None)), nested(Some(Some(1)))] = [None, None, Some(2)]
+  assert [pipe("x"), pipe("x=b"), pipe(" x=a c ")] = [None, None, Some("c")]
+
+# An error of any kind first becomes a None, and a None an error.
+half(text: String) → Option I64 ←
+  n ← toOption(I64.parse(text))?
+  if n // 2 × 2 = n then Some(n // 2) else None
+
+halved(text: String) → Result I64 String ← Ok(okOr(half(text), "no half")? + 1)
+
+# A record, an array and a function are handed on as they are, and what is behind a None does not run.
+type Named ← ⟨name: String, parts: Array String⟩
+
+renamed(one: Option Named, name: Option String) → Option Named ←
+  one ← one?
+  Some(⟨..one, name: name?, parts: [..one.parts, impossibleIfEmpty(one.name)]⟩)
+
+impossibleIfEmpty(name: String) → String ←
+  if name = "" then impossible("it was asked for") else name
+
+search(xs: Array I64, i: I64) → Option I64 ← if get(xs, i)? < 0 then Some(i) else search(xs, i + 1)
+
+test "handed on"
+  assert map(["4", "3", "x"], half) = [Some(2), None, None]
+    ∧ map(["4", "x"], halved) = [Ok(3), Err("no half")]
+  assert renamed(Some(⟨name: "a", parts: ["b"]⟩), Some("c")) = Some(⟨name: "c", parts: ["b", "a"]⟩)
+  assert renamed(Some(⟨name: "", parts: []⟩), None) = None ∧ renamed(None, Some("a")) = None
+  assert search([1, 2, -1], 0) = Some(2) ∧ search(map(0..<300, i ↦ i), 0) = None
+
+# Nothing says beforehand what these lambdas give.
+firsts(xss: Array (Array I64)) → I64 ←
+  all ← map(xss, xs ↦
+    n ← get(xs, 0)?
+    m ← get(xs, n)?
+    if m = 1 then None else Some(m))
+  errors ← map(xss, xs ↦
+    n ← okOr(get(xs, 0), "none")?
+    Ok(n))
+  count(all, isSome) × 10 + count(errors, isOk)
+
+test firsts
+  [[1, 2], [], [0], [1, 1], [7]] ⇒ 24

@@ -19,7 +19,6 @@
 | `shrinks` for a function that comes back to itself through others, an operator or its own signature | leave it out |
 | `loopDecreasing` | a function that calls itself, with `shrinks`, or `loopFuel` |
 | a function of your own as a condition: `where area(s) → F64` | hand it over: `totalArea(shapes, area)` |
-| `?` where the result is an Option | `match` |
 | patterns for lines: `p"{name: String}"` | `match words(line)`, `split`, `stripPrefix` |
 | `random.keys`, and a text as a label in `random.derive` | `random.split`, and a number as the label |
 | `io.lines`, `fs.writeLines`, and more for streams: the section about them says what there is | go through the lines of a file, or keep them in an array |

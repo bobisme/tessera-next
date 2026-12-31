@@ -519,12 +519,6 @@ start(a: Array (Array I64), b: Array (Array I64)) → I64 ← if size(a) = size(
 -- 6:71: three gives back Array (Array I64 [3]) [rows]; nothing says that length(item) = 3 for each item. Ask first, as in: if all(…, item ↦ length(item) = 3) then … else …, or keep only those with filter
 -- 7:113: both wants b: Array I64 [n]; nothing says that length(a[0]) = length(b[0]). Say it in front of this, as in: guard length(a[0]) = length(b[0]) else …
 
-== not built, `?`: where the result is an Option
-f(xs: Array I64) → Option I64 ←
-  x ← max(xs)?
-  Some(x + 1)
--- 2:14: ? in a function that returns an Option is not built yet; write match
-
 == not built, `p"{name: String}"`: a pattern for a line
 f(line: String) → Bool ← parse(line, p"{name: String}") is Ok(_)
 -- 1:39: expected , or ), found "{name: String}"

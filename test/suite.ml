@@ -998,8 +998,28 @@ let outside_files () =
               compare ", native" (List.rev usual)
           | [] -> check (path ^ ", native") ~got:(all show outcomes) ~wanted)
 
+(* programs/linkcheck. Folders and all else stand in its own tests, with their files in memory; here is what only a real run shows. *)
+let linkcheck = "../programs/linkcheck/src/main.tes"
+
+let linkcheck_files =
+  [
+    ("links.md", "# One\nsee [the\nother](others.md#two) `src/no.ml:3` [x](https://a.b)\n[a](<none here.md>)\n");
+    ("others.md", "## Two\n## Two\n[a](links.md#one) [b](others.md#two-1)\n");
+    ("latin.md", "caf\xE9");
+  ]
+
+let linkcheck_cases =
+  [
+    ( [ "others.md"; "links.md" ],
+      "links.md:3: #two is not clear: this heading stands 2 times in others.md\nlinks.md:3: src/no.ml is gone\nlinks.md:4: there is no file none here.md\n3 problems in 2 files\n(code 1)" );
+    ([ "others.md" ], "no problems in 1 file\n(code 0)");
+    ([ "nothing.md" ], "linkcheck: there is no file or folder nothing.md\n(code 2)");
+    ([ "others.md"; "latin.md" ], "linkcheck: latin.md cannot be read: InvalidText\n(code 2)");
+  ]
+
 let more_programs_with_words () =
-  with_files (stock_files @ tickets_files @ sales_files @ tstat_files) @@ fun where ->
+  with_files (stock_files @ tickets_files @ sales_files @ tstat_files @ linkcheck_files) @@ fun where ->
+  if everything then words where linkcheck ~words_files:linkcheck_files linkcheck_cases "";
   (* What it does with tables is std.csv, and good/csv.tes tests that after each edit. *)
   if everything then words where tstat ~words_files:tstat_files tstat_cases "";
   words where sales ~words_files:sales_files sales_cases "";
@@ -1978,6 +1998,7 @@ let suite () =
       (* Costs half a G, and what it does shows in its cases with words, which run after each edit. *)
       if everything then good_file sales;
       if everything then good_file tstat ~others:tstat_others;
+      if everything then good_file linkcheck ~others:[ "markdown.tes"; "paths.tes" ];
       good_file "../programs/money/src/amounts.tes");
   side "programs with input" (fun () ->
       run_file "files/numbers/src/stops.tes" stops_cases;

@@ -256,7 +256,7 @@ what was seen: if `n` was 7 somewhere, `n < 7` must not follow there. That finds
 - `./check values`: all programs here, 4,200,000 values compared, in 12 seconds. `./check proven` does it for its random programs, 3,500 values each. `./land` runs both if
   `src/`, `lib/` or the compiler in Tessera has changed. If no limit of a program was refused, one that stops it in the run is a mistake too.
 - `./check` runs one_value.txt, which has each kind of wrong proof that there was, and one random program: 0.8 G.
-- `./check planted values`: 24 mistakes in `planted/one_value.txt`, all wrong proofs of 2026-12-28 to 30 among them, each found by this test alone. A reviewer planted 88 of other kinds. 70 were found as it was, 8 only by
+- `./check planted values`: 24 mistakes in `test/planted/one_value.txt`, all wrong proofs of 2026-12-28 to 30 among them, each found by this test alone. A reviewer planted 88 of other kinds. 70 were found as it was, 8 only by
   programs of their own, which are `test/files/rules_of_values.tes` now, and one by nothing at all: the test did not walk behind a `for` with a guard as the compiler does. Now it does.
 
 It found no wrong proof that was not known. It sees only what a test of a program comes to. What stands in `requires` and `ensures` counts as a call of its own, so it is compared

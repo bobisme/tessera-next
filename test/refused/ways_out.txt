@@ -11,7 +11,7 @@ f(n: I64) → Result I64 A ← Ok(n?)
 g(n: I64) → Result String A ← Ok(a(n)?)
 h(n: Option I64) → Result I64 A ← Ok(n?)
 i(n: I64) → Result I64 A ← a(n)?
--- 5:35: ? in a function that returns an Option is not built yet; write match
+-- 5:31: expected Option I64, got Result I64 A; write toOption(…)
 -- 6:23: ? hands on an error of type A, but this function returns I64
 -- 7:35: ? hands on an error of type A, but this function returns Result I64 B
 -- 8:41: expected (B | C), got A
@@ -262,7 +262,7 @@ f(path: String) → Result String IOError
   Ok(fs.readText(path)?)
 -- 6:23: expected IOError, got IOError; one of them is the type of this name in the library, the other one that of this program
 
-== a function that returns an Option: no ? in a for with a guard either, and that comes before a mistake in the value
+== a ? in a for with a guard, in a function that returns an Option: a mistake in the value
 type A ← | Aa
 u(n: I64) → Result Unit A ← Ok(())
 f(ns: Array I64) → Option I64 ←
@@ -270,7 +270,7 @@ f(ns: Array I64) → Option I64 ←
     guard n > 0 else None
     u("a")?
   Some(1)
--- 6:11: ? in a function that returns an Option is not built yet; write match
+-- 6:7: expected I64, got String
 
 == several kinds, one with the name of a type of the library
 use std.fs
@@ -322,3 +322,39 @@ type Money ← ⟨cents: I64⟩
   (a: Money) + (b: Money) ← ⟨cents: a.cents + b.cents⟩
 f(prices: Array Money, n: I64) → Result (Array Money) String ← Ok(prices + ⟨cents: twoMore(n)?⟩)
 -- 3:84: there is no function twoMore
+
+== ? in a function that gives an Option: what stands in front is an Option too
+a(s: String) → Option I64 ← Some(I64.parse(s)?)
+b(xs: Array I64) → Option String ← get(xs, 0)?
+c(xs: Array I64) → Option String ← Some(get(xs, 0)?)
+d(xs: Array (Option I64)) → Option I64 ← Some(sum(xs[]?))
+e(xs: Array I64) → Option I64 ←
+  for x in xs
+    x?
+  Some(1)
+f(xs: Array (Array I64)) → Array (Option I64) ← map(xs, x ↦ Some(get(x, 0)? + 1))
+-- 1:34: expected Option I64, got Result I64 NumberError; write toOption(…)
+-- 2:40: expected Array (Option String), got Array I64
+-- 3:45: expected Array String, got Array I64
+-- 4:53: behind [] stands what to read from each item, as in xs[].name; for the array itself leave out the []
+-- 7:5: expected Option _, got I64; write Some(…)
+
+== ? in a lambda whose result is not known: all of them hand on the same
+a(xss: Array (Array I64)) → I64 ← length(map(xss, xs ↦
+  n ← get(xs, 0)?
+  m ← okOr(get(xs, 1), "none")?
+  Some(n + m)))
+b(xss: Array (Array I64)) → I64 ← length(map(xss, xs ↦
+  n ← okOr(get(xs, 1), "none")?
+  m ← get(xs, 0)?
+  Ok(n + m)))
+c(xs: Array I64) → I64 ← length(map(xs, x ↦
+  n ← x?
+  n))
+d(xss: Array (Array I64)) → I64 ← length(map(xss, xs ↦
+  n ← get(xs, 0)?
+  n + 1))
+-- 3:7: expected Option _, got Result I64 String; write toOption(…)
+-- 7:7: expected Result _ _, got Option I64; write okOr(…, error)
+-- 10:7: expected Result _ _, got I64; write Ok(…)
+-- 14:5: expected Option _, got I64; write Some(…)

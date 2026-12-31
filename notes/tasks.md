@@ -87,13 +87,13 @@ All of it is in one commit of the first repository, on Bob's PC only: `git -C ~/
 
 | PATH | |
 |---|---|
-| `tests/fixtures/machine/task-scheduler.tes` | **the exact rules**, 757 lines of the first Tessera: a function from a state and an event to the next state, and guarantees 1 to 5 and 7 as functions that do not use the rules |
-| `tests/fixtures/machine/task-identity.tes` | the same for the names and rights of tasks: 1 and 6 |
-| `notes/investigations/bn-3975f/faults.py` | 28 mistakes to plant in the two models: a start for `test/planted/`. When it runs, it prints which guarantee notices each |
-| `notes/investigations/bn-3975f/fate.tes`, `Fate.lean` | guarantee 8 for one queue that only counts its messages: a model, and a proof in Lean that was translated by hand |
-| `tests/fixtures/tasks/nested/` | 38 programs, most of which found a mistake once. `expected.txt` has what each does; that was recorded, not worked out by hand |
-| `notes/investigations/bn-79tl9/clockfuzz.py` | compares random programs on the exact clock of `tests/fixtures/time/fake-clock.c`. `cancelfuzz.py` beside it makes them. `one.py` runs one saved program, also with signals |
-| `notes/language/expansion.md` | the rules for users: cancellation points, releases, serve loops, signals, sockets |
+| tests/fixtures/machine/task-scheduler.tes | **the exact rules**, 757 lines of the first Tessera: a function from a state and an event to the next state, and guarantees 1 to 5 and 7 as functions that do not use the rules |
+| tests/fixtures/machine/task-identity.tes | the same for the names and rights of tasks: 1 and 6 |
+| notes/investigations/bn-3975f/faults.py | 28 mistakes to plant in the two models: a start for `test/planted/`. When it runs, it prints which guarantee notices each |
+| notes/investigations/bn-3975f/fate.tes, `Fate.lean` | guarantee 8 for one queue that only counts its messages: a model, and a proof in Lean that was translated by hand |
+| tests/fixtures/tasks/nested/ | 38 programs, most of which found a mistake once. `expected.txt` has what each does; that was recorded, not worked out by hand |
+| notes/investigations/bn-79tl9/clockfuzz.py | compares random programs on the exact clock of tests/fixtures/time/fake-clock.c. `cancelfuzz.py` beside it makes them. `one.py` runs one saved program, also with signals |
+| notes/language/expansion.md | the rules for users: cancellation points, releases, serve loops, signals, sockets |
 
 They are written in the first Tessera and have to be translated. `tessera machine check` searches through all states. It belongs to the first
 compiler, and only the one built from this commit allows enough steps. So check it out in a workspace of its own, `cargo build --release`, and there:

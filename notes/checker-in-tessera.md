@@ -26,7 +26,7 @@ Built by one agent in half an hour, reviewed on the same day. 14 new files of 26
 | | Handled completely | Definitions the same | of them with a mistake | Not built yet | Different |
 |---|---|---|---|---|---|
 | 254 `.tes` files of the repository | 64 | 1,069 | 43 | 981 | 0 |
-| 486 programs of `test/refused` and `files/checked.tes` | 315 | 617 | 395 | 281 | 0 |
+| 486 programs of `test/refused` and `test/files/checked.tes` | 315 | 617 | 395 | 281 | 0 |
 | 120,000 damaged programs, seeds 3, 11, 12, 13 | 74,522 | 236,999 | 84,590 | 166,992 | 0 |
 
 What the table does not say (from the review): 303 of the 1,069 are only a `type` or a `use`, compared by their header. And 11 of the 315 are good for this checker
@@ -546,7 +546,7 @@ Nothing of this is built. The sizes are lines of the files that do it in OCaml.
 | What | Size | Why, and what it hangs on |
 |---|---|---|
 | Lengths and limits in types | 1,400 lines: `proven.ml` 1,263, `sizes.ml` 136, and parts of the parser | Without them wrong programs pass. The prover is a part of its own here, later |
-| Messages as `tessera check` prints them | **built** 2026-12-29, 60 lines | `checker check LIBRARY FILE`, `src/messages.tes` |
+| Messages as `tessera check` prints them | **built** 2026-12-29, 60 lines | `checker check LIBRARY FILE`, `programs/compiler/src/messages.tes` |
 | Hints | 334 lines and the prover: `hints.ml` 120, `dropped.ml` 214 | Calls that are not proven come from the prover. What is new since the last commit needs git, and Tessera cannot start other programs yet |
 | The checked program for the other parts of the compiler | about 200 lines in OCaml that read a text | Only for `run`, `build` and `test`; `check` needs none. The text for the checker itself has 3.6 MB for 7,800 lines and costs 0.45 G to write; it lacks the table of types |
 | A start without reading the library | small if a program can have a value from its build on, else as kept results | 0.13 G at each start, see above; OCaml has 0.007 G with its snapshot |

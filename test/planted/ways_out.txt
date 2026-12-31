@@ -1,0 +1,14 @@
+== the None of a ? in a for ends only the round
+src/expressions.ml
+--   let guarded = guarded || gives_option env in
+++   let guarded = guarded && gives_option env || guarded in
+
+== a ? takes the value of a None
+src/expressions.ml
+-- (leave env want { T.e = T.Case (0, []); ty = returns_of env; pos }) ]
+++ (leave env want { T.e = value.e; ty = returns_of env; pos }) ]
+
+== a lambda of unknown result with a ? gives a Result
+src/expressions.ml
+--       | Con ("Option", _) when is_unknown (returns_of env) ->
+++       | Con ("Option", _) when is_unknown (returns_of env) && false ->

@@ -60,7 +60,7 @@ test "the old text or the new one"
 **Bob decides:**
 
 1. Is `everyFault` the right form? Recommended: yes.
-2. Shall a test be able to read real example files, such as `test/data/big.csv`? Recommended: no. A test would then depend on something that is
+2. Shall a test be able to read real example files, such as a `big.csv` beside the program? Recommended: no. A test would then depend on something that is
    not in its code, and could not be left out. Short examples stand in the test as a text.
 
 What the first Tessera had for this: `~/src/tessera/notes/misc/2026-12-21-model-checking.md` and `~/src/tessera/notes/language/systems.md`.

@@ -272,12 +272,28 @@ and plain_expr env want (e : expr) : T.expr =
           match Records.innermost all.ty with
           | Con ("Result", _), 1 | Unknown _, _ -> error e.pos "this ? could be about each item or about all of them; for each item write tryMap(%s, %s)?" words behind
           | Con ("Result", _), _ -> error e.pos "this ? could be about each item or about all of them; for each item of each row write tryMap(rows, row ↦ tryMap(row, …))?"
-          | Con ("Option", _), 1 -> error e.pos "? stands behind a Result, and this is an %s; to leave out each None write filterMap(%s, %s)" (show all.ty) words behind
-          | _ -> error e.pos "? stands behind a Result, and this is an %s" (show all.ty)))
+          | Con ("Option", _), 1 -> error e.pos "? stands behind a Result or an Option, and this is an %s; to leave out each None write filterMap(%s, %s)" (show all.ty) words behind
+          | _ -> error e.pos "? stands behind a Result or an Option, and this is an %s" (show all.ty)))
   | Try ({ e = Reads _; _ } as f) -> error e.pos "behind %s alone stands no ?; write x ↦ x%s?" (in_words f) (in_words f)
   | Try value when has_gap value -> error e.pos "in front of this ? stands a function that still waits for the value in its gap; for the first error of many write tryMap(xs, f(_, …))?"
-  | Try _ when (match env.returns with Some returns -> (match look returns with Con ("Option", _) -> true | _ -> false) | None -> false) ->
-      error e.pos "? in a function that returns an Option is not built yet; write match"
+  | Try value when gives_option env ->
+      tried := true;
+      or_none env e.pos want (expr env (Con ("Option", [ want ])) value)
+  (* In a lambda whose result nobody knows yet, the value says whether it gives an Option. Only where nothing is lost for it: a type that is wanted could be one it needs. *)
+  | Try value when is_unknown want && (match env.returns with Some returns -> is_unknown returns | None -> false) -> (
+      tried := true;
+      let bad = fresh () in
+      let value = expr env (fresh ()) value in
+      match look value.ty with
+      | Con ("Option", _) when is_unknown (returns_of env) ->
+          ignore (unify (returns_of env) (Con ("Option", [ fresh () ])));
+          expect value.pos (Con ("Option", [ want ])) value.ty;
+          or_none env e.pos want value
+      | _ ->
+          expect value.pos (result want bad) value.ty;
+          if not (unify (returns_of env) (result (fresh ()) bad)) then
+            error e.pos "? hands on an error of type %s, but this function returns %s" (show bad) (show (Option.value !returns_now ~default:(returns_of env)));
+          hand_on env e.pos want bad value)
   | Try value -> (
       tried := true;
       let bad = fresh () in
@@ -452,6 +468,15 @@ and given_back env returns (e : expr) =
 
 and returns_of env = Option.get env.returns
 
+(* The value in a Some, or the function ends with None. *)
+and or_none env pos want (value : T.expr) : T.expr =
+  let make d = { T.e = d; ty = want; pos } and own = made "value" in
+  let arm p body = { T.pattern = { T.p; pty = value.ty }; guard = None; body; at = pos } in
+  let some = arm (T.PCase (1, [ { T.p = T.PName own; pty = want } ])) (make (T.Local own)) in
+  make (T.Match (value, [ some; arm (T.PCase (0, [])) (leave env want { T.e = T.Case (0, []); ty = returns_of env; pos }) ]))
+
+and gives_option env = match Option.map look env.returns with Some (Con ("Option", _)) -> true | _ -> false
+
 (* Ends the function around it with this value, where a `want` is wanted. The lines of a `for` are a function of their own. With a guard in them it
    gives an Err with the result of the function around the `for`, whatever that is, and an Ok if it goes on with the next round. *)
 and leave env want (value : T.expr) : T.expr =
@@ -483,6 +508,8 @@ and item_of_for (list : T.expr) =
       error list.pos "for goes through an Array, not through %s" (show list.ty)
 
 and for_each env (e : expr) target list body guarded =
+  (* The None of a ? leaves as the value of a guard does. *)
+  let guarded = guarded || gives_option env in
   let list = expr env (fresh ()) list in
   let item = item_of_for list in
   let target, names = sure env item target in

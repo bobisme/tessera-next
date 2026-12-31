@@ -1,0 +1,188 @@
+## Names links, headings and paths in Markdown files that lead nowhere: see task.md.
+use std.cli
+use std.fs
+use std.io
+use self.markdown
+use self.markdown (Lead, Page)
+use self.paths
+
+type Problem ← Unreadable(String, IOError) | NoSuchPath(String)
+
+main() → Result Unit (cli.Exit | IOError)
+  uses args, fs.read, stdout
+  ←
+  words ← cli.args()
+  report ← mapErr(check(if words = [] then ["."] else words), why ↦
+    cli.exit(2, f"linkcheck: {explain(why)}"))?
+  io.print(join(report.lines, "\n"))?
+  if report.problems = 0 then Ok(()) else Err(cli.exit(1, ""))
+
+explain(why: Problem) → String ←
+  match why
+    Unreadable(path, reason) → f"{path} cannot be read: {reason}"
+    NoSuchPath(path) → f"there is no file or folder {path}"
+
+## `lines`: all that is printed.
+type Report ← ⟨lines: Array String, problems: I64⟩
+
+check(words: Array String) → Result Report Problem
+  uses fs.read
+  ←
+  files ← sort(distinct(flatten(tryMap(words, word ↦ named(word))?)))
+  pages ← tryMap(files, path ↦ map(readPage(path), page ↦ (path, page)))?
+  others ← linkedPages(pages)?
+  known ← Dict.from([..pages, ..others])
+  problems ← flatMap(pages, ((path, page)) ↦
+    filterMap(page.mentions, m ↦
+      map(problem(path, m.lead, known), why ↦ f"{path}:{m.line}: {why}")))
+  n ← length(problems)
+  last ←
+    f"{if n = 0 then "no" else f"{n}"} {counted(n, "problem")} in {length(files)} {counted(length(files), "file")}"
+  Ok(⟨lines: [..problems, last], problems: n⟩)
+
+counted(n: I64, word: String) → String ← if n = 1 then word else f"{word}s"
+
+readPage(path: String) → Result Page Problem
+  uses fs.read
+  ← map(mapErr(fs.readText(path), why ↦ Problem.Unreadable(path, why)), markdown.read)
+
+# ---- which files
+
+## The files that a word on the command line means.
+named(word: String) → Result (Array String) Problem
+  uses fs.read
+  ←
+  path ← paths.tidy(word)
+  match fs.list(path)
+    Ok(_) → inFolder(path)
+    Err(NotFound) → Err(NoSuchPath(word))
+    Err(_) → Ok([path])
+
+inFolder(folder: String) → Result (Array String) Problem
+  uses fs.read
+  ←
+  names ← mapErr(fs.list(folder), why ↦ Problem.Unreadable(folder, why))?
+  found ← tryMap(filter(names, name ↦ ¬startsWith(name, ".") ∧ ¬startsWith(name, "_")), name ↦
+    path ← if folder = "." then name else f"{removeSuffix(folder, "/")}/{name}"
+    match mapErr(fs.info(path), why ↦ Problem.Unreadable(path, why))?
+      Some(info) if info.kind = fs.Kind.Folder → inFolder(path)
+      # A pipe has no end, so only files, and links that lead to no folder.
+      Some(info) if endsWith(name, ".md") ∧ info.kind ≠ fs.Kind.Other ∧ ¬isFolder(path) → Ok([path])
+      _ → Ok([]))?
+  Ok(flatten(found))
+
+isFolder(path: String) → Bool
+  uses fs.read
+  ← isOk(fs.list(path))
+
+# ---- what is wrong
+
+## The pages behind links with a heading that nobody named on the command line.
+linkedPages(pages: Array (String, Page)) → Result (Array (String, Page)) Problem
+  uses fs.read
+  ←
+  own ← Set.from(map(pages, .0))
+  targets ←
+    flatMap(pages, ((path, page)) ↦ filterMap(page.mentions, m ↦ headingWanted(path, m.lead)))
+  missing ← filter(distinct(map(targets, .0)), path ↦ path ∉ own ∧ exists(path) ∧ ¬isFolder(path))
+  tryMap(missing, path ↦ map(readPage(path), page ↦ (path, page)))
+
+## The page and the name of the heading, if a link wants one.
+headingWanted(from: String, lead: Lead) → Option (String, String) ←
+  match lead
+    Link(target) if ¬paths.isElsewhere(target) →
+      (file, heading) ← cut(target, "#")?
+      path ← if file = "" then from else paths.follow(from, paths.decoded(file))
+      if heading ≠ "" ∧ endsWith(path, ".md") then Some((path, paths.decoded(heading))) else None
+    _ → None
+
+## What is wrong with it, if anything is.
+problem(from: String, lead: Lead, known: Dict String Page) → Option String
+  uses fs.read
+  ←
+  match lead
+    Path(path) →
+      isThere ← exists(paths.follow(from, path)) ∨ exists(paths.tidy(path))
+      if isThere then None else Some(f"{path} is gone")
+    Link(target) if paths.isElsewhere(target) → None
+    Link(target) →
+      file ← paths.decoded(split(target, "#")[0])
+      path ← if file = "" then from else paths.follow(from, file)
+      if ¬exists(path) then Some(f"there is no file {path}")
+      else
+        (page, name) ← headingWanted(from, lead)?
+        match markdown.meant(known[page]?, name)
+          0 → Some(f"there is no heading #{name} in {page}")
+          1 → None
+          n → Some(f"#{name} is not clear: this heading stands {n} times in {page}")
+
+## Also through a link, but not if that leads nowhere, in a circle, or through a folder that is closed to us.
+exists(path: String) → Bool
+  uses fs.read
+  ←
+  match fs.info(path)
+    Ok(Some(info)) if info.kind = fs.Kind.Link → isFolder(path)
+      ∨ match fs.readText(path)
+        Ok(_) | Err(Denied | InvalidText | LimitExceeded) → true
+        Err(_) → false
+    Ok(found) → isSome(found)
+    Err(_) → false
+
+# ---- tests
+
+## Writes these files, and checks the folder.
+checked(files: Array (String, String), words: Array String) → Result (Array String) Problem
+  uses fs.read, fs.write
+  ←
+  for (path, text) in files
+    must(fs.createDir(paths.tidy(f"./{paths.folderOf(path)}")))
+    must(fs.writeText(path, text))
+  map(check(words), .lines)
+
+test checked
+  "the example": [
+    ("README.md", "\n[a](guide/WRITTING.md)"),
+    ("guide/PACKAGES.md", "[a](#using-packages)\n# Using a package"),
+    ("notes/lexer.md", "[a](parser.md#state)\n`src/lexer.ml` `src/there.ml:3`"),
+    ("notes/parser.md", "# State\n# State"),
+    ("src/there.ml", ""),
+  ], [
+    "notes",
+    "guide",
+    "README.md",
+  ] ⇒ Ok([
+    "README.md:2: there is no file guide/WRITTING.md",
+    "guide/PACKAGES.md:1: there is no heading #using-packages in guide/PACKAGES.md",
+    "notes/lexer.md:1: #state is not clear: this heading stands 2 times in notes/parser.md",
+    "notes/lexer.md:2: src/lexer.ml is gone",
+    "4 problems in 4 files",
+  ])
+  "all is well": [
+    (
+      "a.md",
+      "# One\n[a](b/) [b](b/c.md#two%C3%A9) [c](/b/c.md) [d](https://x.y/z#a) [e](x.rs#L20) [f](#one) `b/c.md`",
+    ),
+    ("b/c.md", "# Two é\n# Twoé\n`c.md` `../a.md` [a](../a.md#one \"A\") [b](<../my file.md>)"),
+    ("my file.md", ""),
+    ("x.rs", ""),
+  ], ["."] ⇒ Ok(["no problems in 3 files"])
+  "the top folder": [
+    ("a.md", "[a](b.md)"),
+    (".c/d.md", "[a](b.md)"),
+    ("_e.md", "[a](b.md)"),
+    ("f/g.txt", "[a](b.md)"),
+  ], ["."] ⇒ Ok(["a.md:1: there is no file b.md", "1 problem in 1 file"])
+  "a file named twice, in several ways": [("n/a.md", "")], ["n", "./n/a.md", "n/"] ⇒ Ok([
+    "no problems in 1 file"
+  ])
+  "a page that nobody named": [("a.md", "[a](b.md#c) [b](b.md#d)"), ("b.md", "# C")], [
+    "a.md"
+  ] ⇒ Ok([
+    "a.md:1: there is no heading #d in b.md",
+    "1 problem in 1 file",
+  ])
+  "out of the top folder": [("a.md", "[a](../../b.md)")], ["a.md"] ⇒ Ok([
+    "a.md:1: there is no file ../../b.md",
+    "1 problem in 1 file",
+  ])
+  "a word that leads nowhere": [], ["x/"] ⇒ Err(NoSuchPath("x/"))

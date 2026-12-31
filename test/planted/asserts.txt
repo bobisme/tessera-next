@@ -57,3 +57,8 @@ src/fit.ml
 src/fit.ml
 -- | ty -> not (Once.holds ty) in
 ++ | ty -> true || not (Once.holds ty) in
+
+== fmt makes 1.0 of 1 .0
+src/fmt.ml
+--         | INT _, INT _ when not is_part -> dot.apart <- true
+++         | INT _, INT _ when not is_part && false -> dot.apart <- true

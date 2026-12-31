@@ -3,7 +3,7 @@
 > Nothing on this page is built yet. [WRITING.md](WRITING.md) comes first: it has the language and how to use a package. This page
 > adds what you need when other people use your code. *(proposed)* marks what is not decided.
 
-A package has a `tessera.toml` and `src/lib.tes`. What stands there as `pub` is what others can use; every parameter and result of it
+A package has a `tessera.toml`, and a `lib.tes` in its folder `src`. What stands there as `pub` is what others can use; every parameter and result of it
 needs a type. `pub type` offers a type with its fields and cases, and `pub opaque type` hides them.
 
 ## Permissions

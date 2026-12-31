@@ -67,8 +67,9 @@ let behind p n = p.tokens.(min (p.i + n) (Array.length p.tokens - 1))
 let at_root p =
   match peek p with
   | LOWER root when is_root root -> (
-      match ((behind p 1).token, (behind p 2).token, (behind p 3).token, (behind p 4).token) with
-      | SIGN ".", LOWER m, SIGN ".", (LOWER _ | UPPER _) -> Some (root, m)
+      match (behind p 1, (behind p 2).token, behind p 3, (behind p 4).token) with
+      (* In one piece, as money.Cents. *)
+      | { token = SIGN "."; glued = true; _ }, LOWER m, { token = SIGN "."; glued = true; _ }, (LOWER _ | UPPER _) -> Some (root, m)
       | _ -> None)
   | _ -> None
 

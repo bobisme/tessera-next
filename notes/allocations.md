@@ -105,7 +105,7 @@ place of their calls, and a `match` on a case that is just being made picked its
 
 From the source of the version we use, cranelift-codegen 0.139.1, and tried with our `tessera-object`:
 
-- x86-64 gives back up to **8 whole numbers in registers** (`rax rcx rdx rsi rdi r8 r9 r10`, `isa/x64/abi.rs`, `get_intreg_for_retval`), and 8 floating point numbers besides. `system_v` has 2.
+- x86-64 gives back up to **8 whole numbers in registers** (`rax rcx rdx rsi rdi r8 r9 r10`, `get_intreg_for_retval` in its `abi.rs` for x64), and 8 floating point numbers besides. `system_v` has 2.
 - A ninth is an error, "Too many return values to fit in registers", not a slower way. So more than 8 have to stay an object. Of 4.67 M objects that could be saved, 31,000 have more than 8 words.
 - `return_call` hands several results on; tried with 8. The caller has to have the convention `tail` too, and the same results. All functions of a program have that one.
 - What a call keeps for its caller is the same as with `system_v`: `rbx rbp r12 r13 r14` (`get_regs_clobbered_by_call`, `is_callee_save_systemv`). The eight above are not among them.

@@ -174,12 +174,12 @@ f(orders: Array Order) → Array (Array I64) ← (orders[].items).price
 == a ? behind [] of what is no Result
 type Item ← ⟨price: I64, tag: Result I64 String, code: Option I64, name: String⟩
 f(items: Array Item) → Result (Array I64) String ← Ok(items[].price?)
--- 2:68: ? stands behind a Result, and this is an Array I64
+-- 2:68: ? stands behind a Result or an Option, and this is an Array I64
 
 == a ? behind [] of Options
 type Item ← ⟨price: I64, tag: Result I64 String, code: Option I64, name: String⟩
 f(items: Array Item) → Result (Array I64) String ← Ok(items[].code?)
--- 2:67: ? stands behind a Result, and this is an Array (Option I64); to leave out each None write filterMap(items, .code)
+-- 2:67: ? stands behind a Result or an Option, and this is an Array (Option I64); to leave out each None write filterMap(items, .code)
 
 == a ? behind two []
 type Item ← ⟨price: I64, tag: Result I64 String, code: Option I64, name: String⟩
