@@ -31,30 +31,40 @@ let compare_all what seed count folder =
     match Child.fork () with
     | 0 ->
         let file = Filename.concat own (string_of_int n) in
-        let differ = ref 0 in
+        let differ = ref 0 and missing = Hashtbl.create 4 in
         Array.iteri
           (fun i (name, text) ->
             if i mod workers = n then (
               Build.write_file file text;
-              let wanted = ocaml text and got = Build.execute command [ what; file ] in
-              if got <> wanted then (
+              Not_in_tessera.seen := None;
+              let wanted = ocaml text in
+              let got = Build.execute command [ what; file ] in
+              match Trees.verdict ~form:!Not_in_tessera.seen ~ocaml:wanted got with
+              | Same -> ()
+              | Not_built form -> Checked_same.count missing form 1
+              | Different ->
                 incr differ;
                 if !differ <= 3 then (
                   let show (o : Eval.outcome) = Printf.sprintf "%s%s(code %d)" o.out o.err o.code in
                   let a = String.split_on_char '\n' (show wanted) and b = String.split_on_char '\n' (show got) in
                   let rec first = function x :: a, y :: b -> if x = y then first (a, b) else (x, y) | x :: _, [] -> (x, "nothing") | [], y :: _ -> ("nothing", y) | [], [] -> ("", "") in
                   let x, y = first (a, b) in
-                  Printf.printf "%s: OCaml %S, Tessera %S\n  in %S\n%!" name x y (if String.length text > 500 then "a long text" else text)))))
+                  Printf.printf "%s: OCaml %S, Tessera %S\n  in %S\n%!" name x y (if String.length text > 500 then "a long text" else text))))
           cases;
-        Sys.remove file;
+        Build.write_file file (String.concat "" (List.map (fun (form, n) -> Printf.sprintf "%d %s\n" n form) (List.of_seq (Hashtbl.to_seq missing))));
         Unix._exit (if !differ > 0 then 1 else 0)
     | pid -> pid
   in
   let pids = List.init workers worker in
   let ended = List.map (fun pid -> snd (Unix.waitpid [] pid)) pids in
+  let missing = Hashtbl.create 4 in
+  let add line = match String.index_opt line ' ' with Some i -> Checked_same.count missing (String.sub line (i + 1) (String.length line - i - 1)) (int_of_string (String.sub line 0 i)) | None -> () in
+  List.iteri (fun n _ -> let file = Filename.concat own (string_of_int n) in if Sys.file_exists file then (List.iter add (String.split_on_char '\n' (Build.read_file file)); Sys.remove file)) pids;
   let good = List.for_all (fun how -> how = Unix.WEXITED 0) ended in
   let mistakes = Array.fold_left (fun n (_, text) -> if (ocaml text).code = 0 then n else n + 1) 0 cases in
   Printf.printf "%s: %d files, %d refused programs and %d damaged pieces, %d of them with a mistake: %s\n" what (List.length whole) (List.length small) count mistakes (if good then "all the same" else "NOT the same");
+  List.iter (fun (form, n) -> Printf.printf "  not built in Tessera, so not compared: %d with %s\n" n form) (List.sort compare (List.of_seq (Hashtbl.to_seq missing)));
+  if not good then print_endline "  The one in Tessera learns nothing new since 2026-12-30 (notes/for-agents.md). So first look whether OCaml has changed there since: git log src/lexer.ml src/parser.ml";
   (* What nobody has compared: a message that never came. *)
   if Sys.getenv_opt "TESSERA_MESSAGES" <> None then (
     let seen = Hashtbl.create 100 in

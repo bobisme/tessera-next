@@ -7,3 +7,18 @@ test/checked_same.ml
 test/checked_same.ml
 --           let form = if form = None then whole else form in
 ++           ignore whole;
+
+== ./check tree: what Tessera says it cannot do is a difference
+test/trees.ml
+--   else if tessera.code = 1 && tessera.out = "" && Str
+++   else if false && Str
+
+== ./check tree: Tessera may refuse what is right if the form is new
+test/trees.ml
+-- Some form when ocaml.code <> 0 && tessera.code = 1 ->
+++ Some form when tessera.code = 1 ->
+
+== ./check tree: any other message is one about a form that is not built
+test/trees.ml
+-- Not_built form | _ -> Different
+++ Not_built form | None when tessera.code = 1 -> Not_built "?" | _ -> Different

@@ -154,6 +154,16 @@ let of_definition definition =
   | BlockTest { name; body; pos } -> make pos ("test " ^ quoted name) (List.map of_statement body)
   | Property { name; draws; body; pos } -> make pos ("property " ^ quoted name) (List.map (typed "draw") draws @ List.map of_statement body)
 
+type verdict = Same | Not_built of string | Different
+
+(* Of the answers of both parsers, as in checked_same.ml: what Tessera does not know is no difference, if it says that. `form`: the form that is new in OCaml (src/not_in_tessera.ml);
+   of a program with one the messages may differ, but Tessera may not refuse in other words what is right. *)
+let verdict ~form ~(ocaml : Eval.outcome) (tessera : Eval.outcome) =
+  let marker = Str.regexp "^[0-9]+:[0-9]+: not built here yet: \\(.*\\)\n$" in
+  if tessera = ocaml then Same
+  else if tessera.code = 1 && tessera.out = "" && Str.string_match marker tessera.err 0 then Not_built (Str.matched_group 1 tessera.err)
+  else match form with Some form when ocaml.code <> 0 && tessera.code = 1 -> Not_built form | _ -> Different
+
 (* As a program that ended: what it printed, or its message. *)
 let of_text ?(library = false) text =
   match Parser.program ~library "" text with

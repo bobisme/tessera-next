@@ -24,8 +24,23 @@ let new_forms () =
   compare "a new form that Tessera cannot read" ~whole:new_ ~each:[] "1:1: what is this" "0 the same, 0 not built, 1 different";
   compare "a new form that Tessera reads and does not know" ~whole:new_ ~each:[] "1:1: not built here yet: sums" "0 the same, 1 not built, 0 different"
 
+(* The same for the two parsers, ./check tree. *)
+let new_forms_in_trees () =
+  let said code text = if code = 0 then { Eval.out = text; err = ""; code } else { Eval.out = ""; err = text; code } in
+  let compare what ~form ocaml tessera wanted =
+    check ("two trees: " ^ what) ~got:(match Trees.verdict ~form ~ocaml tessera with Same -> "the same" | Not_built form -> "not built: " ^ form | Different -> "different") ~wanted
+  in
+  let tree = said 0 "1:1 constant x\n" and refused = said 1 "1:9: a row compares exactly\n" and unknown = said 1 "1:9: not built here yet: sums\n" and other = said 1 "1:9: expected a value\n" in
+  compare "one form" ~form:None tree tree "the same";
+  compare "Tessera does not know a form" ~form:None tree unknown "not built: sums";
+  compare "another message" ~form:None refused other "different";
+  compare "another message for a form that is new" ~form:(Some "±") refused other "not built: ±";
+  compare "Tessera refuses what is right" ~form:(Some "±") tree other "different";
+  compare "Tessera takes what is wrong" ~form:(Some "±") refused tree "different"
+
 let checker_with_words () =
   new_forms ();
+  new_forms_in_trees ();
   (* That checker learns nothing new until the language has settled (Bob, 2026-12-30), so nothing sets this at the moment. *)
   if Sys.getenv_opt "TESSERA_COMPARE_CHECKERS" = None then (
     (* Its 6,000 lines cost 0.8 G, and nobody runs them. So only ./check all asks whether they still compile, which ./finish runs before a landing. *)

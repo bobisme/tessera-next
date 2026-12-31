@@ -41,12 +41,12 @@ pub opaque type Store ← ⟨slots: Array Slot⟩
   pub fresh(⟨slots⟩: Store) → (Type, Store) ←
     (Type.Unknown(length(slots)), ⟨slots: [..slots, Slot.Open(1)]⟩)
 
-  ## What is known so far, at the top. Two unknowns that are the same have the same number here.
+  ## What is known so far, at the top. Two unknowns that are the same have the same number here. Of one from another store nothing is known.
   pub look(store: Store, ty: Type) → Type ←
     match ty
-      Unknown(u) → match store.slots[u]
-        Known(next) → look(store, next)
-        Open(_) → ty
+      Unknown(u) → match get(store.slots, u)
+        Some(Known(next)) → look(store, next)
+        Some(Open(_)) | None → ty
       _ → ty
 
   learn(⟨slots⟩: Store, u: I64, ty: Type) → Store ← ⟨slots: must(set(slots, u, Slot.Known(ty)))⟩
@@ -482,6 +482,11 @@ test "nothing contains itself"
   store ← must(unify(store, found[0], array(found[1])))
   assert unify(store, found[1], Type.Fun([i64], found[0])) is Err(_)
   assert unify(store, found[1], found[1]) = Ok(store)
+
+test "an unknown of another store stays what it is"
+  (_, store) ← fresh(empty)
+  assert look(empty, Type.Unknown(0)) = Type.Unknown(0)
+    ∧ look(store, Type.Unknown(1)) = Type.Unknown(1)
 
 test "a failure keeps what was learned before it, and the old store does not"
   (found, store) ← unknowns(1)

@@ -22,3 +22,9 @@ programs/compiler/src/fit.tes
 programs/compiler/src/types.tes
 --       Con("Dict", parts) → if key then Err(Lacks.It) else each(seen, parts)
 ++       Con("Dict", parts) → each(seen, parts)
+
+== an unknown of another store stops the compiler
+programs/compiler/src/types.tes
+--         Some(Open(_)) | None → ty
+++         Some(Open(_)) → ty
+++         None → must(None)
