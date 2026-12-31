@@ -1173,3 +1173,5 @@
 1798735828723749	tessera-6rf/sub-r06	itc:AQ		item.assign	bn-2nun	{"action":"assign","agent":"tessera-6rf/sub-r06"}	blake3:rKSbPENSihJ9D0mfnuqT4dysRcPedu2D6olRWbDCIco
 1798735828740131	tessera-6rf/sub-r06	itc:AQ		item.comment	bn-2nun	{"body":"Decided (Bob's lead, 2026-12-31): Sale.fromCsvEach(lines) with a Result for each row; a mistake names all wrong cells of its row; proposed in the guide."}	blake3:Ht_vdPddrSWwnPMzPwSKY4rdMuURPt989cH60VYfClc
 1798736072584594	tessera-6rf/sub-rmn	itc:AQ		item.create	bn-j5m6	{"description":"v1 <- [5] with flag 0, then v1[0] read as an object, is accepted. Tried by the reviewer with no false alarm in 653 programs and 991 random ones: ~/.cache/tessera-lam/review-plan/second/array.py.","kind":"task","title":"Plan checker: compare the items of an array made in the same function with how they are read"}	blake3:nHzS6vSixbR99zYqgnRgqcKZ9aLp91gWztDzhjd97Hw
+1798736295610468	tessera-6rf/sub-bhv	itc:AQ		item.move	bn-pt2w	{"state":"done"}	blake3:WcIb4YYOAA2BStx6AzfS2Y5KHy0yrV76h6rK_ZraNek
+1798736296129924	tessera-6rf/sub-bhv	itc:AQ		item.move	bn-kvy9	{"state":"done"}	blake3:EFBeSfwTGdAmlAsywNOAlhhMCTNZZ7wbd19zLEuH8ho
