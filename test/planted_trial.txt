@@ -1,7 +1,8 @@
 # every verdict
 3 of 11 found
-BROKEN       is not built | Error: broken
+BROKEN       is not built | a warning
 ENDED        is killed | the tests were ended: too much memory or time
+Error: broken
 MISSED       a name with quotes
 MISSED       is missed
 NOT RUN      does not run | kept: 1
@@ -38,10 +39,12 @@ code 0
 ENDED        is found | the machine and not a test: FAILED one test
 code 1
 # ended: code 143, and what is left of folders
-tessera-planted-ALIVE-b
+tessera-planted-+1-d
 tessera-planted-99999999-c
+tessera-planted-ALIVE-b
 # the repository
 ?? "src/it's \"$(odd)\" 1.ml"
+?? -l
 ?? backend/target/release/tessera-libc.so
 ?? backend/target/release/tessera-object
 ?? backend/target/release/tessera-runtime.o

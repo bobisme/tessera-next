@@ -1,12 +1,13 @@
 #!/bin/sh
 # planted_trial.sh PROGRAM: programs/planted in a small repository, with a dune, a systemd-run, a systemctl and a df that only do what it needs. For parts/planted.ml.
-# The scripts in copies.tes run for real. What the real tools do is tried by hand: programs/planted/showed.md.
+# The commands in copies.tes run for real. What the real tools do is tried by hand: programs/planted/showed.md.
 set -e
 program=$1
 at=$(mktemp -d)
 trap 'rm -rf "$at"' EXIT
 export HOME="$at/home" TMPDIR="$at/tmp dir" PATH="$at/tools:$PATH" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 unset XDG_CACHE_HOME
+copies="$HOME/.cache/tessera-planted"
 mkdir -p "$HOME" "$TMPDIR" "$at/tools" "$at/repo/src" "$at/repo/test/planted" "$at/repo/backend/target/release" "$at/repo/bin"
 cd "$at/tools"
 
@@ -24,6 +25,7 @@ if [ -e "$HOME/full" ]; then echo "disk 9 9 1"; else echo "disk 9 9 9999999"; fi
 E
 cat > dune <<'E'
 #!/bin/sh
+echo "a warning" >&2
 if grep -q broken src/a.ml; then echo "Error: broken"; exit 1; fi
 mkdir -p _build/default/test _build/default/bin _build/default/backend/target/release
 cp --remove-destination test/*.exe _build/default/test/
@@ -33,6 +35,9 @@ E
 cd "$at/repo"
 cat > test/suite.exe <<'E'
 #!/bin/sh
+[ -e "$TMPDIR/closed" ] && echo "FAILED somebody was here before"
+[ -L "$XDG_CACHE_HOME" ] && echo "FAILED the cache of somebody"
+if [ $(cat ../../../src/a.ml | wc -w) = 5 ]; then rm -r "$XDG_CACHE_HOME"; ln -s / "$XDG_CACHE_HOME"; fi
 mkdir -p "$TMPDIR/closed/in"; touch "$TMPDIR/closed/in/file"; chmod 0 "$TMPDIR/closed"
 case $(cat ../../../src/a.ml) in
   *wrong*) echo "PART one"; echo "FAILED one test" ;;
@@ -49,6 +54,7 @@ printf '#!/bin/sh\n' > bin/main.exe
 chmod +x test/*.exe bin/main.exe "$at"/tools/*
 touch backend/target/release/tessera-object backend/target/release/tessera-runtime.o backend/target/release/tessera-libc.so
 echo 'let a = good' > src/a.ml
+echo 'let option = 1' > "-l"
 echo 'odd' > "src/it's \"\$(odd)\" 1.ml"
 git init -q .
 
@@ -89,9 +95,9 @@ rm "$HOME/full"
 
 entry "never ends" forever > test/planted/b.txt
 # One that was killed, one that still runs, and a link that somebody has put there.
-mkdir -p "$TMPDIR/tessera-planted-99999999-a/closed/in" "$TMPDIR/tessera-planted-$$-b" "$at/elsewhere"
-chmod 0 "$TMPDIR/tessera-planted-99999999-a/closed"
-ln -s "$at/elsewhere" "$TMPDIR/tessera-planted-99999999-c"
+mkdir -p "$copies/tessera-planted-99999999-a/closed/in" "$copies/tessera-planted-$$-b" "$copies/tessera-planted-+1-d" "$at/elsewhere"
+chmod 0 "$copies/tessera-planted-99999999-a/closed"
+ln -s "$at/elsewhere" "$copies/tessera-planted-99999999-c"
 "$program" "never ends" > /dev/null 2>&1 &
 number=$!
 tries=0
@@ -99,6 +105,6 @@ until [ -e "$HOME/began" ] || [ $tries = 500 ]; do sleep 0.02; tries=$((tries + 
 kill -TERM $number
 code=0; wait $number || code=$?
 echo "# ended: code $code, and what is left of folders"
-ls "$TMPDIR" | sed "s/-$$-/-ALIVE-/"
+ls "$copies" | sed "s/-$$-/-ALIVE-/" | LC_ALL=C sort
 echo "# the repository"
 git status --short --untracked-files=all | LC_ALL=C sort

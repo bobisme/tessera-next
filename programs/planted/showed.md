@@ -21,8 +21,10 @@ What got in the way:
 
 1. **A program that is started sees only the variables that this one has asked for.** So `main` asks for seven that `systemd-run` and `dune` may need, and drops the answers. If one is missing, only the other program
    can say so.
-2. **There are no words for the folder and the variables of a command.** Everything that needs them goes through `sh`, with the script as a list of lines in quotes, and `\"` for each quote. That is the least
-   readable part (`copies.tes`), and no check looks into it.
+2. **There were no words for the folder and the variables of a command.** Everything that needed them went through `sh`, with the script as a list of lines in quotes. Since `std.process.command`
+   (`bn-3981`) 3 calls of `sh` are left of 10: one asks for our own number, one puts the warnings of `dune` where its output is, and one starts the tests, with a pipe and without the variables of
+   `TESSERA_`, which a command can add and not take away. What the scripts did with loops, `sort` and `awk` stands in Tessera now, where the checker sees it. That is longer: 309 lines in place of
+   234. Its review found six things that the scripts had done along the way: `rm -rf` is content if nothing is there and takes a link too, and a loop of the shell passes over a name that is no valid text.
 3. **Output that is no valid text ends `std.process.lines` with an `Err`.** A test may print such bytes, and the rest of its output is still wanted. `perl` puts a sign in their place on the way.
 4. **There is no queue that the copies share.** Each gets its entries at the start, and complete runs are a second round with six copies. At the end of a round some copies have nothing to do.
 
