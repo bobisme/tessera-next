@@ -41,9 +41,12 @@ pub alike(
         message: f"{what} gives values of one kind, and here are {kind} and {part.kind}",
       ⟩,
     ))?
-  same ← map(parts, ((part, _)) ↦
-    if kind = Reals ∧ part.kind = Wholes then Checked⟨kind, node: As(part, Reals)⟩ else part)
+  same ← map(parts, ((part, _)) ↦ as(part, kind))
   Ok((same, kind))
+
+## A whole number as an F64, if this is the kind. Everything else stays.
+pub as(value: Checked, kind: values.Kind) → Checked ←
+  if kind = Reals ∧ value.kind = Wholes then ⟨kind, node: As(value, Reals)⟩ else value
 
 test common
   Wholes, Reals ⇒ Some(Reals)

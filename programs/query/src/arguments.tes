@@ -1,19 +1,34 @@
 # The words of the command line.
 
 ## tables: each with its name and the path of its file.
-pub type Command ← ⟨query: String, tables: Array (String, String)⟩
+pub type Command ← ⟨query: String, tables: Array (String, String), format: Format⟩
 
-pub usage ← "usage: query \"select city, price from sales\" sales.csv ... or name=path"
+## How the answer looks: with commas, as a table for people, or as JSON.
+pub type Format ← Commas | Aligned | Objects
 
-pub command(words: Array String) → Result Command String ←
-  match words
+pub usage ←
+  "usage: query [--table | --json] \"select city, price from sales\" sales.csv ... or name=path"
+
+## The options may stand anywhere.
+pub command(given: Array String) → Result Command String ←
+  (options, others) ← partition(given, isOption)
+  format: Format ← match distinct(options)
+    [] → Commas
+    ["--table"] → Aligned
+    ["--json"] → Objects
+    ["--table", "--json"] | ["--json", "--table"] → Err("take one of --table and --json")?
+    unknown → Err(f"there is no option {join(unknown, " ")}, only --table and --json")?
+  match others
     [] | [_] → Err(usage)
     [query, ..files] →
       tables ← map(files, tableOf)
       twice ← find(entries(groupBy(tables, one ↦ lower(one.0))), ((_, same)) ↦ length(same) > 1)
       match twice
         Some((name, _)) → Err(f"two tables are called {name}: write one as other=path")
-        None → Ok(⟨query, tables⟩)
+        None → Ok(⟨query, tables, format⟩)
+
+## A query may begin with a comment, but there is a blank in it.
+isOption(word: String) → Bool ← startsWith(word, "--") ∧ words(word) = [word]
 
 ## sales of data/sales.csv
 tableOf(word: String) → (String, String) ←
@@ -30,4 +45,11 @@ test tableOf
 
 test command
   ["select"] ⇒ Err(usage)
+  ["-- why\nselect", "a.csv", "--json"] ⇒ Ok(⟨
+    query: "-- why\nselect",
+    tables: [("a", "a.csv")],
+    format: Objects,
+  ⟩)
+  ["--tabel", "q", "a.csv"] ⇒ Err("there is no option --tabel, only --table and --json")
+  ["--table", "q", "a.csv", "--json"] ⇒ Err("take one of --table and --json")
   ["q", "a.csv", "b/A.csv"] ⇒ Err("two tables are called a: write one as other=path")

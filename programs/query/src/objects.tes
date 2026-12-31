@@ -1,0 +1,33 @@
+# The answer as JSON: `--json`.
+
+## A list of objects, one on each line. An Err if two columns have the same name, since one of them would be lost.
+pub text(names: Array String, rows: Array Row) → Result String String ←
+  match find(entries(frequencies(names)), ((_, count)) ↦ count > 1)
+    Some((name, _)) → Err(
+      f"two columns are called {name}, and JSON has room for one: give one another name with as"
+    )
+    None →
+      keys ← map(names, toJson)
+      Ok(f"[{join(map(rows, row ↦ object(keys, row)), ",\n")}]")
+
+object(keys: Array String, row: Row) → String ←
+  parts ← map(enumerate(keys), ((i, key)) ↦ f"{key}:{json(getOr(get(row, i), Null))}")
+  f"{{{join(parts, ",")}}}"
+
+json(value: values.Value) → String ←
+  match value
+    Null → "null"
+    Truth(p) → toJson(p)
+    Whole(n) → toJson(n)
+    Real(x) → toJson(x)
+    Text(text) → toJson(text)
+
+test text
+  ["a", "b \"c\""], [[Whole(1), Null], [Text("x\n"), Truth(true)]] ⇒ Ok(
+    "[{\"a\":1,\"b \\\"c\\\"\":null},\n{\"a\":\"x\\n\",\"b \\\"c\\\"\":true}]"
+  )
+  ["a"], [[Real(2.0)]] ⇒ Ok("[{\"a\":2.0}]")
+  ["a"], [] ⇒ Ok("[]")
+  ["a", "a"], [] ⇒ Err(
+    "two columns are called a, and JSON has room for one: give one another name with as"
+  )

@@ -1,0 +1,34 @@
+# The answer as a table for people: `--table`.
+
+## Each column is as wide as its longest cell. Numbers stand at the right, and null is empty.
+pub text(names: Array String, rows: Array Row) → String ←
+  cells ← [map(names, oneLine), ..map(rows, row ↦ map(row, value ↦ oneLine(values.shown(value))))]
+  widths ← map(enumerate(names), ((i, _)) ↦
+    fold(cells, 0, (width, row) ↦ max(width, length(cell(row, i)))))
+  isRight ← map(enumerate(names), ((i, _)) ↦ isOfNumbers(filterMap(rows, row ↦ get(row, i))))
+  line(row: Array String) → String ←
+    pieces ← map(enumerate(zip(widths, isRight)), ((i, (width, right))) ↦
+      if right then padStart(cell(row, i), width, ' ')
+      else if i = length(names) - 1 then cell(row, i) else padEnd(cell(row, i), width, ' '))
+    join(pieces, "  ")
+  rule ← join(map(widths, width ↦ join(Array.repeat(width, "-"), "")), "  ")
+  match map(cells, line)
+    [head, ..rest] → join([head, rule, ..rest], "\n")
+    [] → rule
+
+cell(row: Array String, i: I64) → String ← getOr(get(row, i), "")
+
+isOfNumbers(column: Array values.Value) → Bool ←
+  any(column, value ↦ value ≠ Null)
+    ∧ all(column, value ↦ value is Null ∨ value is Whole(_) ∨ value is Real(_))
+
+## The end of a line and a tab would break the table, so they are written as in a program.
+oneLine(cell: String) → String ←
+  replace(replace(replace(cell, "\n", "\\n"), "\r", "\\r"), "\t", "\\t")
+
+test text
+  ["city", "price", "note"], [
+    [Text("Oslo"), Real(12.5), Null],
+    [Text("Å"), Null, Text("a\nb")],
+  ] ⇒ "city  price  note\n----  -----  ----\nOslo   12.5  \nÅ            a\\nb"
+  ["a"], [] ⇒ "a\n-"

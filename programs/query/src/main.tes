@@ -24,7 +24,7 @@ answered(words: Array String) → Result String String
     told,
   )?
   rows ← self.run.rows(planned.plan, map(tables, ((_, table)) ↦ table.rows))?
-  Ok(self.output.csv(planned.names, rows))
+  self.output.text(command.format, planned.names, rows)
 
 ## The tables with their names in the query, in its order. A file that stands there twice is read once.
 loaded(
@@ -119,6 +119,24 @@ test ask
   )
   "distinct": "select distinct city from sales order by city desc limit 2" ⇒ Ok(
     "city\n\"Å, i\"\nOslo"
+  )
+  "functions": "select upper(substr(city, 1, 2)) || length(city) a, round(coalesce(price, sold), 0) b, nullif(sold, 3) c from sales" ⇒ Ok(
+    "a,b,c\nOS4,13.0,\nBE6,8.0,\nOS4,10.0,10\n\"Å,4\",1.0,1"
+  )
+  "nothing behind the first known one is worked out": "select coalesce(id, 9223372036854775807 + 1) n from shops limit 1" ⇒ Ok(
+    "n\n1"
+  )
+  "select id from shops where lower(id) = 'x'" ⇒ Err(
+    "lower needs a text here, and this is a whole number\n  select id from shops where lower(id) = 'x'\n                                   ^"
+  )
+  "select round() from shops" ⇒ Err(
+    "write round(number) or round(number, places)\n  select round() from shops\n         ^"
+  )
+  "select trim(distinct town) from shops" ⇒ Err(
+    "trim takes neither distinct nor *\n  select trim(distinct town) from shops\n         ^"
+  )
+  "select sin(id) from shops" ⇒ Err(
+    "there is no function sin, only abs, avg, coalesce, count, length, lower, max, min, nullif, replace, round, substr, sum, trim, upper\n  select sin(id) from shops\n         ^"
   )
   "too large": "select 9223372036854775807 + sold from sales" ⇒ Err(
     "9223372036854775807 + 3 is too large"

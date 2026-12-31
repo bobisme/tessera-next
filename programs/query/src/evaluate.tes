@@ -27,7 +27,16 @@ pub value(expression: Checked, row: Row) → Result values.Value String ←
       Ok(if found is Truth(p) then Truth(p ≠ isNot) else Null)
     When(arms, other) → chosen(arms, other, row, 0)
     As(inside, kind) → values.cast(value(inside, row)?, kind)
-    Apply(_, _) → Err("this is not built yet")
+    Apply(FirstKnown, all) → firstKnown(all, row, 0)
+    Apply(function, all) → self.functions.value(function, tryMap(all, one ↦ value(one, row))?)
+
+## The first value from i on that is not Null. Nothing behind it is worked out.
+firstKnown(all: Array Checked, row: Row, i: I64[0..]) → Result values.Value String ←
+  match get(all, i)
+    None → Ok(Null)
+    Some(one) → match value(one, row)?
+      Null → firstKnown(all, row, i + 1)
+      found → Ok(found)
 
 ## The value of the first arm from i on whose condition is true. Nothing behind it is worked out.
 chosen(

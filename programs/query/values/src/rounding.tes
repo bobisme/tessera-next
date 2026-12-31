@@ -1,0 +1,46 @@
+# `round` and `abs`.
+
+## With so many places behind the point, 0 to 30; less counts as 0 and more as 30. It goes by the exact value of the F64, and a half goes away from zero: 0.125 becomes 0.13, but 2.675 becomes 2.67, since it is a little less than it looks.
+pub rounded(x: F64, places: I64) → F64 ←
+  # From here on an F64 has nothing behind the point.
+  if abs(x) ≥ 4503599627370496.0 then x
+  else
+    n ← min(max(places, 0), 30)
+    # formatFixed takes a half to the even side, so a half gets a little larger before.
+    wanted ← if isHalf(x, n) then x + x × 2.220446049250313e-16 else x
+    # The 0.0 makes 0.0 of -0.0.
+    getOr(F64.parse(formatFixed(wanted, n)), x) + 0.0
+
+## Does x end with exactly a 5 behind n places? Such a number is an odd number of halves of 2⁻ⁿ.
+isHalf(x: F64, n: I64[0..=30]) → Bool ←
+  halves ← x × F64.from(pow(2, n + 1))
+  # Larger ones are all even.
+  if abs(halves) ≥ 9007199254740992.0 then false
+  else
+    whole ← truncate(halves)
+    F64.from(whole) = halves ∧ remainder(whole, 2) ≠ 0
+
+pub absolute(value: Value) → Result Value String ←
+  match value
+    Whole(n) if n ≥ 0 → Ok(value)
+    Real(x) → Ok(Real(abs(x)))
+    _ → self.arithmetic.negative(value)
+
+test rounded
+  2.5, 0 ⇒ 3.0
+  -2.5, 0 ⇒ -3.0
+  0.49999999999999994, 0 ⇒ 0.0
+  0.125, 2 ⇒ 0.13
+  0.375, 2 ⇒ 0.38
+  2.675, 2 ⇒ 2.67
+  -0.2, 0 ⇒ 0.0
+  15.0, -1 ⇒ 15.0
+  1e300, 2 ⇒ 1e300
+  1.5, 99 ⇒ 1.5
+  4503599627370495.5, 0 ⇒ 4503599627370496.0
+
+test absolute
+  Whole(-3) ⇒ Ok(Whole(3))
+  Real(-0.5) ⇒ Ok(Real(0.5))
+  Null ⇒ Ok(Null)
+  Whole(-9223372036854775808) ⇒ Err("0 - -9223372036854775808 is too large")

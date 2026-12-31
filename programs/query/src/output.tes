@@ -1,7 +1,14 @@
 # The answer as text.
 
+## An Err if the names of the columns do not fit into this format.
+pub text(format: Format, names: Array String, rows: Array Row) → Result String String ←
+  match format
+    Commas → Ok(csv(names, rows))
+    Aligned → Ok(self.aligned.text(names, rows))
+    Objects → self.objects.text(names, rows)
+
 ## A table with commas. Null is an empty cell, and an empty text is "".
-pub csv(names: Array String, rows: Array Row) → String ←
+csv(names: Array String, rows: Array Row) → String ←
   join([line(map(names, quoted)), ..map(rows, row ↦ line(map(row, cell)))], "\n")
 
 line(cells: Array String) → String ← join(cells, ",")

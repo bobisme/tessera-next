@@ -1,0 +1,48 @@
+# What `trim`, `substr` and `replace` do with the characters of a text.
+
+## Without these signs at both ends.
+pub trimmed(text: String, signs: String) → String ←
+  all ← toRunes(signs)
+  front ← dropWhile(toRunes(text), rune ↦ rune ∈ all)
+  String.from(reverse(dropWhile(reverse(front), rune ↦ rune ∈ all)))
+
+## So many characters from this one on, where 1 is the first one and -1 the last one. A negative count takes those before it. Places beyond the ends count too, but nothing stands there: from 0 on, 2 characters are only the first one.
+pub part(text: String, start: I64, count: Option I64) → String ←
+  runes ← toRunes(text)
+  end ← length(runes) + 1
+  first ← if start < 0 then end + bounded(start) else bounded(start)
+  (from, behind) ← match count
+    None → (first, end)
+    Some(n) if n < 0 → (first + bounded(n), first)
+    Some(n) → (first, first + bounded(n))
+  low ← min(max(from, 1), end)
+  String.from(slice(runes, low - 1, max(low, min(behind, end)) - 1))
+
+## No text is that long, and sums of these fit.
+bounded(n: I64) → I64 ← min(max(n, -1000000000000000000), 1000000000000000000)
+
+## Every `old` as `new`. An empty `old` stands nowhere.
+pub replaced(text: String, old: String, new: String) → String ←
+  if old = "" then text else replace(text, old, new)
+
+test trimmed
+  "  a b ", " " ⇒ "a b"
+  "xyaxy", "yx" ⇒ "a"
+  "xx", "x" ⇒ ""
+  "\ta ", " " ⇒ "\ta"
+  " a", "" ⇒ " a"
+
+test part
+  "hello", 2, Some(3) ⇒ "ell"
+  "hello", 2, None ⇒ "ello"
+  "hello", 0, Some(2) ⇒ "h"
+  "hello", -2, Some(1) ⇒ "l"
+  "hello", -9, Some(5) ⇒ "h"
+  "hello", 3, Some(-2) ⇒ "he"
+  "hello", 9, None ⇒ ""
+  "håll", 2, Some(9223372036854775807) ⇒ "åll"
+  "hello", -9223372036854775808, Some(-9223372036854775808) ⇒ ""
+
+test replaced
+  "abab", "b", "" ⇒ "aa"
+  "ab", "", "x" ⇒ "ab"

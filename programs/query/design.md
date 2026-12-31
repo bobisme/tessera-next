@@ -1,14 +1,14 @@
 # query: the outline
 
-`query "select city, avg(price) from sales join shops on … group by city order by 2 desc limit 10" sales.csv shops.csv` answers in CSV. A table has the name of its file, or `name=path`. Judge: `sqlite3`.
+`query "select city, avg(price) from sales join shops on … group by city order by 2 desc limit 10" sales.csv shops.csv` answers in CSV, with `--table` as a table for people and with `--json` as a list of objects. A table has the name of its file, or `name=path`. Judge: `sqlite3`.
 
 A package has no folders inside, so each folder here is a package, and only what its `lib.tes` offers can be used from outside:
 
 | Folder | Files | What the others see |
 |---|---|---|
-| `values/` | value, order, key, arithmetic, texts | `Value`, `Kind`; `compare(a, b)`; `keyOf(value)` for a `Dict`, the same for 1 and 1.0; `add(a, b) → Result Value String`; no file here stops for any input |
-| `sql/` | token, lexer, syntax, cursor, expressions, from, clauses, query | `parsed(text) → Result Query Problem`; the types of the syntax. A `Problem` has a place in the text |
-| `src/` | main, arguments, header, load, scope, checked, names, typing, plan, planner, sources, evaluate, run, join, sorting, functions, grouping, grouped, parts, aggregates, group, totals, output | nothing |
+| `values/` | value, order, key, arithmetic, rounding, casts, texts, characters, likes | `Value`, `Kind`; `compare(a, b)`; `keyOf(value)` for a `Dict`, the same for 1 and 1.0; `add(a, b) → Result Value String`; no file here stops for any input |
+| `sql/` | token, lexer, syntax, cursor, expressions, forms, from, clauses, query | `parsed(text) → Result Query Problem`; the types of the syntax. A `Problem` has a place in the text |
+| `src/` | main, arguments, header, load, scope, checked, names, kinds, operators, typing, plan, planner, sources, evaluate, run, join, sorting, functions, grouping, grouped, parts, aggregates, group, totals, output, aligned, objects | nothing |
 
 **The way of a query:** text → tokens → `sql.Query` → (names and kinds: `typing`) → `Checked` expressions, whose columns are numbers → `Plan` → rows. **Walls:** `syntax.tes`, `checked.tes`, `names.tes` and `plan.tes` hold types only, for the whole
 of the language, also for what is not built yet. Whoever reads a plan needs of `sql` only `Operator` and `JoinKind`, and no names.
@@ -38,11 +38,18 @@ of their own. `grouped.staged` finds the aggregates of `select`, `having` and `o
 - **Ties** keep the order of the file. The order of texts is that of their characters, capitals first. Names of tables and columns have no large and small letters.
 - **`like`** takes `%` and `_`, has no escape, and `a` to `z` are the same as `A` to `Z`, as in SQLite. `lower` and `upper` know all letters, not only those of ASCII.
 
+- **`substr`** counts from 1, from the end for a negative start, and backwards for a negative count: all as SQLite, also from 0 on. `trim` takes away blanks only, or the characters of its second argument.
+- **`round`** gives an F64, takes a half away from zero and goes by the exact value: `round(2.675, 2)` is 2.67. Fewer than 0 places are 0.
+- **`case`, `coalesce`** work out only what they need. `between` works its value out twice.
+
 **On purpose not as SQLite:**
 
+- `case` and `coalesce` give values of one kind. A whole number beside an F64 becomes one, so `coalesce(price, 0)` is `0.0`; SQLite says 0, and then `/ 2` cuts or does not, row by row.
+- `||` takes every kind and writes it as in a cell: `true`, and all digits of an F64, where SQLite keeps 15. `like`, `length`, `lower` and the like take only texts: write `cast(price as text)`.
+- `--json` refuses two columns of the same name, since most readers keep only the last one.
 - What does not fit is an error, never another number: SQLite turns `9223372036854775807 + 1` into an F64 without a word (only its `sum` fails), and an F64 that is too large into `Inf`.
 - Kinds are checked before anything runs: `price > 'a'`, `where price` and `1 + 'a'` are errors with a place. SQLite says that every text is larger than every number.
-- `cast` of a text that is no number, or of a number that does not fit, is an error. SQLite makes 12 of `'12abc'` and 0 of `'abc'`. An F64 is cut toward zero.
+- `cast` of a text that is no number, or of a number that does not fit, is an error. SQLite makes 12 of `'12abc'` and 0 of `'abc'`. An F64 is cut toward zero, and so is a text such as `'12.9'`; `'1e3'` is 1000 and not 1.
 - A comparison gives `true` and `false`, not 1 and 0. `"citty"` is always a name, and an error if there is none; SQLite takes it for a text then.
 - A column beside an aggregate has to be in `group by`. SQLite takes the value of some row.
 - `select distinct` can be ordered only by what is selected.

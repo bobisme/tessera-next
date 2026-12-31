@@ -1,5 +1,107 @@
 # Functions of one row: which there are, and what they are worth. Aggregates are none of them, see grouping.
 
+## usage: as a message shows it. takes: the kinds of its arguments, of which the first `least` have to be there.
+type Signature ←
+  ⟨usage: String, function: Function, takes: Array values.Kind, least: I64, gives: values.Kind⟩
+
+signature(name: String) → Option Signature ←
+  match name
+    "lower" → Some(⟨usage: "lower(text)", function: Lower, takes: [Texts], least: 1, gives: Texts⟩)
+    "upper" → Some(⟨usage: "upper(text)", function: Upper, takes: [Texts], least: 1, gives: Texts⟩)
+    "length" →
+      Some(⟨usage: "length(text)", function: Length, takes: [Texts], least: 1, gives: Wholes⟩)
+    "trim" → Some(⟨
+      usage: "trim(text) or trim(text, signs)",
+      function: Trim,
+      takes: [Texts, Texts],
+      least: 1,
+      gives: Texts,
+    ⟩)
+    "substr" | "substring" → Some(⟨
+      usage: f"{name}(text, start) or {name}(text, start, count)",
+      function: Substring,
+      takes: [Texts, Wholes, Wholes],
+      least: 2,
+      gives: Texts,
+    ⟩)
+    "replace" → Some(⟨
+      usage: "replace(text, old, new)",
+      function: Replace,
+      takes: [Texts, Texts, Texts],
+      least: 3,
+      gives: Texts,
+    ⟩)
+    "round" → Some(⟨
+      usage: "round(number) or round(number, places)",
+      function: Round,
+      takes: [Reals, Wholes],
+      least: 1,
+      gives: Reals,
+    ⟩)
+    _ → None
+
 ## `arguments`: those of `called`, already checked. at: its place in the query.
 pub checked(called: sql.Called, arguments: Array Checked, at: I64) → Result Checked sql.Problem ←
-  Err(⟨at, message: f"functions are not built yet: {called.name}"⟩)
+  name ← called.name
+  guard ¬called.isDistinct ∧ ¬called.isStar
+    else Err(⟨at, message: f"{name} takes neither distinct nor *"⟩)
+  placed ← map(enumerate(arguments), ((i, argument)) ↦
+    (argument, getOr(map(get(called.arguments, i), .at), at)))
+  wrong(usage: String) → Result Checked sql.Problem ← Err(⟨at, message: f"write {usage}"⟩)
+  match (name, arguments)
+    ("abs", [one]) →
+      guard self.kinds.isNumber(one.kind)
+        else Err(⟨at, message: f"abs needs a number, and this is {one.kind}"⟩)
+      Ok(⟨kind: one.kind, node: Apply(Absolute, arguments)⟩)
+    ("abs", _) → wrong("abs(number)")
+    ("coalesce", [_, _, ..]) →
+      (same, kind) ← self.kinds.alike(placed, name)?
+      Ok(⟨kind, node: Apply(FirstKnown, same)⟩)
+    ("coalesce", _) → wrong("coalesce(value, other), with two values or more")
+    ("nullif", [one, other]) →
+      guard self.kinds.common(one.kind, other.kind) is Some(_)
+        else Err(⟨at, message: f"{one.kind} and {other.kind} cannot be compared"⟩)
+      Ok(⟨kind: one.kind, node: Apply(NullIfSame, arguments)⟩)
+    ("nullif", _) → wrong("nullif(value, other)")
+    _ → match signature(name)
+      None → Err(⟨at, message: f"there is no function {name}, only {names}"⟩)
+      Some(known) →
+        guard known.least ≤ length(arguments) ≤ length(known.takes) else wrong(known.usage)
+        fitting ← tryMap(enumerate(placed), ((i, (argument, place))) ↦
+          fitted(argument, getOr(get(known.takes, i), Nothing), name, place))?
+        Ok(⟨kind: known.gives, node: Apply(known.function, fitting)⟩)
+
+names ←
+  "abs, avg, coalesce, count, length, lower, max, min, nullif, replace, round, substr, sum, trim, upper"
+
+## The argument as one of the kind that the function takes.
+fitted(argument: Checked, wanted: values.Kind, name: String, at: I64) → Result Checked sql.Problem ←
+  if self.kinds.common(argument.kind, wanted) ≠ Some(wanted) then
+    Err(⟨at, message: f"{name} needs {wanted} here, and this is {argument.kind}"⟩)
+  else Ok(self.kinds.as(argument, wanted))
+
+## What the function gives for these values, whose kinds were checked. All but nullif give null for null; coalesce stands in evaluate, since it does not work out all of them.
+pub value(function: Function, arguments: Array values.Value) → Result values.Value String ←
+  match (function, arguments)
+    (NullIfSame, [one, other]) → Ok(if values.isSame(one, other) then Null else one)
+    _ if Null ∈ arguments → Ok(Null)
+    (Lower, [Text(text)]) → Ok(Text(lower(text)))
+    (Upper, [Text(text)]) → Ok(Text(upper(text)))
+    (Length, [Text(text)]) → Ok(Whole(length(text)))
+    (Trim, [Text(text)]) → Ok(Text(values.trimmed(text, " ")))
+    (Trim, [Text(text), Text(signs)]) → Ok(Text(values.trimmed(text, signs)))
+    (Substring, [Text(text), Whole(start)]) → Ok(Text(values.part(text, start, None)))
+    (Substring, [Text(text), Whole(start), Whole(count)]) →
+      Ok(Text(values.part(text, start, Some(count))))
+    (Replace, [Text(text), Text(old), Text(new)]) → Ok(Text(values.replaced(text, old, new)))
+    (Absolute, [number]) → values.absolute(number)
+    (Round, [Real(x)]) → Ok(Real(values.rounded(x, 0)))
+    (Round, [Real(x), Whole(places)]) → Ok(Real(values.rounded(x, places)))
+    _ → Err(f"{function} cannot take these values")
+
+test value
+  NullIfSame, [Whole(1), Real(1.0)] ⇒ Ok(Null)
+  NullIfSame, [Whole(1), Null] ⇒ Ok(Whole(1))
+  Length, [Text("Åå")] ⇒ Ok(Whole(2))
+  Replace, [Text("a"), Null, Text("b")] ⇒ Ok(Null)
+  Trim, [Text(" a\t ")] ⇒ Ok(Text("a\t"))

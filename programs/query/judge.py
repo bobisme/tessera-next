@@ -8,6 +8,7 @@ QUERY is the built program. Started by hand and at landings, not in the suite. W
 """
 import argparse
 import collections
+import json
 import math
 import os
 import random
@@ -18,7 +19,8 @@ import tempfile
 
 TEXTS = ["Oslo", "Bergen", "oslo", "a,b", 'say "x"', "it's", "50%", "a_b", "Åse", "", "x y", "10", "z"]
 KINDS = ["whole", "real", "text"]
-WIDE = {"whole": [2**63 - 1, -2**63, 2**53 + 1, 3037000500, 1], "real": [1e308, -1.5e308, 5e-324, 1e-200, 0.1]}
+# Not 1.5e308: SQLite reads that one step too small.
+WIDE = {"whole": [2**63 - 1, -2**63, 2**53 + 1, 3037000500, 1], "real": [1e308, -1.25e308, 5e-324, 1e-200, 0.1]}
 
 
 class Table:
@@ -77,6 +79,12 @@ class Maker:
             return repr(r.randint(-40, 40) / 4)
         return "'" + r.choice(TEXTS).replace("'", "''") + "'"
 
+    def mixed(self, depth):
+        """A whole number or an F64: ours is always an F64, SQLite says which one it was. After the cast both are the same."""
+        inner = lambda: self.value(self.r.choice(["whole", "real"]), depth)
+        return self.r.choice([f"cast(coalesce({inner()}, {inner()}) as real)",
+                              f"cast(case when {self.truth(0)} then {inner()} else {inner()} end as real)"])
+
     def value(self, kind, depth=2):
         r = self.r
         if depth == 0 or r.random() < 0.35:
@@ -94,14 +102,20 @@ class Maker:
             if made == 3:
                 k = r.choice(["whole", "real"])
                 return f"case {inner(k)} when {self.constant(k)} then {inner(kind)} else {inner(kind)} end"
+            whole = lambda: self.value("whole", 0)
             if kind == "text":
-                return r.choice([f"lower({inner('text')})", f"upper({inner('text')})", f"trim({inner('text')})",
+                return r.choice([f"substr({inner('text')}, {r.randint(-4, 5)}, {r.randint(-3, 5)})", f"substr({inner('text')}, {whole()})",
+                                 f"trim({inner('text')}, {self.constant('text')})", f"({inner('text')} || {inner('whole')})",
+                                 f"replace({inner('text')}, {self.constant('text')}, {inner('text')})",
+                                 f"lower({inner('text')})", f"upper({inner('text')})", f"trim({inner('text')})",
                                  f"({inner('text')} || {inner('text')})",
                                  f"substr({inner('text')}, {r.randint(1, 4)}, {r.randint(0, 3)})",
                                  f"replace({inner('text')}, 'o', '0')", f"cast({inner('whole')} as text)"])
             if kind == "whole":
-                return r.choice([f"length({inner('text')})", f"abs({inner('whole')})", f"cast({inner('real')} as integer)"])
-            return r.choice([f"abs({inner('real')})", f"round({inner('real')})", f"cast({inner('whole')} as real)"])
+                return r.choice([f"cast(cast({inner('whole')} as text) as integer)", f"cast(' {r.choice(['', '-', '+'])}{r.choice(['7', '012', '3.9'])} ' as integer)",
+                                 f"length({inner('text')})", f"abs({inner('whole')})", f"cast({inner('real')} as integer)"])
+            return r.choice([self.mixed(depth - 1), f"round({inner('real')}, {r.randint(-1, 5)})", f"round({inner('whole')})",
+                             f"round({inner('real')} / {r.choice(['8', '16.0', '3', '7.0'])}, {r.randint(0, 6)})", f"abs({inner('real')})", f"round({inner('real')})", f"cast({inner('whole')} as real)"])
         if kind == "text":
             return self.column("text")
         if kind == "whole":
@@ -121,10 +135,11 @@ class Maker:
             made = r.randrange(3)
             if made == 0:
                 pattern = r.choice(["%o%", "o%", "_s%", "%", "a_b", "%\"", "", "OSLO", "%%b", "50%"])
-                return f"{self.value('text', 1)} {no}like '{pattern}'"
+                pattern = self.value("text", 1) if r.random() < 0.3 else f"'{pattern}'"
+                return f"{self.value('text', 1)} {no}like {pattern}"
             if made == 1:
-                return f"{self.value(kind, 1)} {no}between {self.value(kind, 0)} and {self.value(kind, 0)}"
-            options = ", ".join(self.constant(kind) for _ in range(r.randint(1, 4)))
+                return f"{self.value(kind, 1)} {no}between {self.value(kind, r.choice([0, 1]))} and {self.value(kind, 0)}"
+            options = ", ".join(self.value(kind, 0) if r.random() < 0.3 else self.constant(kind) for _ in range(r.randint(1, 4)))
             return f"{self.value(kind, 1)} {no}in ({options})"
         if r.random() < 0.2:
             return f"{self.value(kind, 1)} is {no}null"
@@ -287,7 +302,20 @@ def cells(text):
         i += 1
 
 
-def same(ours, theirs):
+class Bare(str):
+    """What stands in JSON without quotes: a number, true or false."""
+
+
+def objects(text):
+    """The same of JSON, or None if the answer has no rows, and so no names."""
+    pairs = json.loads(text, object_pairs_hook=list, parse_int=Bare, parse_float=Bare)
+    cell = lambda v: Bare(str(v).lower()) if isinstance(v, bool) else v
+    return [[name for name, _ in pairs[0]], *([cell(v) for _, v in row] for row in pairs)] if pairs else None
+
+
+def same(ours, theirs, is_json=False):
+    if is_json and ours is not None and isinstance(ours, Bare) == isinstance(theirs, str):
+        return False
     if ours is None or theirs is None:
         return ours is theirs
     if isinstance(theirs, str):
@@ -317,14 +345,14 @@ def typed(row, like):
     return made
 
 
-def equal(ours, theirs, ordered):
+def equal(ours, theirs, ordered, is_json):
     if len(ours) != len(theirs) or any(len(a) != len(b) for a, b in zip(ours, theirs)):
         return False
     if not ordered and theirs:
         kinds = [next((type(r[i]) for r in theirs if r[i] is not None), str) for i in range(len(theirs[0]))]
         ours = sorted(ours, key=lambda row: key(typed(row, kinds)))
         theirs = sorted(theirs, key=lambda row: key([v if v is None or isinstance(v, str) else float(v) + 0.0 for v in row]))
-    return all(same(a, b) for x, y in zip(ours, theirs) for a, b in zip(x, y))
+    return all(same(a, b, is_json) for x, y in zip(ours, theirs) for a, b in zip(x, y))
 
 
 def main():
@@ -364,22 +392,25 @@ def main():
             except sqlite3.Error as why:
                 counts[f"SQLite: {why}"] += 1
                 continue
-            done = subprocess.run([program, text, *files], capture_output=True, text=True)
+            is_json = "expressions" in parts and r.random() < 0.3
+            done = subprocess.run([program, *["--json"][:is_json], text, *files], capture_output=True, text=True)
             if done.returncode != 0:
                 why = done.stderr.strip().split("\n")[0]
                 if "not built yet" in why:
                     counts["not built yet"] += 1
                 elif "is too large" in why and (wide or "*" in text or "sum" in text or "/ 0." in text):
                     counts["does not fit"] += 1
+                elif is_json and "two columns are called" in why and len(set(names)) < len(names):
+                    counts["two names in JSON"] += 1
                 else:
                     wrong += 1
                     print(f"\nseed {seed}: {text}\n{done.stderr.strip()}")
                 continue
-            head, *ours = cells(done.stdout)
+            head, *ours = (objects(done.stdout) or [names]) if is_json else cells(done.stdout)
             if [name or "" for name in head] != names:
                 wrong += 1
                 print(f"\nseed {seed}: {text}\n  query:  {head}\n  SQLite: {names}")
-            elif equal(ours, theirs, ordered):
+            elif equal(ours, theirs, ordered, is_json):
                 counts["same"] += 1
                 counts["same, with rows"] += bool(theirs)
             else:

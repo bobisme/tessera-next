@@ -18,12 +18,17 @@ pub self.arithmetic.multiply
 pub self.arithmetic.divide
 pub self.arithmetic.remainderOf
 pub self.arithmetic.negative
+pub self.rounding.absolute
+pub self.rounding.rounded
 
 # ---- texts
 
 pub self.texts.shown
 pub self.texts.append
 pub self.likes.isLike
+pub self.characters.trimmed
+pub self.characters.part
+pub self.characters.replaced
 
 # ---- as another kind
 
