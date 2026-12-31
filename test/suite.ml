@@ -1567,9 +1567,6 @@ let command () =
         ~wanted:(Printf.sprintf "%s:1:22: expected String, got I64\n  f(n: I64) → String ← n\n  %s^\n(code 1)" wrong (String.make 21 ' ')));
   part (fun _ tessera -> tessera ~input [ "run"; birds ] ~wanted:table);
   part (fun check _ -> Keys.run_ends check);
-  part (fun check tessera ->
-      Looks.command (fun words ~wanted -> tessera words ~wanted) check (Filename.temp_dir ~temp_dir:folder "look" "");
-      Looks.example check);
   part (fun _ tessera -> tessera [ "test"; "failing.tes" ] ~wanted:(failing ~small:true));
   part (fun _ tessera ->
       let missing = file "missing" in

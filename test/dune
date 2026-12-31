@@ -1,5 +1,5 @@
 (executables
- (names dump_items suite random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls count_dropped proven_says steady_says one_value_says always_ends count_made made_same explained measured formatted)
+ (names dump_items suite random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls count_dropped proven_says steady_says one_value_says always_ends count_made made_same explained measured)
  (libraries tessera unix str)
  (foreign_stubs
   (language c)
@@ -47,7 +47,6 @@
   (source_tree files)
   (source_tree refused)
   (source_tree stops)
-  (source_tree look)
   (glob_files_rec ../programs/**.tes)
   (glob_files ../guide/*.md)
   ../backend/target/release/tessera-object
@@ -91,17 +90,6 @@
    TESSERA_BACKEND
    ../backend/target/release
    (system "[ \"$TESSERA_PLANTED\" = files ] || { ulimit -v 2097152 && ulimit -t 5 && exec ./made_same.exe; }"))))
-
-; tessera fmt over all files that stand here: ./check fmt, and in ./check all. The suite has only one example.
-(rule
- (alias made)
- (deps
-  formatted.exe
-  (glob_files_rec **.tes)
-  (glob_files refused/*)
-  (glob_files_rec ../programs/**.tes))
- (action
-  (system "[ \"$TESSERA_PLANTED\" = files ] || { ulimit -v 2097152 && ulimit -t 5 && said=$(./formatted.exe 1 30 ..) || { echo \"$said\"; exit 1; }; }")))
 
 ; Is it true what tessera explain memory says of the programs of explained/? Against the same runtime. More of them: ./check explained.
 (rule

@@ -16,15 +16,13 @@ type parser = {
   mutable guards : int; (* so many lines began with one so far *)
   mutable arrow : int; (* the token ← of the last function *)
   library : bool;
-  placed : bool; (* false: all places in the tree are the same, and nothing is kept as it was written. Then two trees can be compared with = *)
   modules : string list; (* that this file uses: behind an arrow, fs.readText is one of their functions *)
 }
 
 let raw p = p.tokens.(p.i)
 let hidden p lexeme = lexeme.first && lexeme.at.col <= p.indent && p.i <> p.from
 let peek p = if hidden p (raw p) then END else (raw p).token
-let nowhere = { file = ""; line = 0; col = 0 }
-let pos p = if p.placed then (raw p).at else nowhere
+let pos p = (raw p).at
 let next p = p.tokens.(min (p.i + 1) (Array.length p.tokens - 1))
 let advance p = if p.i < Array.length p.tokens - 1 then p.i <- p.i + 1
 
@@ -153,8 +151,6 @@ let rec written tokens =
     | token -> describe token
   in
   let rec go = function
-    (* The one that may stand at the end of a list says nothing. *)
-    | { token = SIGN ","; _ } :: (b :: _ as rest) when is [ ")"; "]"; "⟩" ] b -> go rest
     | a :: (b :: _ as rest) ->
         let close = b.glued || b.token = END || (b.first && (is [ "("; "["; "⟨" ] a || is [ ")"; "]"; "⟩" ] b)) in
         one a.token ^ (if close then "" else " ") ^ go rest
@@ -162,9 +158,6 @@ let rec written tokens =
     | [] -> ""
   in
   go tokens
-
-(* For the tree: what stands between these places. *)
-let kept p from until = if p.placed then written (Array.to_list (Array.sub p.tokens from (until - from))) else ""
 
 (* ---- types ---- *)
 
@@ -213,7 +206,7 @@ and sized p at one =
   let is_length = one.t <> TName ("I64", []) in
   let from = p.i + 1 in
   let found = brackets p "]" (fun () -> size p) in
-  let words = kept p from (p.i - 1) in
+  let words = written (Array.to_list (Array.sub p.tokens from (p.i - 1 - from))) in
   match found with
   | [ Exactly _ ] when not is_length -> error at "the limits of an I64 are a range, as in I64[1..=9] or I64[0..<n]; in front of a length stands a space, as in Array I64 [3]"
   | [ Any ] when not is_length -> error at "an I64 without limits is written I64"
@@ -598,7 +591,7 @@ and prefix p =
 
 and postfix p value =
   let next = raw p in
-  let at = pos p in
+  let at = next.at in
   match peek p with
   | SIGN "(" when next.glued && (match value.e with Name "okIf" -> true | _ -> false) -> postfix p (make value.pos (Call (value, old_guard p value.pos)))
   | SIGN "(" when next.glued -> postfix p (make value.pos (Call (value, brackets p ")" (fun () -> expr p))))
@@ -944,19 +937,6 @@ let rec commas p read =
   let one = read () in
   if accept p "," then one :: commas p read else [ one ]
 
-(* Is there a → in this line, outside of brackets? *)
-let is_case p =
-  let rec look i depth =
-    match p.tokens.(i) with
-    | { first = true; _ } when i <> p.i && depth = 0 -> false
-    | { token = SIGN "→"; _ } when depth = 0 -> true
-    | { token = END | SIGN "←"; _ } -> false
-    | { token = SIGN ("(" | "[" | "⟨"); _ } -> look (i + 1) (depth + 1)
-    | { token = SIGN (")" | "]" | "⟩"); _ } -> look (i + 1) (depth - 1)
-    | _ -> look (i + 1) depth
-  in
-  look p.i 0
-
 (* What stands between the signature and the ←, in any order. `results`: the names in the type of the result. *)
 let clauses ?(is_rule = false) p results =
   let group () =
@@ -986,12 +966,25 @@ let clauses ?(is_rule = false) p results =
     if is_rule && is_word p "else" then error (pos p) "the rule of a type has no else; leave it out. make gives an Err with the line that is broken";
     if word <> "validates" && is_word p "else" then error (pos p) "'%s' has no else: it stops the program. To return an error write 'validates'" word;
     if is p "," then error (pos p) "one condition on each line; write '%s' again for the next one" word;
-    { test; words = kept p from p.i }
+    { test; words = written (Array.to_list (Array.sub p.tokens from (p.i - from))) }
+  in
+  (* Is there a → in this line, outside of brackets? *)
+  let is_case () =
+    let rec look i depth =
+      match p.tokens.(i) with
+      | { first = true; _ } when i <> p.i && depth = 0 -> false
+      | { token = SIGN "→"; _ } when depth = 0 -> true
+      | { token = END | SIGN "←"; _ } -> false
+      | { token = SIGN ("(" | "[" | "⟨"); _ } -> look (i + 1) (depth + 1)
+      | { token = SIGN (")" | "]" | "⟩"); _ } -> look (i + 1) (depth - 1)
+      | _ -> look (i + 1) depth
+    in
+    look p.i 0
   in
   (* Some(i) → items[i] = wanted *)
   let case () =
     let from = p.i in
-    if not (is_case p) then
+    if not (is_case ()) then
       error (pos p) "each line below ensures is about one case of the result, as in Some(i) → 0 ≤ i; a condition about every result stands behind an ensures of its own";
     let wanted = pattern p in
     if is_word p "if" then error (pos p) "a case below ensures has no if; write it behind the →, as in Some(i) → i < 0 ∨ i > 9";
@@ -999,19 +992,19 @@ let clauses ?(is_rule = false) p results =
     let test = expr p in
     if is_word p "else" then error (pos p) "'ensures' has no else: it stops the program. To return an error write 'validates'";
     if is p "," then error (pos p) "one condition for each case; put several together with ∧";
-    (wanted, { test; words = kept p from p.i })
+    (wanted, { test; words = written (Array.to_list (Array.sub p.tokens from (p.i - from))) })
   in
   let ensured () =
     let word = raw p in
     let next = p.tokens.(p.i + 1) in
-    if next.first && next.at.col > (if word.first then word.at.col else p.indent) && (advance p; let found = is_case p in p.i <- p.i - 1; found) then (
+    if next.first && next.at.col > (if word.first then word.at.col else p.indent) && (advance p; let found = is_case () in p.i <- p.i - 1; found) then (
       advance p;
       Cases (lines_of p case))
     else (
       let from = p.i in
       advance p;
       (* Any other word can begin a condition with a → in it: names → isSorted. *)
-      let is_one = match (raw p).token with UPPER ("Some" | "None" | "Ok" | "Err") | LOWER "_" -> is_case p | _ -> false in
+      let is_one = match (raw p).token with UPPER ("Some" | "None" | "Ok" | "Err") | LOWER "_" -> is_case () | _ -> false in
       if is_one then error (pos p) "the cases of a result stand on lines of their own below ensures, further in";
       p.i <- from;
       Always (condition "ensures"))
@@ -1045,7 +1038,7 @@ let clauses ?(is_rule = false) p results =
         let from = p.i in
         let test = expr p in
         if is p "," then error (pos p) "shrinks says one number; for two that take turns write their sum";
-        let words = kept p from p.i in
+        let words = written (Array.to_list (Array.sub p.tokens from (p.i - from))) in
         go where uses { promises with shrinks = Some { test; words } }
     | _ -> (Option.value where ~default:[], Option.value uses ~default:[], promises)
   in
@@ -1171,7 +1164,7 @@ let row p name =
     if accept p "," then go found else List.rev found
   in
   let arguments = if is p "⇒" then [] else go [] in
-  let input = kept p from p.i in
+  let input = words_of p from p.i in
   (* Not on the next line, where the row has ended. *)
   if peek p = END then error rpos "this row has no ⇒ and no result, as in 7, 2 ⇒ 3";
   if not (accept p "⇒") then fail p "⇒ and the result, as in 7, 2 ⇒ 3";
@@ -1362,9 +1355,9 @@ let used_modules tokens =
   List.concat (List.mapi at (Array.to_list tokens))
 
 (* Each definition with its tokens; of a function only those in front of the ←. *)
-let parts ?(library = false) ?(placed = true) file text =
+let parts ?(library = false) file text =
   let tokens = Lexer.read file text in
-  let p = { tokens; i = 0; indent = 0; from = -1; inside = false; results = None; guards = 0; arrow = 0; library; placed; modules = (if library then modules else used_modules tokens) } in
+  let p = { tokens; i = 0; indent = 0; from = -1; inside = false; results = None; guards = 0; arrow = 0; library; modules = (if library then modules else used_modules tokens) } in
   (* `owner`: the type above, and the column of what stands below it, or 0 if nothing does so far. *)
   let rec go (owner : [ `Type of (string * string list) * int | `Second of string | `None ]) found =
     let { token; at; _ } = raw p in
@@ -1404,4 +1397,4 @@ let parts ?(library = false) ?(placed = true) file text =
   in
   go `None []
 
-let program ?library ?placed file text = List.map fst (parts ?library ?placed file text)
+let program ?library file text = List.map fst (parts ?library file text)

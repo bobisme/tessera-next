@@ -10,8 +10,6 @@ let usage =
    tessera build FILE -o NAME    make a command of it\n\
    tessera test FILE [--all]     run its tests and properties, also those of the files that it uses; without --all\n\
   \                              only those whose code has changed since they passed\n\
-   tessera fmt FILE...           brings them into the one look that all programs have, and says which ones changed\n\
-   tessera fmt --check FILE...   only says which ones would change; the exit code is 1 if there are any\n\
    tessera places FILE [COMMIT]  what is new since the last or this commit, and all places that take no notice of it\n\
    tessera compare FILE [COMMIT] do the functions that are not as in the last or this commit still give the same?\n\
    tessera explain memory FILE FUNCTION [--all] [--json]    which arrays it copies, which new memory it takes, in which line and why\n\
@@ -199,19 +197,6 @@ let run_tests ~all ((program : Typed.program), texts) =
     Sys.rmdir folder;
     exit (if code = 0 && not kept then 1 else code)
 
-(* All files, also behind one with a mistake. *)
-let format ~writes paths =
-  let one path =
-    match Fmt.file ~writes path with
-    | Same -> true
-    | Other -> print_endline path; writes
-    | Mistaken (at, why, text) -> report [ (path, text) ] [ (at, why) ]; false
-    | Left_alone why -> prerr_endline why; false
-  in
-  match List.map one paths with
-  | done_ -> if List.mem false done_ then exit 1
-  | exception Sys_error why -> prerr_endline ("cannot write the names of the files: " ^ why); exit 1
-
 let main () =
   try
     match List.tl (Array.to_list Sys.argv) with
@@ -228,9 +213,6 @@ let main () =
     | [ "test"; path ] | [ "test"; "--all"; path ] | [ "test"; path; "--all" ] as words ->
         let all = List.mem "--all" words in
         run_tests ~all (load_with_texts ~all path)
-    | "fmt" :: (_ :: _ as words) when List.filter (String.starts_with ~prefix:"-") words = [] -> format ~writes:true words
-    | "fmt" :: words when List.filter (String.starts_with ~prefix:"-") words = [ "--check" ] && List.length words > 1 ->
-        format ~writes:false (List.filter (fun word -> word <> "--check") words)
     | [ "places"; path ] -> show_places (load_with_texts path)
     | [ "places"; path; since ] when not (String.starts_with ~prefix:"-" since) -> show_places ~since (load_with_texts path)
     | [ "compare"; _ ] | [ "compare"; _; _ ] when Sys.getenv_opt "TESSERA_LIMITED" = None && Sys.file_exists "/bin/sh" -> with_a_limit ()
