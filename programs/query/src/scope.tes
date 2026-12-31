@@ -1,0 +1,45 @@
+# Which column a name means.
+
+## The number of the column, and what it is.
+pub column(
+  fields: Array Field,
+  table: Option String,
+  name: String,
+  at: I64,
+) → Result (I64, Field) sql.Problem ←
+  isMeant(field: Field) → Bool ← isSame(field.name, name) ∧ isOf(field, table)
+  told ← if table is Some(first) then f"{first}.{name}" else name
+  match filter(enumerate(fields), ((_, field)) ↦ isMeant(field))
+    [one] → Ok(one)
+    [] → Err(⟨at, message: f"there is no column {told}{advice(fields)}"⟩)
+    several → Err(⟨
+      at,
+      message: f"{told} is not clear: {join(map(several, ((_, field)) ↦ f"{field.table}.{field.name}"), " or ")}",
+    ⟩)
+
+## Is it a field of this table, or without one, is it a field that needs no table in front?
+pub isOf(field: Field, table: Option String) → Bool ←
+  match table
+    Some(name) → isSame(field.table, name)
+    None → ¬field.isMerged
+
+## Names have no large and small letters.
+pub isSame(a: String, b: String) → Bool ← lower(a) = lower(b)
+
+advice(fields: Array Field) → String ←
+  if isEmpty(fields) then "" else f", only {join(distinct(fields[].name), ", ")}"
+
+known: Array Field ← [
+  ⟨table: "s", name: "Id", kind: Wholes, isMerged: false⟩,
+  ⟨table: "s", name: "city", kind: Texts, isMerged: false⟩,
+  ⟨table: "t", name: "id", kind: Wholes, isMerged: false⟩,
+]
+
+number(table: Option String, name: String) → Result I64 String ←
+  mapErr(map(column(known, table, name, 7), .0), .message)
+
+test number
+  None, "CITY" ⇒ Ok(1)
+  Some("T"), "id" ⇒ Ok(2)
+  None, "id" ⇒ Err("id is not clear: s.Id or t.id")
+  Some("t"), "city" ⇒ Err("there is no column t.city, only Id, city, id")

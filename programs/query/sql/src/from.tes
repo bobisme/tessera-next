@@ -1,0 +1,20 @@
+# What stands behind `from`: tables, and how they are joined.
+
+pub source(c: Cursor) → Parsed Source ←
+  (first, behind) ← tableName(c)?
+  guard ¬self.cursor.isSign(behind, ",")
+    ∧ ¬any(joinWords, word ↦ self.cursor.isWord(behind, word))
+    else Err(self.cursor.problem(behind, "joins are not built yet"))
+  Ok((⟨first, joins: []⟩, behind))
+
+joinWords ← ["join", "inner", "left", "cross", "right", "full", "natural"]
+
+## `sales`, `sales s` or `sales as s`.
+tableName(c: Cursor) → Parsed TableName ←
+  (table, behind) ← self.cursor.name(c, "the name of a table")?
+  (alias, end) ← match self.cursor.skipped(behind, ["as"])
+    Some(next) → self.cursor.name(next, "a name for the table")?
+    None → match self.cursor.name(behind, "")
+      Ok(found) → found
+      Err(_) → (table, behind)
+  Ok((⟨at: self.cursor.here(c).at, table, alias⟩, end))

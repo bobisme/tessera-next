@@ -1,0 +1,21 @@
+# Reads a query. What it means, and whether its names exist, is for others: here is only what stands there.
+
+pub self.query.parsed
+pub self.query.names
+pub Problem
+
+# ---- the syntax
+
+pub Query
+pub Item
+pub Title
+pub Source
+pub TableName
+pub Join
+pub JoinKind
+pub Condition
+pub Ordering
+pub Expression
+pub Node
+pub Operator
+pub Called

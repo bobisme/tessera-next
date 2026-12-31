@@ -1,0 +1,24 @@
+# The answer as text.
+
+## A table with commas. Null is an empty cell, and an empty text is "".
+pub csv(names: Array String, rows: Array Row) → String ←
+  join([line(map(names, quoted)), ..map(rows, row ↦ line(map(row, cell)))], "\n")
+
+line(cells: Array String) → String ← join(cells, ",")
+
+cell(value: values.Value) → String ←
+  match value
+    Text("") → "\"\""
+    Text(text) → quoted(text)
+    _ → values.shown(value)
+
+quoted(text: String) → String ←
+  if any([",", "\"", "\n", "\r"], sign ↦ contains(text, sign)) then
+    f"\"{replace(text, "\"", "\"\"")}\""
+  else text
+
+test csv
+  ["a", "b,c"], [
+    [Whole(1), Null],
+    [Text(""), Text("say \"x\"")],
+  ] ⇒ "a,\"b,c\"\n1,\n\"\",\"say \"\"x\"\"\""

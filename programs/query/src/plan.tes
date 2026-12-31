@@ -1,0 +1,27 @@
+# How an answer is worked out, from the tables outwards. Types only. design.md says in which order the steps stand.
+
+## Scan: all rows of the table with this number in the query. Sort: by these columns. Slice: at most so many rows, behind so many that are left out. First: only so many columns.
+pub type Plan ←
+  | Scan(I64)
+  | Joined(Plan, Plan, Joining)
+  | Filter(Plan, Checked)
+  | Group(Plan, Array Checked, Array Aggregate)
+  | Project(Plan, Array Checked)
+  | Distinct(Plan)
+  | Sort(Plan, Array SortKey)
+  | Slice(Plan, I64[0..], I64[0..])
+  | First(Plan, I64[0..])
+
+pub type SortKey ← ⟨column: I64, isDescending: Bool⟩
+
+## keys: what has to be equal, on the left row and on the right one. rest: what else has to be true, of both rows in one. width: columns of the right side.
+pub type Joining ←
+  ⟨kind: sql.JoinKind, keys: Array (Checked, Checked), rest: Option Checked, width: I64[0..]⟩
+
+## argument: None for count(*).
+pub type Aggregate ← ⟨way: Way, isDistinct: Bool, argument: Option Checked⟩
+
+pub type Way ← Count | Sum | Average | Least | Greatest
+
+## names: those of the columns of the answer.
+pub type Planned ← ⟨names: Array String, plan: Plan⟩

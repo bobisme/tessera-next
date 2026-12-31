@@ -1,0 +1,54 @@
+# The one order that sort, <, min and max go by.
+
+## -1, 0 or 1. Null comes first, and is as large as Null. 1 and 1.0 are equally large; values of kinds that nobody can compare stand in the order of Value.
+pub compare(a: Value, b: Value) → I64[-1..=1] ←
+  match (a, b)
+    (Whole(m), Whole(n)) → wholes(m, n)
+    (Text(s), Text(t)) → if s < t then -1 else if s = t then 0 else 1
+    (Real(x), Real(y)) → reals(x, y)
+    (Whole(n), Real(x)) → mixed(n, x)
+    (Real(x), Whole(n)) → -mixed(n, x)
+    (Truth(p), Truth(q)) → if p = q then 0 else if q then -1 else 1
+    _ → wholes(rank(a), rank(b))
+
+## Do both stand for the same in group by and distinct? There Null is one value.
+pub isSame(a: Value, b: Value) → Bool ← compare(a, b) = 0
+
+wholes(m: I64, n: I64) → I64[-1..=1] ← if m < n then -1 else if m = n then 0 else 1
+
+reals(x: F64, y: F64) → I64[-1..=1] ← if x < y then -1 else if x = y then 0 else 1
+
+## Exact: beyond 2⁵³ an F64 has no room for each whole number, so none is made of n.
+mixed(n: I64, x: F64) → I64[-1..=1] ←
+  if x ≥ 9223372036854775808.0 then -1
+  else if x < -9223372036854775808.0 then 1
+  else
+    whole ← truncate(x)
+    if n = whole then reals(0.0, x - F64.from(whole)) else wholes(n, whole)
+
+rank(value: Value) → I64 ←
+  match value
+    Null → 0
+    Truth(_) → 1
+    Whole(_) | Real(_) → 2
+    Text(_) → 3
+
+test compare
+  Null, Null ⇒ 0
+  Null, Whole(-5) ⇒ -1
+  Whole(1), Real(1.0) ⇒ 0
+  Whole(1), Real(1.5) ⇒ -1
+  Whole(-1), Real(-1.5) ⇒ 1
+  "larger than any F64 can say": Whole(9007199254740993), Real(9007199254740992.0) ⇒ 1
+  "beyond 64 bits": Whole(9223372036854775807), Real(9223372036854775808.0) ⇒ -1
+  "far below": Real(-1e300), Whole(0) ⇒ -1
+  Text("B"), Text("a") ⇒ -1
+  Truth(true), Truth(false) ⇒ 1
+
+property "the other way around it is the opposite"
+  for a: Value, b: Value
+    assert compare(a, b) = -compare(b, a)
+
+property "it is an order"
+  for a: Value, b: Value, c: Value
+    assert compare(a, b) > 0 ∨ compare(b, c) > 0 ∨ compare(a, c) ≤ 0

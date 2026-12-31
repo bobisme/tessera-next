@@ -1,0 +1,140 @@
+# Expressions. What binds closest is read last: or, and, not, = <> is like between in, < <= > >=, + -, * / %, ||, a sign in front.
+
+type Level ← Array (String, Operator)
+
+sums: Level ← [("+", Add), ("-", Subtract)]
+products: Level ← [("*", Multiply), ("/", Divide), ("%", Remainder)]
+appends: Level ← [("||", Append)]
+orders: Level ← [("<=", LessEqual), (">=", GreaterEqual), ("<", Less), (">", Greater)]
+equalities: Level ← [("=", Equal), ("<>", Unequal), ("!=", Unequal)]
+
+pub expression(c: Cursor) → Parsed Expression ←
+  (left, behind) ← conjunction(c)?
+  orFrom(left, behind)
+
+orFrom(left: Expression, c: Cursor) → Parsed Expression ←
+  if self.cursor.isWord(c, "or") then
+    (right, behind) ← conjunction(self.cursor.next(c))?
+    orFrom(⟨at: self.cursor.here(c).at, node: Binary(Or, left, right)⟩, behind)
+  else Ok((left, c))
+
+conjunction(c: Cursor) → Parsed Expression ←
+  (left, behind) ← negation(c)?
+  andFrom(left, behind)
+
+andFrom(left: Expression, c: Cursor) → Parsed Expression ←
+  if self.cursor.isWord(c, "and") then
+    (right, behind) ← negation(self.cursor.next(c))?
+    andFrom(⟨at: self.cursor.here(c).at, node: Binary(And, left, right)⟩, behind)
+  else Ok((left, c))
+
+negation(c: Cursor) → Parsed Expression ←
+  if self.cursor.isWord(c, "not") then
+    (inside, behind) ← negation(self.cursor.next(c))?
+    Ok((⟨at: self.cursor.here(c).at, node: Not(inside)⟩, behind))
+  else
+    (left, behind) ← ordered(c)?
+    comparedFrom(left, behind)
+
+## What may stand behind a value: = or <>, `is null`, `like`, `between`, `in`.
+comparedFrom(left: Expression, c: Cursor) → Parsed Expression ←
+  at ← self.cursor.here(c).at
+  match operatorHere(c, equalities)
+    Some(operator) →
+      (right, behind) ← ordered(self.cursor.next(c))?
+      comparedFrom(⟨at, node: Binary(operator, left, right)⟩, behind)
+    None →
+      match (self.cursor.skipped(c, ["is", "null"]), self.cursor.skipped(c, ["is", "not", "null"]))
+        (Some(behind), _) → comparedFrom(⟨at, node: IsNull(left, false)⟩, behind)
+        (_, Some(behind)) → comparedFrom(⟨at, node: IsNull(left, true)⟩, behind)
+        _ →
+          guard ¬any(["like", "between", "in", "not"], word ↦ self.cursor.isWord(c, word))
+            else Err(self.cursor.problem(c, "like, between and in are not built yet"))
+          Ok((left, c))
+
+operatorHere(c: Cursor, level: Level) → Option Operator ←
+  match self.cursor.here(c).token
+    Sign(sign) → map(find(level, one ↦ one.0 = sign), .1)
+    _ → None
+
+## What stands on each side of an =.
+ordered(c: Cursor) → Parsed Expression ← leveled(c, orders, sum)
+
+sum(c: Cursor) → Parsed Expression ← leveled(c, sums, product)
+
+product(c: Cursor) → Parsed Expression ← leveled(c, products, d ↦ leveled(d, appends, signed))
+
+## Several of one level, worked out from left to right.
+leveled(c: Cursor, level: Level, part: Cursor → Parsed Expression) → Parsed Expression ←
+  (left, behind) ← part(c)?
+  leveledFrom(left, behind, level, part)
+
+leveledFrom(
+  left: Expression,
+  c: Cursor,
+  level: Level,
+  part: Cursor → Parsed Expression,
+) → Parsed Expression ←
+  match operatorHere(c, level)
+    Some(operator) →
+      (right, behind) ← part(self.cursor.next(c))?
+      at ← self.cursor.here(c).at
+      leveledFrom(⟨at, node: Binary(operator, left, right)⟩, behind, level, part)
+    None → Ok((left, c))
+
+signed(c: Cursor) → Parsed Expression ←
+  at ← self.cursor.here(c).at
+  behindSign ← self.cursor.next(c)
+  if self.cursor.isSign(c, "-") then match self.cursor.here(behindSign).token
+    # At once, since the smallest whole number has no positive one.
+    Digits(digits) →
+      Ok((⟨at, node: Constant(number(c, f"-{digits}")?)⟩, self.cursor.next(behindSign)))
+    _ →
+      (inside, behind) ← signed(behindSign)?
+      Ok((⟨at, node: Negative(inside)⟩, behind))
+  else if self.cursor.isSign(c, "+") then signed(behindSign) else primary(c)
+
+primary(c: Cursor) → Parsed Expression ←
+  at ← self.cursor.here(c).at
+  behind ← self.cursor.next(c)
+  constant(value: values.Value) → Parsed Expression ← Ok((⟨at, node: Constant(value)⟩, behind))
+  match self.cursor.here(c).token
+    Digits(digits) → constant(number(c, digits)?)
+    Text(text) → constant(Text(text))
+    Word(word) if lower(word) = "null" → constant(Null)
+    Word(word) if lower(word) ∈ ["true", "false"] → constant(Truth(lower(word) = "true"))
+    Word(word) if lower(word) ∈ ["case", "cast"] →
+      Err(self.cursor.problem(c, f"{lower(word)} is not built yet"))
+    Sign("(") →
+      (inside, end) ← expression(behind)?
+      Ok((inside, self.cursor.behindSign(end, ")")?))
+    _ →
+      (first, end) ← self.cursor.name(c, "a value")?
+      if self.cursor.isSign(end, "(") then call(at, lower(first), self.cursor.next(end))
+      else if self.cursor.isSign(end, ".") then
+        (column, last) ← self.cursor.name(self.cursor.next(end), "the name of a column")?
+        Ok((⟨at, node: Column(Some(first), column)⟩, last))
+      else Ok((⟨at, node: Column(None, first)⟩, end))
+
+## Behind the bracket of a call.
+call(at: I64, name: String, c: Cursor) → Parsed Expression ←
+  isDistinct ← self.cursor.isWord(c, "distinct")
+  begin ← if isDistinct then self.cursor.next(c) else c
+  isStar ← self.cursor.isSign(c, "*")
+  nothing: Array Expression ← []
+  (arguments, end) ←
+    if isStar then (nothing, self.cursor.next(c))
+    else if self.cursor.isSign(c, ")") then (nothing, c) else self.cursor.list(begin, expression)?
+  behind ← self.cursor.behindSign(end, ")")?
+  Ok((⟨at, node: Call(⟨name, isDistinct, isStar, arguments⟩)⟩, behind))
+
+number(c: Cursor, digits: String) → Result values.Value Problem ←
+  if any([".", "e", "E"], sign ↦ contains(digits, sign)) then
+    # F64.parse reads no .5
+    full ← if startsWith(digits, ".") then f"0{digits}" else replace(digits, "-.", "-0.")
+    okOr(map(F64.parse(full), values.Value.Real), self.cursor.problem(c, f"{digits} is too large"))
+  else
+    okOr(
+      map(I64.parse(digits), values.Value.Whole),
+      self.cursor.problem(c, f"{digits} does not fit into 64 bits"),
+    )

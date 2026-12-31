@@ -1,0 +1,20 @@
+# The words and signs of a query.
+
+## at: the character with which it begins, from 0 on.
+pub type Placed ← ⟨at: I64, token: Token⟩
+
+## Word: a name or a word of the language, as it stands there. Quoted: a "name", which is never a word of the language. Digits: 12, 1.5 or 1e3. Text: what stands between two ', with each '' as one.
+pub type Token ← Word(String) | Quoted(String) | Digits(String) | Text(String) | Sign(String) | End
+
+## What is wrong with a query, and where: a character, from 0 on.
+pub type Problem ← ⟨at: I64, message: String⟩
+
+## As it is named in a message.
+pub told(token: Token) → String ←
+  match token
+    Word(word) → word
+    Quoted(name) → f"\"{name}\""
+    Digits(digits) → digits
+    Text(text) → f"'{text}'"
+    Sign(sign) → sign
+    End → "the end"

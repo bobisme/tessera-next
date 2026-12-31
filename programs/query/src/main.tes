@@ -1,0 +1,102 @@
+## Answers a question in SQL about CSV files: see design.md.
+
+main() → Result Unit (std.cli.Exit | IOError)
+  uses args, fs.read, stdout
+  ←
+  answer ← mapErr(answered(std.cli.args()), why ↦ std.cli.exit(1, f"query: {why}"))?
+  std.io.print(answer)
+
+answered(words: Array String) → Result String String
+  uses fs.read
+  ←
+  command ← self.arguments.command(words)?
+  told ← problem ↦ placed(command.query, problem)
+  query ← mapErr(sql.parsed(command.query), told)?
+  isAll ← any(query.items, item ↦ item is All(_, _))
+  wanted ← if isAll then None else Some(sql.names(command.query))
+  asked ← [query.source.first, ..query.source.joins[].right]
+  files ← mapErr(tryMap(asked, one ↦ map(pathOf(command, one), path ↦ (path, one))), told)?
+  tables ← loaded(files, wanted)?
+  found ← self.planner.planned(query, fieldsOf(tables))
+  # Only for the message: it names all columns, also those that were not read.
+  planned ← mapErr(
+    if found is Err(_) then self.planner.planned(query, fieldsOf(loaded(files, None)?)) else found,
+    told,
+  )?
+  rows ← self.run.rows(planned.plan, map(tables, ((_, table)) ↦ table.rows))?
+  Ok(self.output.csv(planned.names, rows))
+
+## The tables with their names in the query, in its order. A file that stands there twice is read once.
+loaded(
+  files: Array (String, sql.TableName),
+  wanted: Option (Set String),
+) → Result (Array (String, Table)) String
+  uses fs.read
+  ←
+  read ← Dict.from(
+    tryMap(distinct(map(files, .0)), path ↦
+      map(self.load.table(path, wanted), table ↦ (path, table)))?
+  )
+  Ok(filterMap(files, ((path, one)) ↦ map(read[path], table ↦ (one.alias, table))))
+
+fieldsOf(tables: Array (String, Table)) → Array (Array Field) ← map(tables, ((alias, table)) ↦
+  map(table.columns, column ↦
+    Field⟨table: alias, name: column.name, kind: column.kind, isMerged: false⟩))
+
+pathOf(command: Command, name: sql.TableName) → Result String sql.Problem ←
+  match find(command.tables, table ↦ self.scope.isSame(table.0, name.table))
+    Some((_, path)) → Ok(path)
+    None → Err(⟨
+      at: name.at,
+      message: f"there is no table {name.table}, only {join(map(command.tables, .0), ", ")}",
+    ⟩)
+
+## The message, and below it the line of the query with a mark under the place.
+placed(query: String, problem: sql.Problem) → String ←
+  before ← split(String.from(take(toRunes(query), max(0, problem.at))), "\n")
+  number ← length(before)
+  column ← length(getOr(last(before), ""))
+  line ← getOr(get(split(query, "\n"), number - 1), "")
+  f"{problem.message}\n  {line}\n  {join(Array.repeat(column, " "), "")}^"
+
+# ---- tests
+
+sales ← "city,price,sold\nOslo,12.5,3\nBergen,8,\nOslo,9.5,10\n\"Å, i\",,1\n"
+
+## The answer about the tables sales.csv and shops.csv.
+ask(query: String) → Result String String
+  uses fs.read, fs.write
+  ←
+  must(std.fs.writeText("sales.csv", sales))
+  must(std.fs.writeText("shops.csv", "id,town\n1,Oslo\n2,Bergen\n3,Paris\n"))
+  answered([query, "sales.csv", "shops.csv"])
+
+test ask
+  "select * from sales where price > 9 order by price" ⇒ Ok(
+    "city,price,sold\nOslo,9.5,10\nOslo,12.5,3"
+  )
+  "select city c, price * 2 from sales order by sold desc limit 2" ⇒ Ok(
+    "c,price * 2\nOslo,19.0\nOslo,25.0"
+  )
+  "select sold / 2, sold % 2, 7 / 0 from sales limit 3" ⇒ Ok(
+    "sold / 2,sold % 2,7 / 0\n1,1,\n,,\n5,0,"
+  )
+  "null is not true": "select sold from sales where not (price > 9 and sold > 2)" ⇒ Ok("sold\n\n1")
+  "is null": "select city from sales where price is null" ⇒ Ok("city\n\"Å, i\"")
+  "null first, and last with desc": "select sold from sales order by 1" ⇒ Ok("sold\n\n1\n3\n10")
+  "a name behind as comes first": "select sold, price as sold from sales order by sold limit 2" ⇒ Ok(
+    "sold,sold\n1,\n,8.0"
+  )
+  "offset": "select id from shops limit 1 offset 1" ⇒ Ok("id\n2")
+  "too large": "select 9223372036854775807 + sold from sales" ⇒ Err(
+    "9223372036854775807 + 3 is too large"
+  )
+  "select id from shop" ⇒ Err(
+    "there is no table shop, only sales, shops\n  select id from shop\n                 ^"
+  )
+  "all columns are named": "select prize from sales" ⇒ Err(
+    "there is no column prize, only city, price, sold\n  select prize from sales\n         ^"
+  )
+  "in the second line": "select id\nfrom shops where town" ⇒ Err(
+    "where needs a truth value, and this is a text\n  from shops where town\n                   ^"
+  )

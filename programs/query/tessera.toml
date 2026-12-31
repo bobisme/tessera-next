@@ -1,0 +1,6 @@
+[package]
+name = "query"
+
+[dependencies]
+values = { path = "values" }
+sql = { path = "sql" }

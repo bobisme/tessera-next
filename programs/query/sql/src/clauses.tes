@@ -1,0 +1,62 @@
+# The parts of a query that begin with a word of their own.
+
+## What is selected.
+pub items(c: Cursor) → Parsed (Array Item) ← self.cursor.list(c, item)
+
+item(c: Cursor) → Parsed Item ←
+  at ← self.cursor.here(c).at
+  if self.cursor.isSign(c, "*") then Ok((All(at, None), self.cursor.next(c)))
+  else match allOf(c)
+    Some(found) → Ok(found)
+    None →
+      (value, behind) ← self.expressions.expression(c)?
+      match self.cursor.skipped(behind, ["as"])
+        Some(next) →
+          (name, end) ← self.cursor.name(next, "a name for the column")?
+          Ok((One(value, ⟨name, isGiven: true⟩), end))
+        None → match self.cursor.name(behind, "")
+          Ok((name, end)) → Ok((One(value, ⟨name, isGiven: true⟩), end))
+          Err(_) →
+            name ←
+              if value.node is Column(_, column) then column else self.cursor.between(c, behind)
+            Ok((One(value, ⟨name, isGiven: false⟩), behind))
+
+## sales.*
+allOf(c: Cursor) → Option (Item, Cursor) ←
+  (table, dot) ← toOption(self.cursor.name(c, ""))?
+  star ← toOption(self.cursor.behindSign(dot, "."))?
+  end ← toOption(self.cursor.behindSign(star, "*"))?
+  Some((All(self.cursor.here(c).at, Some(table)), end))
+
+## The condition behind `where` or `having`, if this word stands here.
+pub condition(c: Cursor, word: String) → Parsed (Option Expression) ←
+  match self.cursor.skipped(c, [word])
+    Some(next) → map(self.expressions.expression(next), ((found, end)) ↦ (Some(found), end))
+    None → Ok((None, c))
+
+pub groups(c: Cursor) → Parsed (Array Expression) ←
+  match self.cursor.skipped(c, ["group", "by"])
+    Some(_) → Err(self.cursor.problem(c, "group by is not built yet"))
+    None → Ok(([], c))
+
+pub order(c: Cursor) → Parsed (Array Ordering) ←
+  match self.cursor.skipped(c, ["order", "by"])
+    Some(next) → self.cursor.list(next, ordering)
+    None → Ok(([], c))
+
+ordering(c: Cursor) → Parsed Ordering ←
+  (by, behind) ← self.expressions.expression(c)?
+  Ok(
+    match (self.cursor.skipped(behind, ["desc"]), self.cursor.skipped(behind, ["asc"]))
+      (Some(end), _) → (⟨by, isDescending: true⟩, end)
+      (_, Some(end)) → (⟨by, isDescending: false⟩, end)
+      _ → (⟨by, isDescending: false⟩, behind)
+  )
+
+## The number behind `limit` or `offset`, or this one if the word does not stand here.
+pub count(c: Cursor, word: String, usual: I64[0..]) → Result (I64[0..], Cursor) Problem ←
+  match self.cursor.skipped(c, [word])
+    None → Ok((usual, c))
+    Some(next) → match self.cursor.here(next).token
+      Digits(digits) if I64.parse(digits) is Ok(n) ∧ n ≥ 0 → Ok((n, self.cursor.next(next)))
+      _ → Err(self.cursor.expected(next, f"a whole number behind {word}"))

@@ -1,0 +1,36 @@
+# Expressions whose names and kinds are known. Types only.
+
+pub type Row ← Array values.Value
+
+## A column of the rows at some place of a plan. table: the name that counts in the query.
+## isMerged: `join … using` has it on the left side too, so only `u.id` and `u.*` mean this one, not `id` and `*`.
+pub type Field ← ⟨table: String, name: String, kind: values.Kind, isMerged: Bool⟩
+
+## If it is worked out for a row of the plan that it was made for, it has no wrong kinds, and all its columns are there.
+pub type Checked ← ⟨kind: values.Kind, node: Operation⟩
+
+## At: the column with this number. The Bool: with a `not`. When: pairs of a condition and a value, and the value if none holds.
+pub type Operation ←
+  | At(I64)
+  | Fixed(values.Value)
+  | Opposite(Checked)
+  | Minus(Checked)
+  | Two(sql.Operator, Checked, Checked)
+  | Missing(Checked, Bool)
+  | Similar(Checked, Checked, Bool)
+  | OneOf(Checked, Array Checked, Bool)
+  | When(Array (Checked, Checked), Checked)
+  | As(Checked, values.Kind)
+  | Apply(Function, Array Checked)
+
+pub type Function ←
+  | Lower
+  | Upper
+  | Length
+  | Trim
+  | Substring
+  | Replace
+  | Absolute
+  | Round
+  | FirstKnown
+  | NullIfSame

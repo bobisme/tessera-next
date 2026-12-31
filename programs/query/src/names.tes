@@ -1,0 +1,7 @@
+# What the names of a query can mean at one place. Types only.
+
+## What an expression can speak of: these fields, and behind `group by` only its keys and aggregates of the fields.
+pub type Names ← ⟨fields: Array Field, group: Option Grouped⟩
+
+## The columns behind a `Group`: its keys, which were made for the rows before it, and then the aggregates.
+pub type Grouped ← ⟨keys: Array Checked, aggregates: Array Aggregate⟩

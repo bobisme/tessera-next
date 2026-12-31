@@ -452,8 +452,8 @@ let plain_text =
     | Error why -> failwith why)
 
 (* `judge`: what is wrong with the answers of `others`, if they are more than a text to compare. *)
-(* `uses_web`: its native program needs the part for std.http, which is not built here, so ./check web starts it. `slow_words`: the evaluator says this only in ./check all. `slow_native`: no native program after an edit, see `natively_now`. *)
-let words where path ?checked ?(slow_native = false) ?(uses_web = false) ?(slow_words = fun _ -> false) ?(words_files = []) words_cases ?(others = fun _ _ -> []) ?(judge = all show) wanted_others =
+(* `uses_web`: its native program needs the part for std.http, which is not built here, so ./check web starts it. `slow_words`: the evaluator says this only in ./check all. `slow_native`: no native program after an edit, see `natively_now`. `evaluator_only`: never one, since a judge of its own runs it by hand. *)
+let words where path ?checked ?(slow_native = false) ?(evaluator_only = false) ?(uses_web = false) ?(slow_words = fun _ -> false) ?(words_files = []) words_cases ?(others = fun _ _ -> []) ?(judge = all show) wanted_others =
   let real = List.map (fun word -> if List.mem_assoc word words_files then Filename.concat where word else word) in
   let tidy (o : Eval.outcome) = { o with out = without (where ^ "/") o.out; err = without (where ^ "/") o.err } in
   let compare ?(words_cases = words_cases) how outcomes =
@@ -478,7 +478,7 @@ let words where path ?checked ?(slow_native = false) ?(uses_web = false) ?(slow_
         Build.link_text (Lazy.force plain_text) plain;
         List.map run words_cases @ others base plain
       in
-      if natively_now ~slow_native && not uses_web then native_job path program ~made:"main" Lower.run_lowered ~inputs:(Digest.string (Lazy.force plain_text) :: contents) work
+      if natively_now ~slow_native && not (uses_web || evaluator_only) then native_job path program ~made:"main" Lower.run_lowered ~inputs:(Digest.string (Lazy.force plain_text) :: contents) work
         (fun outcomes ->
           let mine = List.filteri (fun i _ -> i < List.length words_cases) outcomes in
           compare ", native" mine;

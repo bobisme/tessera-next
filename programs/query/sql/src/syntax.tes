@@ -1,0 +1,72 @@
+# What a query can say: the types for all of it, also for what is not built yet. No functions here.
+
+## limit: as large as it can be if the query says none.
+pub type Query ← ⟨
+  isDistinct: Bool,
+  items: Array Item,
+  source: Source,
+  condition: Option Expression,
+  groups: Array Expression,
+  having: Option Expression,
+  order: Array Ordering,
+  limit: I64[0..],
+  offset: I64[0..],
+⟩
+
+## All: `*`, or `sales.*` of one table. One: with its name in the answer.
+pub type Item ← All(I64, Option String) | One(Expression, Title)
+
+## isGiven: it is the one behind `as`, which order by, group by and having can use. If not, it is that of the column, or else what stands there.
+pub type Title ← ⟨name: String, isGiven: Bool⟩
+
+## The first table, and what is joined to it, from left to right.
+pub type Source ← ⟨first: TableName, joins: Array Join⟩
+
+## alias: the name that counts in the query; that of the table if there is no other one.
+pub type TableName ← ⟨at: I64, table: String, alias: String⟩
+
+pub type Join ← ⟨kind: JoinKind, right: TableName, condition: Condition⟩
+
+pub type JoinKind ← Inner | Left
+
+## Always: `cross join`, or a comma.
+pub type Condition ← On(Expression) | Using(I64, Array String) | Always
+
+pub type Ordering ← ⟨by: Expression, isDescending: Bool⟩
+
+## at: the character of the query with which it begins; that of the sign for `a + b`.
+pub type Expression ← ⟨at: I64, node: Node⟩
+
+## The Bool of IsNull, Like, Between and In: with a `not`. Case: what is compared with, the arms, and what stands behind `else`.
+pub type Node ←
+  | Column(Option String, String)
+  | Constant(values.Value)
+  | Not(Expression)
+  | Negative(Expression)
+  | Binary(Operator, Expression, Expression)
+  | IsNull(Expression, Bool)
+  | Like(Expression, Expression, Bool)
+  | Between(Expression, Expression, Expression, Bool)
+  | In(Expression, Array Expression, Bool)
+  | Case(Option Expression, Array (Expression, Expression), Option Expression)
+  | Cast(Expression, values.Kind)
+  | Call(Called)
+
+## name: in small letters. isStar: `count(*)`.
+pub type Called ← ⟨name: String, isDistinct: Bool, isStar: Bool, arguments: Array Expression⟩
+
+pub type Operator ←
+  | Add
+  | Subtract
+  | Multiply
+  | Divide
+  | Remainder
+  | Append
+  | Equal
+  | Unequal
+  | Less
+  | LessEqual
+  | Greater
+  | GreaterEqual
+  | And
+  | Or

@@ -1,0 +1,13 @@
+# The values and their kinds.
+
+pub type Value ← Null | Truth(Bool) | Whole(I64) | Real(F64) | Text(String)
+
+## The kind of a column or an expression, known before anything runs. Every kind has Null too, and Nothing has only that.
+pub type Kind ← Nothing | Truths | Wholes | Reals | Texts
+  f"{kind}" ←
+    match kind
+      Nothing → "null"
+      Truths → "a truth value"
+      Wholes → "a whole number"
+      Reals → "a number"
+      Texts → "a text"

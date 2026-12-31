@@ -1,0 +1,11 @@
+# What an expression means behind `group by`: there only the keys are left of a row, and the aggregates.
+
+aggregates ← ["count", "sum", "avg", "min", "max"]
+
+## The column behind the `Group` that stands for the whole expression, if it is a key or an aggregate. typing asks this first for each part of an expression, from the outside in.
+pub replaced(names: Names, expression: sql.Expression) → Result (Option Checked) sql.Problem ←
+  match (names.group, expression.node)
+    (None, Call(called)) if called.name ∈ aggregates →
+      Err(⟨at: expression.at, message: f"aggregates are not built yet: {called.name}"⟩)
+    (None, _) → Ok(None)
+    (Some(_), _) → Err(⟨at: expression.at, message: "groups are not built yet"⟩)

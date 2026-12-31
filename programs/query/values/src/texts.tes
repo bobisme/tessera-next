@@ -1,0 +1,15 @@
+# Values as text.
+
+## As it stands in a cell, without quotes. Null is empty.
+pub shown(value: Value) → String ←
+  match value
+    Null → ""
+    Truth(p) → f"{p}"
+    Whole(n) → f"{n}"
+    Real(x) → f"{x}"
+    Text(text) → text
+
+test shown
+  Null ⇒ ""
+  Real(2.0) ⇒ "2.0"
+  Truth(false) ⇒ "false"

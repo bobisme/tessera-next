@@ -1,0 +1,101 @@
+# From a text to its tokens.
+
+## They end with End.
+pub tokens(text: String) → Result (Array Placed) Problem ← from(toRunes(text), 0, [])
+
+signs ←
+  ["<>", "!=", "<=", ">=", "||", "<", ">", "=", "+", "-", "*", "/", "%", "(", ")", ",", ".", ";"]
+
+from(text: Array Rune, i: I64[0..], found: Array Placed) → Result (Array Placed) Problem ←
+  match get(text, i)
+    None → Ok([..found, ⟨at: i, token: End⟩])
+    Some(rune) if isSpace(rune) → from(text, i + 1, found)
+    Some('-') if get(text, i + 1) = Some('-') → from(text, past(text, i, r ↦ r ≠ '\n'), found)
+    Some('\'') →
+      (inside, end) ← quoted(text, i, i + 1, '\'', [])?
+      from(text, end, [..found, ⟨at: i, token: Text(inside)⟩])
+    Some('"') →
+      (inside, end) ← quoted(text, i, i + 1, '"', [])?
+      from(text, end, [..found, ⟨at: i, token: Quoted(inside)⟩])
+    Some(rune) if isDigit(rune) ∨ rune = '.' ∧ any(get(text, i + 1), isDigit) →
+      end ← digitsEnd(text, i)
+      match get(text, end)
+        Some(next) if isOfWord(next) → Err(⟨
+          at: end,
+          message: f"a number ends here, and {String.from([next])} stands right behind it",
+        ⟩)
+        _ → from(text, end, [..found, ⟨at: i, token: Digits(String.from(slice(text, i, end)))⟩])
+    Some(rune) if isOfWord(rune) →
+      end ← past(text, i, isOfWord)
+      from(text, end, [..found, ⟨at: i, token: Word(String.from(slice(text, i, end)))⟩])
+    Some(rune) → match find(signs, sign ↦ hasAt(text, i, toRunes(sign)))
+      Some(sign) → from(text, i + length(sign), [..found, ⟨at: i, token: Sign(sign)⟩])
+      None → Err(⟨at: i, message: f"nothing begins with {String.from([rune])}"⟩)
+
+any(found: Option Rune, holds: Rune → Bool) → Bool ←
+  match found
+    Some(rune) → holds(rune)
+    None → false
+
+isOfWord(rune: Rune) → Bool ← isLetter(rune) ∨ isDigit(rune) ∨ rune = '_'
+
+hasAt(text: Array Rune, i: I64[0..], wanted: Array Rune) → Bool ←
+  all(enumerate(wanted), ((k, rune)) ↦ get(text, i + k) = Some(rune))
+
+## The first place from i on where it does not hold, or the end.
+past(text: Array Rune, i: I64[0..], holds: Rune → Bool) → I64[0..] ←
+  match get(text, i)
+    Some(rune) if holds(rune) → past(text, i + 1, holds)
+    _ → i
+
+digitsEnd(text: Array Rune, i: I64[0..]) → I64[0..] ←
+  whole ← past(text, i, isDigit)
+  part ←
+    if get(text, whole) = Some('.') ∧ any(get(text, whole + 1), isDigit) then
+      past(text, whole + 1, isDigit)
+    else whole
+  sign ← if get(text, part + 1) ∈ [Some('+'), Some('-')] then 2 else 1
+  isPower ← get(text, part) ∈ [Some('e'), Some('E')] ∧ any(get(text, part + sign), isDigit)
+  if isPower then past(text, part + sign, isDigit) else part
+
+## The text up to the closing sign, which stands twice where it is meant itself, and the place behind it.
+quoted(
+  text: Array Rune,
+  start: I64[0..],
+  i: I64[0..],
+  sign: Rune,
+  found: Array Rune,
+) → Result (String, I64[0..]) Problem ←
+  match get(text, i)
+    None → Err(⟨at: start, message: f"the {String.from([sign])} that begins here is never closed"⟩)
+    Some(rune) if rune ≠ sign → quoted(text, start, i + 1, sign, [..found, rune])
+    Some(_) if get(text, i + 1) = Some(sign) → quoted(text, start, i + 2, sign, [..found, sign])
+    Some(_) → Ok((String.from(found), i + 1))
+
+found(text: String) → Result (Array Token) Problem ← map(tokens(text), all ↦ all[].token)
+
+test found
+  "select a.b" ⇒ Ok([Word("select"), Word("a"), Sign("."), Word("b"), End])
+  "1 1.5 .5 1e3 2.0e-1" ⇒ Ok([
+    Digits("1"),
+    Digits("1.5"),
+    Digits(".5"),
+    Digits("1e3"),
+    Digits("2.0e-1"),
+    End,
+  ])
+  "'it''s' \"a \"\"b\"" ⇒ Ok([Text("it's"), Quoted("a \"b"), End])
+  "a<=b<>c -- d\n-e" ⇒ Ok([
+    Word("a"),
+    Sign("<="),
+    Word("b"),
+    Sign("<>"),
+    Word("c"),
+    Sign("-"),
+    Word("e"),
+    End,
+  ])
+  "" ⇒ Ok([End])
+  "a 'b" ⇒ Err(⟨at: 2, message: "the ' that begins here is never closed"⟩)
+  "1a" ⇒ Err(⟨at: 1, message: "a number ends here, and a stands right behind it"⟩)
+  "a ? b" ⇒ Err(⟨at: 2, message: "nothing begins with ?"⟩)

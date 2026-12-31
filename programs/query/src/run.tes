@@ -1,0 +1,18 @@
+# Works a plan out. Each kind of step that is more than a line has a file of its own.
+
+## `tables`: the rows of each table of the query.
+pub rows(plan: Plan, tables: Array (Array Row)) → Result (Array Row) String ←
+  match plan
+    Scan(number) → Ok(getOr(get(tables, number), []))
+    Filter(inner, condition) → kept(rows(inner, tables)?, condition)
+    Project(inner, columns) →
+      tryMap(rows(inner, tables)?, row ↦ tryMap(columns, one ↦ self.evaluate.value(one, row)))
+    Sort(inner, keys) → Ok(self.sorting.sorted(rows(inner, tables)?, keys))
+    Slice(inner, limit, offset) → Ok(take(drop(rows(inner, tables)?, offset), limit))
+    First(inner, width) → Ok(map(rows(inner, tables)?, row ↦ take(row, width)))
+    Joined(_, _, _) | Group(_, _, _) | Distinct(_) → Err("this is not built yet")
+
+kept(all: Array Row, condition: Checked) → Result (Array Row) String ←
+  start: Array Row ← []
+  tryFold(all, start, (found, row) ↦
+    Ok(if self.evaluate.isTrue(condition, row)? then [..found, row] else found))

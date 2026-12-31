@@ -1,0 +1,33 @@
+# The words of the command line.
+
+## tables: each with its name and the path of its file.
+pub type Command ← ⟨query: String, tables: Array (String, String)⟩
+
+pub usage ← "usage: query \"select city, price from sales\" sales.csv ... or name=path"
+
+pub command(words: Array String) → Result Command String ←
+  match words
+    [] | [_] → Err(usage)
+    [query, ..files] →
+      tables ← map(files, tableOf)
+      twice ← find(entries(groupBy(tables, one ↦ lower(one.0))), ((_, same)) ↦ length(same) > 1)
+      match twice
+        Some((name, _)) → Err(f"two tables are called {name}: write one as other=path")
+        None → Ok(⟨query, tables⟩)
+
+## sales of data/sales.csv
+tableOf(word: String) → (String, String) ←
+  match cut(word, "=")
+    Some((name, path)) if ¬contains(name, "/") → (name, path)
+    _ →
+      file ← last(split(word, "/"))
+      (removeSuffix(getOr(file, word), ".csv"), word)
+
+test tableOf
+  "data/sales.csv" ⇒ ("sales", "data/sales.csv")
+  "s=data/a=b.csv" ⇒ ("s", "data/a=b.csv")
+  "a/b=c.csv" ⇒ ("b=c", "a/b=c.csv")
+
+test command
+  ["select"] ⇒ Err(usage)
+  ["q", "a.csv", "b/A.csv"] ⇒ Err("two tables are called a: write one as other=path")

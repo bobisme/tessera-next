@@ -1,0 +1,63 @@
+# What an expression is worth for one row.
+
+## An Err only if a number does not fit.
+pub value(expression: Checked, row: Row) → Result values.Value String ←
+  match expression.node
+    At(column) → Ok(getOr(get(row, column), Null))
+    Fixed(known) → Ok(known)
+    Opposite(inside) → Ok(
+      match value(inside, row)?
+        Truth(p) → Truth(¬p)
+        _ → Null
+    )
+    Minus(inside) → values.negative(value(inside, row)?)
+    Two(And, left, right) → match value(left, row)?
+      Truth(false) → Ok(Truth(false))
+      first → Ok(both(first, value(right, row)?))
+    Two(Or, left, right) → match value(left, row)?
+      Truth(true) → Ok(Truth(true))
+      first → Ok(either(first, value(right, row)?))
+    Two(operator, left, right) → worked(operator, value(left, row)?, value(right, row)?)
+    Missing(inside, isNot) → Ok(Truth((value(inside, row)? = Null) ≠ isNot))
+    Similar(_, _, _) | OneOf(_, _, _) | When(_, _) | As(_, _) | Apply(_, _) →
+      Err("this is not built yet")
+
+## Is it true? Null is not.
+pub isTrue(condition: Checked, row: Row) → Result Bool String ←
+  Ok(value(condition, row)? = Truth(true))
+
+# Null stands for "nobody knows": it stays, unless the other side decides alone.
+
+both(a: values.Value, b: values.Value) → values.Value ←
+  if Truth(false) ∈ [a, b] then Truth(false) else if Null ∈ [a, b] then Null else Truth(true)
+
+either(a: values.Value, b: values.Value) → values.Value ←
+  if Truth(true) ∈ [a, b] then Truth(true) else if Null ∈ [a, b] then Null else Truth(false)
+
+worked(operator: sql.Operator, a: values.Value, b: values.Value) → Result values.Value String ←
+  compared(holds: I64 → Bool) → Result values.Value String ←
+    Ok(if a = Null ∨ b = Null then Null else Truth(holds(values.compare(a, b))))
+  match operator
+    Add → values.add(a, b)
+    Subtract → values.subtract(a, b)
+    Multiply → values.multiply(a, b)
+    Divide → values.divide(a, b)
+    Remainder → values.remainderOf(a, b)
+    Equal → compared(c ↦ c = 0)
+    Unequal → compared(c ↦ c ≠ 0)
+    Less → compared(c ↦ c < 0)
+    LessEqual → compared(c ↦ c ≤ 0)
+    Greater → compared(c ↦ c > 0)
+    GreaterEqual → compared(c ↦ c ≥ 0)
+    And → Ok(both(a, b))
+    Or → Ok(either(a, b))
+    Append → Err("|| is not built yet")
+
+test both
+  Null, Truth(false) ⇒ Truth(false)
+  Null, Truth(true) ⇒ Null
+  Null, Null ⇒ Null
+
+test either
+  Null, Truth(true) ⇒ Truth(true)
+  Null, Truth(false) ⇒ Null

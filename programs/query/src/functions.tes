@@ -1,0 +1,5 @@
+# Functions of one row: which there are, and what they are worth. Aggregates are none of them, see grouping.
+
+## `arguments`: those of `called`, already checked. at: its place in the query.
+pub checked(called: sql.Called, arguments: Array Checked, at: I64) → Result Checked sql.Problem ←
+  Err(⟨at, message: f"functions are not built yet: {called.name}"⟩)

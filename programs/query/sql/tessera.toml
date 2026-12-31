@@ -1,0 +1,5 @@
+[package]
+name = "sql"
+
+[dependencies]
+values = { path = "../values" }

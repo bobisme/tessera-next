@@ -1,0 +1,101 @@
+# A whole query.
+
+pub parsed(text: String) → Result Query Problem ←
+  tokens ← self.lexer.tokens(text)?
+  c ← self.cursor.behindWord(self.cursor.begin(text, tokens), "select")?
+  guard ¬self.cursor.isWord(c, "distinct")
+    else Err(self.cursor.problem(c, "distinct is not built yet"))
+  (items, behindItems) ← self.clauses.items(c)?
+  (source, behindSource) ← self.from.source(self.cursor.behindWord(behindItems, "from")?)?
+  (condition, behindWhere) ← self.clauses.condition(behindSource, "where")?
+  (groups, behindGroups) ← self.clauses.groups(behindWhere)?
+  (having, behindHaving) ← self.clauses.condition(behindGroups, "having")?
+  (order, behindOrder) ← self.clauses.order(behindHaving)?
+  (limit, behindLimit) ← self.clauses.count(behindOrder, "limit", 9223372036854775807)?
+  (offset, behindOffset) ← self.clauses.count(behindLimit, "offset", 0)?
+  end ←
+    if self.cursor.isSign(behindOffset, ";") then self.cursor.next(behindOffset) else behindOffset
+  guard self.cursor.here(end).token = End else Err(self.cursor.expected(end, "the end"))
+  Ok(⟨isDistinct: false, items, source, condition, groups, having, order, limit, offset⟩)
+
+## All names in a text that is a query, in small letters: those of its tables and columns, and some that are none.
+pub names(text: String) → Set String ←
+  match self.lexer.tokens(text)
+    Ok(tokens) → Set.from(filterMap(tokens, one ↦ match one.token
+      Word(name) | Quoted(name) → Some(lower(name))
+      _ → None))
+    Err(_) → Set.from([])
+
+# ---- tests
+
+## An expression with all its brackets, so that a test shows what binds closest.
+bracketed(expression: Expression) → String ←
+  match expression.node
+    Column(None, name) → name
+    Column(Some(table), name) → f"{table}.{name}"
+    Constant(value) → f"{value}"
+    Not(inside) → f"(not {bracketed(inside)})"
+    Negative(inside) → f"(- {bracketed(inside)})"
+    Binary(operator, left, right) → f"({bracketed(left)} {operator} {bracketed(right)})"
+    IsNull(inside, isNot) → f"({bracketed(inside)} is{if isNot then " not" else ""} null)"
+    Call(called) →
+      inside ← if called.isStar then "*" else join(map(called.arguments, bracketed), ", ")
+      f"{called.name}({if called.isDistinct then "distinct " else ""}{inside})"
+    other → f"{other}"
+
+where(condition: String) → Result String String ←
+  query ←
+    mapErr(parsed(f"select * from t where {condition}"), why ↦ f"{why.at - 22}: {why.message}")?
+  map(okOr(query.condition, "no condition"), bracketed)
+
+test where
+  "a = 1 or b = 2 and not c < 3" ⇒ Ok(
+    "((a Equal Whole(1)) Or ((b Equal Whole(2)) And (not (c Less Whole(3)))))"
+  )
+  "a - b - c * 2 > -1" ⇒ Ok("(((a Subtract b) Subtract (c Multiply Whole(2))) Greater Whole(-1))")
+  "(a - (b - c)) / -d <> .5" ⇒ Ok("(((a Subtract (b Subtract c)) Divide (- d)) Unequal Real(0.5))")
+  "t.a is null and b is not null" ⇒ Ok("((t.a is null) And (b is not null))")
+  "a = -9223372036854775808" ⇒ Ok("(a Equal Whole(-9223372036854775808))")
+  "\"or\" = 'or' OR True" ⇒ Ok("((or Equal Text(\"or\")) Or Truth(true))")
+  "false = a > 1 is null" ⇒ Ok("((Truth(false) Equal (a Greater Whole(1))) is null)")
+  "-a || b * 2 = c;" ⇒ Ok("((((- a) Append b) Multiply Whole(2)) Equal c)")
+  "sum(distinct a) > COUNT(*)" ⇒ Ok("(sum(distinct a) Greater count(*))")
+  "f(a, b + 1)" ⇒ Ok("f(a, (b Add Whole(1)))")
+  "a = 9223372036854775808" ⇒ Err("4: 9223372036854775808 does not fit into 64 bits")
+  "a = " ⇒ Err("4: expected a value, but here is the end")
+  "a = 1 1" ⇒ Err("6: expected the end, but here is 1")
+  "(a = 1" ⇒ Err("6: expected ), but here is the end")
+
+test "all parts of a query"
+  query ←
+    must(parsed("select *, s.*, a x, b + 1 as y from sales s order by a desc, b limit 5 offset 2"))
+  assert query.items is [
+    All(_, None),
+    All(_, Some("s")),
+    One(_, ⟨name: "x", isGiven: true⟩),
+    One(_, ⟨name: "y", isGiven: true⟩),
+  ]
+  assert query.source = ⟨first: ⟨at: 36, table: "sales", alias: "s"⟩, joins: []⟩
+  assert query.order[].isDescending = [true, false]
+  assert (query.limit, query.offset) = (5, 2)
+
+test "columns without a name of their own"
+  query ← must(parsed("select a, s.b, a +  1, -a from s"))
+  assert query.items is [
+    One(_, ⟨name: "a", isGiven: false⟩),
+    One(_, ⟨name: "b", isGiven: false⟩),
+    One(_, ⟨name: "a +  1", isGiven: false⟩),
+    One(_, ⟨name: "-a", isGiven: false⟩),
+  ]
+
+test "what is missing"
+  assert parsed("") = Err(⟨at: 0, message: "expected select, but here is the end"⟩)
+  assert parsed("select a") = Err(⟨at: 8, message: "expected from, but here is the end"⟩)
+  assert parsed("select a from t limit -1") = Err(⟨
+    at: 22,
+    message: "expected a whole number behind limit, but here is -",
+  ⟩)
+
+property "no text stops it"
+  for text: String
+    assert parsed(text) is Err(_)

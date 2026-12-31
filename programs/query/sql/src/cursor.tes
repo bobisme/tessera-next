@@ -1,0 +1,58 @@
+# The place in the tokens to which a query is read. Each part of the parser takes one and gives back what it has read and the next.
+
+pub type Cursor ← ⟨text: Array Rune, tokens: Array Placed, i: I64[0..]⟩
+
+pub type Parsed a ← Result (a, Cursor) Problem
+
+pub begin(text: String, tokens: Array Placed) → Cursor ← ⟨text: toRunes(text), tokens, i: 0⟩
+
+pub here(c: Cursor) → Placed ← getOr(get(c.tokens, c.i), ⟨at: 0, token: End⟩)
+
+pub next(c: Cursor) → Cursor ← ⟨..c, i: c.i + 1⟩
+
+pub problem(c: Cursor, message: String) → Problem ← ⟨at: here(c).at, message⟩
+
+## What the query says from one place up to another one behind it.
+pub between(from: Cursor, end: Cursor) → String ←
+  start ← min(max(0, here(from).at), length(from.text))
+  trim(String.from(slice(from.text, start, min(max(start, here(end).at), length(from.text)))))
+
+## "expected …, but here is from"
+pub expected(c: Cursor, what: String) → Problem ←
+  problem(c, f"expected {what}, but here is {self.token.told(here(c).token)}")
+
+## Does this word of the language stand here, however it is written?
+pub isWord(c: Cursor, word: String) → Bool ← here(c).token is Word(text) ∧ lower(text) = word
+
+pub isSign(c: Cursor, sign: String) → Bool ← here(c).token = Sign(sign)
+
+## Behind these words, or None if others stand here.
+pub skipped(c: Cursor, words: Array String) → Option Cursor ←
+  match words
+    [] → Some(c)
+    [word, ..rest] → if isWord(c, word) then skipped(next(c), rest) else None
+
+pub behindSign(c: Cursor, sign: String) → Result Cursor Problem ←
+  if isSign(c, sign) then Ok(next(c)) else Err(expected(c, sign))
+
+pub behindWord(c: Cursor, word: String) → Result Cursor Problem ←
+  if isWord(c, word) then Ok(next(c)) else Err(expected(c, word))
+
+# These begin or end a part of a query, so they are names only in "quotes".
+reserved ←
+  "all and as asc between by case cast cross desc distinct else end from full group having in inner is join left like limit natural not null offset on or order outer right select then union using when where"
+
+## A name, with or without quotes.
+pub name(c: Cursor, what: String) → Parsed String ←
+  match here(c).token
+    Quoted(name) → Ok((name, next(c)))
+    Word(word) if lower(word) ∉ words(reserved) → Ok((word, next(c)))
+    _ → Err(expected(c, what))
+
+## One or more, with commas between them.
+pub list(c: Cursor, one: Cursor → Parsed a) → Parsed (Array a) ← listFrom(c, one, [])
+
+listFrom(c: Cursor, one: Cursor → Parsed a, found: Array a) → Parsed (Array a) ←
+  (item, behind) ← one(c)?
+  if isSign(behind, ",") then listFrom(next(behind), one, [..found, item])
+  else Ok(([..found, item], behind))

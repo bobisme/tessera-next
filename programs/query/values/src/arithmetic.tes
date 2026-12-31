@@ -1,0 +1,155 @@
+# + - × ÷ for values. What does not fit is an Err and never another number. The kinds were checked before, so other values than numbers cannot come here.
+
+largest ← 9223372036854775807
+smallest ← -9223372036854775807 - 1
+largestReal ← 1.7976931348623157e308
+
+pub add(a: Value, b: Value) → Result Value String ← worked(a, b, "+", wholeSum, realSum)
+
+pub subtract(a: Value, b: Value) → Result Value String ←
+  worked(a, b, "-", wholeDifference, (x, y) ↦ realSum(x, -y))
+
+pub multiply(a: Value, b: Value) → Result Value String ←
+  worked(a, b, "*", wholeProduct, realProduct)
+
+## Two whole numbers give a whole one, cut toward zero. By 0 it is Null.
+pub divide(a: Value, b: Value) → Result Value String ←
+  if isZero(b) then Ok(Null) else worked(a, b, "/", wholeQuotient, realQuotient)
+
+## What is left of a whole number, with the sign of a. By 0 it is Null.
+pub remainderOf(a: Value, b: Value) → Result Value String ←
+  match (a, b)
+    (Whole(_), Whole(0)) → Ok(Null)
+    # The smallest number by -1 has a quotient that does not fit.
+    (Whole(_), Whole(-1)) → Ok(Whole(0))
+    (Whole(m), Whole(n)) → Ok(Whole(remainder(m, n)))
+    (Null, _) | (_, Null) → Ok(Null)
+    _ → Err("% is for whole numbers")
+
+pub negative(value: Value) → Result Value String ←
+  match value
+    Real(x) → Ok(Real(-x))
+    _ → subtract(Whole(0), value)
+
+worked(
+  a: Value,
+  b: Value,
+  sign: String,
+  whole: (I64, I64) → Option I64,
+  real: (F64, F64) → Option F64,
+) → Result Value String ←
+  tooLarge ← f"{self.texts.shown(a)} {sign} {self.texts.shown(b)} is too large"
+  match (a, b)
+    (Null, _) | (_, Null) → Ok(Null)
+    (Whole(m), Whole(n)) → okOr(map(whole(m, n), Value.Whole), tooLarge)
+    _ → match (toReal(a), toReal(b))
+      (Some(x), Some(y)) → okOr(map(real(x, y), Value.Real), tooLarge)
+      _ → Err(f"{sign} is for numbers")
+
+toReal(value: Value) → Option F64 ←
+  match value
+    Whole(n) → Some(F64.from(n))
+    Real(x) → Some(x)
+    Null | Truth(_) | Text(_) → None
+
+isZero(value: Value) → Bool ←
+  match value
+    Whole(n) → n = 0
+    Real(x) → x = 0.0
+    Null | Truth(_) | Text(_) → false
+
+# ---- None: it does not fit
+
+wholeSum(m: I64, n: I64) → Option I64 ←
+  fits ← if n ≥ 0 then m ≤ largest - n else m ≥ smallest - n
+  if fits then Some(m + n) else None
+
+wholeDifference(m: I64, n: I64) → Option I64 ←
+  fits ← if n ≥ 0 then m ≥ smallest + n else m ≤ largest + n
+  if fits then Some(m - n) else None
+
+wholeProduct(m: I64, n: I64) → Option I64 ←
+  fits ←
+    if m = 0 ∨ n = 0 then true
+    else if m > 0 ∧ n > 0 then m ≤ quotient(largest, n)
+    else if m < 0 ∧ n < 0 then m ≥ quotient(largest, n)
+    else if m > 0 then n ≥ quotient(smallest, m) else m ≥ quotient(smallest, n)
+  if fits then Some(m × n) else None
+
+wholeQuotient(m: I64, n: I64) → Option I64 ←
+  if n = 0 ∨ m = smallest ∧ n = -1 then None else Some(quotient(m, n))
+
+realSum(x: F64, y: F64) → Option F64 ←
+  if abs(x ÷ 2.0 + y ÷ 2.0) ≤ largestReal ÷ 2.0 then Some(x + y) else None
+
+realProduct(x: F64, y: F64) → Option F64 ←
+  # Smaller by 2⁵¹³ each, so that this product always fits; powers of 2 change no digit of it.
+  if abs(x) ≤ 1.0
+    ∨ abs(y) ≤ 1.0
+    ∨ abs(x × 3.7291703656001034e-155 × (y × 3.7291703656001034e-155)) ≤ 0.24999999999999997 then
+    Some(x × y)
+  else None
+
+realQuotient(x: F64, y: F64) → Option F64 ←
+  if y = 0.0 then None
+  else if abs(y) ≥ 1.0 then Some(x ÷ y)
+  else
+    # Larger by 2¹⁰⁰⁰, so that this quotient always fits.
+    divisor ← abs(y) × 1.0715086071862673e+301
+    if (divisor ≥ 1.0 ∨ abs(x) ≤ 1.0) ∧ abs(x) ÷ divisor ≤ 16777215.999999998 then Some(x ÷ y)
+    else None
+
+test add
+  Whole(1), Whole(2) ⇒ Ok(Whole(3))
+  Whole(1), Real(0.5) ⇒ Ok(Real(1.5))
+  Null, Whole(2) ⇒ Ok(Null)
+  Whole(9223372036854775807), Whole(1) ⇒ Err("9223372036854775807 + 1 is too large")
+  Whole(9223372036854775807), Whole(-1) ⇒ Ok(Whole(9223372036854775806))
+  Real(1.5e308), Real(1.5e308) ⇒ Err("1.5e308 + 1.5e308 is too large")
+  Text("a"), Whole(1) ⇒ Err("+ is for numbers")
+
+test divide
+  Whole(-7), Whole(2) ⇒ Ok(Whole(-3))
+  Whole(7), Real(2.0) ⇒ Ok(Real(3.5))
+  Whole(7), Whole(0) ⇒ Ok(Null)
+  Real(7.0), Real(0.0) ⇒ Ok(Null)
+  Real(1e300), Real(1e-300) ⇒ Err("1e300 / 1e-300 is too large")
+
+test remainderOf
+  Whole(-7), Whole(2) ⇒ Ok(Whole(-1))
+  Whole(-7), Whole(-1) ⇒ Ok(Whole(0))
+  Whole(7), Whole(0) ⇒ Ok(Null)
+
+test realProduct
+  "just too large": 4.8377381529863505e187, 3.715978579271791e120 ⇒ None
+  1.7976931348623157e308, 1.0 ⇒ Some(1.7976931348623157e308)
+  8.988465674311579e307, -2.0 ⇒ Some(-1.7976931348623157e308)
+
+test realQuotient
+  8.988465674311579e307, 0.5 ⇒ Some(1.7976931348623157e308)
+  8.98846567431158e307, 0.5 ⇒ None
+  1.0, 5e-324 ⇒ None
+  5e-324, 5e-324 ⇒ Some(1.0)
+  1e300, 5e-324 ⇒ None
+
+test wholeProduct
+  smallest, -1 ⇒ None
+  -1, smallest ⇒ None
+  smallest, 1 ⇒ Some(smallest)
+  3037000500, 3037000500 ⇒ None
+  -4611686018427387904, 2 ⇒ Some(smallest)
+
+property "back again it is the same"
+  for m: I64, n: I64
+    assert match wholeSum(m, n)
+      Some(sum) → wholeDifference(sum, n) = Some(m)
+      None → true
+    assert match wholeProduct(m, n)
+      Some(product) → n ∈ [0, -1] ∨ wholeQuotient(product, n) = Some(m)
+      None → true
+
+property "nor with an F64"
+  for x: F64, y: F64
+    assert isSome(realSum(x, y)) ∨ abs(x) > 1e307 ∨ abs(y) > 1e307
+    assert realProduct(x, y) is Some(_) ∨ abs(x) > 1e100 ∨ abs(y) > 1e100
+    assert y = 0.0 ∨ realQuotient(x, y) is Some(_) ∨ abs(x) > 1e100 ∨ abs(y) < 1e-100

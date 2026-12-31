@@ -1,0 +1,54 @@
+# The names of the columns of a file. std.csv wants to know them before it reads, so the first line is read here.
+
+type Found ← Line(String) | Unreadable(String)
+
+pub names(path: String) → Result (Array String) String
+  uses fs.read
+  ←
+  # An Err is the only way to stop a stream after its first line.
+  lines ← mapErr(std.fs.lines(path), why ↦ Found.Unreadable(f"{path}: {why}"))
+  match tryFold(lines, (), (_, line) ↦ if isBlank(line) then Ok(()) else Err(Found.Line(line)))
+    Ok(_) → Err(f"{path}: there is no header")
+    Err(Unreadable(why)) → Err(why)
+    Err(Line(line)) → context(cells(removePrefix(line, mark), []), path)
+
+# Some editors put this sign in front of a file.
+mark ← String.from([must(Rune.fromCodePoint(65279))])
+
+cells(line: String, found: Array String) → Result (Array String) String ←
+  if startsWith(line, "\"") then
+    (cell, rest) ← quoted(drop(toRunes(line), 1), "")?
+    if rest = "" then Ok([..found, trim(cell)])
+    else
+      cells(
+        okOr(stripPrefix(rest, ","), "line 1: text behind a closing quote")?,
+        [..found, trim(cell)],
+      )
+  else match cut(line, ",")
+    Some((cell, rest)) → cells(rest, [..found, trim(cell)])
+    None → Ok([..found, trim(line)])
+
+## The name up to the closing quote, and what stands behind it.
+quoted(runes: Array Rune, begun: String) → Result (String, String) String ←
+  inside ← takeWhile(runes, r ↦ r ≠ '"')
+  cell ← f"{begun}{String.from(inside)}"
+  rest ← drop(runes, length(inside) + 1)
+  guard length(inside) < length(runes)
+    else Err("line 1: a name that goes over several lines, or a quote that is never closed")
+  if first(rest) = Some('"') then quoted(drop(rest, 1), f"{cell}\"")
+  else Ok((cell, String.from(rest)))
+
+of(text: String) → Result (Array String) String
+  uses fs.read, fs.write
+  ←
+  must(std.fs.writeText("a.csv", text))
+  names("a.csv")
+
+test of
+  "a, b,c\n1,2,3\n" ⇒ Ok(["a", "b", "c"])
+  "\n\"a,\"\"b\"\"\",c" ⇒ Ok(["a,\"b\"", "c"])
+  "a,\n" ⇒ Ok(["a", ""])
+  "" ⇒ Err("a.csv: there is no header")
+  "\"a\nb\"" ⇒ Err(
+    "a.csv: line 1: a name that goes over several lines, or a quote that is never closed"
+  )

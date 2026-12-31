@@ -1,0 +1,22 @@
+# What stands in a table, and how one calculates with it. Nothing here stops, whatever the values are: what cannot be is an Err.
+
+pub Value
+pub Kind
+
+# ---- order
+
+pub self.order.compare
+pub self.order.isSame
+
+# ---- arithmetic, all with null for null
+
+pub self.arithmetic.add
+pub self.arithmetic.subtract
+pub self.arithmetic.multiply
+pub self.arithmetic.divide
+pub self.arithmetic.remainderOf
+pub self.arithmetic.negative
+
+# ---- as text
+
+pub self.texts.shown

@@ -1,0 +1,344 @@
+#!/usr/bin/env python3
+"""Random tables and random queries, answered by query and by SQLite, compared as rows.
+
+  judge.py QUERY [--seed N] [--count N] [--only joins|groups|expressions|basic]
+
+QUERY is the built program. Started by hand and at landings, not in the suite. What query says is
+"not built yet" is counted, not wrong. A seed that is printed gives the same table and query again.
+"""
+import argparse
+import collections
+import math
+import os
+import random
+import sqlite3
+import subprocess
+import sys
+import tempfile
+
+TEXTS = ["Oslo", "Bergen", "oslo", "a,b", 'say "x"', "it's", "50%", "a_b", "Åse", "", "x y", "10", "z"]
+KINDS = ["whole", "real", "text"]
+WIDE = {"whole": [2**63 - 1, -2**63, 2**53 + 1, 3037000500, 1], "real": [1e308, -1.5e308, 5e-324, 1e-200, 0.1]}
+
+
+class Table:
+    def __init__(self, r, name, rows, wide):
+        self.wide = wide
+        self.name = name
+        self.columns = [("id", "whole")] + [(f"{name[0]}{k[0]}", k) for k in KINDS]
+        self.rows = [[self.cell(r, k, wide) for _, k in self.columns] for _ in range(rows)]
+
+    @staticmethod
+    def cell(r, kind, wide):
+        if r.random() < 0.15:
+            return None
+        if wide and kind in WIDE and r.random() < 0.4:
+            return r.choice(WIDE[kind])
+        if kind == "whole":
+            return r.choice([r.randint(-5, 5), r.randint(-5, 5), r.randint(-10**6, 10**6)])
+        if kind == "real":
+            return r.randint(-40, 40) / 4
+        # an empty text in a file is null
+        return r.choice(TEXTS) or None
+
+    def settled(self):
+        """What the program takes a column for: a text column in which only 10 stands has whole numbers."""
+        found = [{row[i] for row in self.rows} - {None} for i in range(len(self.columns))]
+        return [(n, "whole" if values == {"10"} else k) for (n, k), values in zip(self.columns, found)]
+
+
+def quoted(value):
+    if value is None:
+        return ""
+    text = repr(value) if isinstance(value, float) else str(value)
+    return '"' + text.replace('"', '""') + '"' if any(c in text for c in ',"\n') else text
+
+
+class Maker:
+    def __init__(self, r, parts):
+        self.r, self.parts, self.columns, self.wide = r, parts, [], False
+
+    def has(self, part, chance):
+        return part in self.parts and self.r.random() < chance
+
+    def column(self, kind):
+        found = [n for n, k in self.columns if k == kind]
+        return self.r.choice(found) if found else self.constant(kind)
+
+    def constant(self, kind):
+        r = self.r
+        if r.random() < 0.07:
+            return "null"
+        if self.wide and kind in WIDE and r.random() < 0.3:
+            return repr(r.choice(WIDE[kind]))
+        if kind == "whole":
+            return str(r.randint(-6, 6))
+        if kind == "real":
+            return repr(r.randint(-40, 40) / 4)
+        return "'" + r.choice(TEXTS).replace("'", "''") + "'"
+
+    def value(self, kind, depth=2):
+        r = self.r
+        if depth == 0 or r.random() < 0.35:
+            return self.column(kind) if r.random() < 0.7 else self.constant(kind)
+        inner = lambda k: self.value(k, depth - 1)
+        if self.has("expressions", 0.6):
+            made = r.randrange(5)
+            if made == 0:
+                other = f" else {inner(kind)}" if r.random() < 0.7 else ""
+                return f"case when {self.truth(depth - 1)} then {inner(kind)} when {self.truth(depth - 1)} then {inner(kind)}{other} end"
+            if made == 1:
+                return f"coalesce({inner(kind)}, {inner(kind)})"
+            if made == 2:
+                return f"nullif({inner(kind)}, {inner(kind)})"
+            if made == 3:
+                k = r.choice(["whole", "real"])
+                return f"case {inner(k)} when {self.constant(k)} then {inner(kind)} else {inner(kind)} end"
+            if kind == "text":
+                return r.choice([f"lower({inner('text')})", f"upper({inner('text')})", f"trim({inner('text')})",
+                                 f"({inner('text')} || {inner('text')})",
+                                 f"substr({inner('text')}, {r.randint(1, 4)}, {r.randint(0, 3)})",
+                                 f"replace({inner('text')}, 'o', '0')", f"cast({inner('whole')} as text)"])
+            if kind == "whole":
+                return r.choice([f"length({inner('text')})", f"abs({inner('whole')})", f"cast({inner('real')} as integer)"])
+            return r.choice([f"abs({inner('real')})", f"round({inner('real')})", f"cast({inner('whole')} as real)"])
+        if kind == "text":
+            return self.column("text")
+        if kind == "whole":
+            return f"({inner('whole')} {r.choice('+-*/%')} {inner('whole')})"
+        a, b = r.choice([("real", "real"), ("whole", "real"), ("real", "whole")])
+        return f"({inner(a)} {r.choice('+-*/')} {inner(b)})"
+
+    def truth(self, depth=2):
+        r = self.r
+        if depth > 0 and r.random() < 0.45:
+            if r.random() < 0.25:
+                return f"not ({self.truth(depth - 1)})"
+            return f"({self.truth(depth - 1)} {r.choice(['and', 'or'])} {self.truth(depth - 1)})"
+        kind = r.choice(KINDS)
+        no = r.choice(["", "", "not "])
+        if self.has("expressions", 0.5):
+            made = r.randrange(3)
+            if made == 0:
+                pattern = r.choice(["%o%", "o%", "_s%", "%", "a_b", "%\"", "", "OSLO", "%%b", "50%"])
+                return f"{self.value('text', 1)} {no}like '{pattern}'"
+            if made == 1:
+                return f"{self.value(kind, 1)} {no}between {self.value(kind, 0)} and {self.value(kind, 0)}"
+            options = ", ".join(self.constant(kind) for _ in range(r.randint(1, 4)))
+            return f"{self.value(kind, 1)} {no}in ({options})"
+        if r.random() < 0.2:
+            return f"{self.value(kind, 1)} is {no}null"
+        other = kind if kind == "text" else r.choice(["whole", "real"])
+        return f"{self.value(kind, 1)} {r.choice(['=', '<>', '!=', '<', '<=', '>', '>='])} {self.value(other, 1)}"
+
+    def aggregate(self):
+        r = self.r
+        kind = r.choice(["whole", "real"])
+        distinct = r.choice(["", "", "distinct "])
+        return r.choice(["count(*)", f"count({distinct}{self.value(r.choice(KINDS), 1)})",
+                         f"sum({distinct}{self.value(kind, 1)})", f"avg({self.value(kind, 1)})",
+                         f"min({self.value(r.choice(KINDS), 1)})", f"max({self.value(r.choice(KINDS), 1)})"])
+
+
+def query(r, parts, tables):
+    m = Maker(r, parts)
+    m.wide = tables[0].wide
+    first = tables[0]
+    source = f"{first.name} a"
+    m.columns = [(f"a.{n}", k) for n, k in first.settled()]
+    if m.has("joins", 0.8):
+        for alias, table in list(zip("bc", tables[1:]))[:r.choice([1, 1, 2])]:
+            new = [(f"{alias}.{n}", k) for n, k in table.settled()]
+            way = r.choice(["join", "inner join", "left join", "left outer join", "cross join", ","])
+            if "join" in way and way != "cross join":
+                kind = r.choice([k for _, k in new])
+                right = r.choice([n for n, k in new if k == kind])
+                left = m.column(kind)
+                m.columns += new
+                extra = f" and {m.truth(1)}" if r.random() < 0.3 else ""
+                using = m.r.random() < 0.15 and alias == "b"
+                source += f" {way} {table.name} {alias} " + ("using (id)" if using else f"on {left} = {right}{extra}")
+            else:
+                m.columns += new
+                source += f"{'' if way == ',' else ' '}{way} {table.name} {alias}"
+    if source == f"{first.name} a" and r.random() < 0.3:
+        m.columns = [(n[2:], k) for n, k in m.columns]
+    where = f" where {m.truth()}" if r.random() < 0.6 else ""
+    grouping = ""
+    if m.has("groups", 0.75):
+        keys = [m.value(r.choice(KINDS), r.choice([0, 0, 1])) for _ in range(r.randint(0, 2))]
+        # a number or null alone would mean something else there
+        keys = [k for k in keys if any(k.count(n) for n, _ in m.columns)]
+        items = keys + [m.aggregate() for _ in range(r.randint(1, 3))]
+        if keys:
+            grouping = " group by " + ", ".join(keys)
+            if r.random() < 0.4:
+                grouping += f" having {r.choice(['count(*) > 1', 'min(a.id) is not null', 'sum(a.id) > 0', 'max(a.id) < 5'])}"
+        r.shuffle(items)
+        distinct = ""
+    else:
+        items = [m.value(r.choice(KINDS)) if r.random() < 0.9 else m.truth(1) for _ in range(r.randint(1, 4))]
+        if r.random() < 0.15:
+            items = ["*"]
+        distinct = "distinct " if m.has("groups", 0.5) else ""
+    written, names, hidden = list(items), [], []
+    if items != ["*"]:
+        for i, item in enumerate(items):
+            if r.random() < 0.4:
+                # also names that columns have
+                name = r.choice(["id", "sw", "st", "x", "total", '"a b"'])
+                if name not in names:
+                    names.append(name)
+                    written[i] += r.choice([" as ", " "]) + name
+        hidden = names + items + ([] if grouping or distinct or "count(" in str(items) or "sum(" in str(items)
+                                  or "avg(" in str(items) or "min(" in str(items) or "max(" in str(items)
+                                  else [m.value(r.choice(KINDS), 1)])
+        # A constant there would be the number of a column, and an unqualified name one behind `as`.
+        hidden = [h for h in hidden if h in names or "a." in h]
+    text = f"select {distinct}{', '.join(written)} from {source}{where}{grouping}"
+    ordered = items != ["*"] and r.random() < 0.6
+    if ordered:
+        # By all columns, so that only equal rows can change places.
+        numbers = list(range(1, len(items) + 1))
+        r.shuffle(numbers)
+        first = r.sample(hidden, min(len(hidden), r.choice([0, 0, 1, 2])))
+        numbers = first + numbers
+        text += " order by " + ", ".join(f"{n}{r.choice(['', ' asc', ' desc'])}" for n in numbers)
+        if r.random() < 0.5:
+            text += f" limit {r.randint(0, 6)}" + (f" offset {r.randint(0, 3)}" if r.random() < 0.4 else "")
+    return text + r.choice([""] * 5 + [";"]), ordered
+
+
+def cells(text):
+    """The rows of a CSV text: None for an empty cell, and "" for one in quotes."""
+    rows, row, i = [], [], 0
+    while True:
+        if text[i:i + 1] == '"':
+            cell, i = "", i + 1
+            while True:
+                end = text.index('"', i)
+                cell += text[i:end]
+                i = end + 1
+                if text[i:i + 1] != '"':
+                    break
+                cell, i = cell + '"', i + 1
+        else:
+            end = i
+            while end < len(text) and text[end] not in ",\n":
+                end += 1
+            cell, i = text[i:end] or None, end
+        row.append(cell)
+        if text[i:i + 1] != ",":
+            rows.append(row)
+            row = []
+            if i >= len(text) - 1:
+                return rows
+        i += 1
+
+
+def same(ours, theirs):
+    if ours is None or theirs is None:
+        return ours is theirs
+    if isinstance(theirs, str):
+        return ours == theirs
+    if ours in ("true", "false"):
+        return theirs == (ours == "true")
+    try:
+        if isinstance(theirs, int):
+            return "." not in ours and int(ours) == theirs
+        return ("." in ours or "e" in ours) and math.isclose(float(ours), theirs, rel_tol=1e-12, abs_tol=1e-12)
+    except ValueError:
+        return False
+
+
+def key(row):
+    return [(0, "") if v is None else (1, f"{float(v):.6g}") if isinstance(v, (int, float)) else (2, v) for v in row]
+
+
+def typed(row, like):
+    """Our cells as values, only to bring both answers into one order."""
+    made = []
+    for cell, kind in zip(row, like):
+        try:
+            made.append(cell if cell is None or kind is str else float(cell) + 0.0)
+        except ValueError:
+            made.append({"true": 1, "false": 0}.get(cell, cell))
+    return made
+
+
+def equal(ours, theirs, ordered):
+    if len(ours) != len(theirs) or any(len(a) != len(b) for a, b in zip(ours, theirs)):
+        return False
+    if not ordered and theirs:
+        kinds = [next((type(r[i]) for r in theirs if r[i] is not None), str) for i in range(len(theirs[0]))]
+        ours = sorted(ours, key=lambda row: key(typed(row, kinds)))
+        theirs = sorted(theirs, key=lambda row: key([v if v is None or isinstance(v, str) else float(v) + 0.0 for v in row]))
+    return all(same(a, b) for x, y in zip(ours, theirs) for a, b in zip(x, y))
+
+
+def main():
+    options = argparse.ArgumentParser()
+    options.add_argument("program")
+    options.add_argument("--seed", type=int, default=random.randrange(10**6))
+    options.add_argument("--count", type=int, default=300)
+    options.add_argument("--only", choices=["basic", "joins", "groups", "expressions"])
+    o = options.parse_args()
+    program = os.path.abspath(o.program)
+    parts = {None: {"joins", "groups", "expressions"}, "basic": set()}.get(o.only, {o.only})
+    counts, wrong = collections.Counter(), 0
+    print(f"seeds {o.seed} to {o.seed + o.count - 1}")
+    with tempfile.TemporaryDirectory() as folder:
+        for seed in range(o.seed, o.seed + o.count):
+            r = random.Random(seed)
+            wide = r.random() < 0.1
+            tables = [Table(r, name, r.choice([0, 1, 5, 12]), wide) for name in ("sales", "towns", "people")]
+            db = sqlite3.connect(":memory:")
+            # On purpose not as SQLite: these know all letters.
+            db.create_function("lower", 1, lambda v: v if v is None else str(v).lower())
+            db.create_function("upper", 1, lambda v: v if v is None else str(v).upper())
+            files = []
+            for t in tables:
+                sql = {"whole": "integer", "real": "real", "text": "text"}
+                db.execute(f"create table {t.name} ({', '.join(f'{n} {sql[k]}' for n, k in t.settled())})")
+                db.executemany(f"insert into {t.name} values (?, ?, ?, ?)", t.rows)
+                path = os.path.join(folder, f"{t.name}.csv")
+                with open(path, "w", newline=r.choice(["\n", "\n", "\r\n"])) as f:
+                    f.write("\n".join([",".join(n for n, _ in t.columns)] + [",".join(map(quoted, row)) for row in t.rows]) + "\n")
+                files.append(path)
+            text, ordered = query(r, parts, tables)
+            try:
+                found = db.execute(text)
+                names = [column[0] for column in found.description]
+                theirs = [list(row) for row in found]
+            except sqlite3.Error as why:
+                counts[f"SQLite: {why}"] += 1
+                continue
+            done = subprocess.run([program, text, *files], capture_output=True, text=True)
+            if done.returncode != 0:
+                why = done.stderr.strip().split("\n")[0]
+                if "not built yet" in why:
+                    counts["not built yet"] += 1
+                elif "is too large" in why and (wide or "*" in text or "sum" in text or "/ 0." in text):
+                    counts["does not fit"] += 1
+                else:
+                    wrong += 1
+                    print(f"\nseed {seed}: {text}\n{done.stderr.strip()}")
+                continue
+            head, *ours = cells(done.stdout)
+            if [name or "" for name in head] != names:
+                wrong += 1
+                print(f"\nseed {seed}: {text}\n  query:  {head}\n  SQLite: {names}")
+            elif equal(ours, theirs, ordered):
+                counts["same"] += 1
+                counts["same, with rows"] += bool(theirs)
+            else:
+                wrong += 1
+                print(f"\nseed {seed}: {text}\n  query:  {ours[:8]}\n  SQLite: {theirs[:8]}")
+    print(f"{wrong} wrong;", ", ".join(f"{n} {what}" for what, n in counts.most_common()))
+    if counts["same, with rows"] * 5 < o.count - counts["not built yet"] or not counts["same"]:
+        print("too few answers with rows were compared, so this says nothing")
+        wrong += 1
+    sys.exit(wrong > 0)
+
+
+main()

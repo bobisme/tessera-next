@@ -32,6 +32,7 @@ existing tests and tests from promises would have caught the most, a language al
 | [hotspots](hotspots/task.md), in five files | **runs**: another program, whose answer is read line by line and never kept; `Dict` | |
 | [foldiff](foldiff/task.md), in three files | **runs**: files that are no text, read in pieces; `std.hash.sha256`; [what it showed](foldiff/showed.md) | |
 | [planted](planted/task.md), in four files | **runs**: several other programs at the same time, `std.task.mapConcurrent`, `std.task.bracket` that cleans up after Ctrl-C too; [what it showed](planted/showed.md) | it starts other programs |
+| [query](query/design.md), SQL over CSV files, two packages in it and a program | **runs**: the first piece: select, where, order by, limit; three agents build the rest at once | a lexer, a parser and types of its own |
 | **the rest of the compiler** | writing files, starting other programs | complete |
 
 **The first piece** shows early whether Tessera is good enough for a compiler. The OCaml version checks it: both have to give the same

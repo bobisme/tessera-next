@@ -1,0 +1,19 @@
+# Order by.
+
+## Rows that are equal in all keys keep their order.
+pub sorted(rows: Array Row, keys: Array SortKey) → Array Row ← sortWith(rows, (a, b) ↦
+  foldWhile(keys, 0, (_, key) ↦
+    order ← values.compare(cell(a, key.column), cell(b, key.column))
+    if order = 0 then Step.Continue(0) else Step.Stop(if key.isDescending then -order else order)))
+
+cell(row: Row, column: I64) → values.Value ← getOr(get(row, column), Null)
+
+known: Array Row ←
+  [[Whole(1), Text("b")], [Null, Text("b")], [Whole(1), Text("a")], [Real(1.0), Text("c")]]
+
+test sorted
+  known, [⟨column: 0, isDescending: false⟩] ⇒ [known[1], known[0], known[2], known[3]]
+  known, [
+    ⟨column: 0, isDescending: true⟩,
+    ⟨column: 1, isDescending: false⟩,
+  ] ⇒ [known[2], known[0], known[3], known[1]]
