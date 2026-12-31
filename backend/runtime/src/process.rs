@@ -291,6 +291,37 @@ unsafe fn become_it(start: Start) -> i32 {
     }
 }
 
+/// What went wrong before it was the other program, or 0. Ctrl-Z can halt it before that, if it has no group of its own, and then this would wait for ever, and nobody could halt or end
+/// us: so it goes on, and is halted when it is that program.
+unsafe fn how_it_began(number: i32, wrong: i32, is_shown: bool) -> i32 {
+    unsafe {
+        let (mut error, mut halted_by) = (0, 0);
+        loop {
+            match libc::poll(&mut tasks::reads(wrong), 1, 50) {
+                0 => {
+                    let mut found: libc::siginfo_t = core::mem::zeroed();
+                    // Not waitpid: that would also take how it ended.
+                    if libc::waitid(libc::P_PID, number as libc::id_t, &mut found, libc::WSTOPPED | libc::WNOHANG) == 0 && found.si_pid() == number {
+                        halted_by = found.si_status();
+                        libc::kill(number, libc::SIGCONT);
+                    }
+                }
+                ready if ready < 0 && errno() == libc::EINTR => {}
+                _ => {
+                    if libc::read(wrong, (&raw mut error).cast(), 4) >= 0 || errno() != libc::EINTR {
+                        break;
+                    }
+                }
+            }
+        }
+        // Not if somebody has let all of us go on meanwhile.
+        if halted_by != 0 && error == 0 && shown::is_typed(halted_by, is_shown) {
+            libc::kill(number, halted_by);
+        }
+        error
+    }
+}
+
 /// Texts for the system, with a zero behind each. They go away with this.
 struct Names(Vec<*mut c_char>);
 
@@ -475,11 +506,12 @@ unsafe fn started(mut words: Names, more: More, begun: impl FnOnce(i32)) -> Resu
             libc::write(wrong[1], (&raw const error).cast(), 4);
             libc::_exit(127)
         }
-        let mut error = if number < 0 { errno() } else { 0 };
-        close(&[input[0], output[1], errors[1], wrong[1]]);
-        if number > 0 {
-            while libc::read(wrong[0], (&raw mut error).cast(), 4) < 0 && errno() == libc::EINTR {}
+        let error = if number < 0 { errno() } else { 0 };
+        if number > 0 && more.is_shown {
+            shown::pass_on(number);
         }
+        close(&[input[0], output[1], errors[1], wrong[1]]);
+        let error = if number > 0 { how_it_began(number, wrong[0], more.is_shown) } else { error };
         libc::close(wrong[0]);
         if error == 0 {
             begun(number);

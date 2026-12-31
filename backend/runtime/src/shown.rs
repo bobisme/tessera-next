@@ -10,7 +10,7 @@ use crate::process::{self, Child};
 use crate::task::{self, SIGNAL};
 use crate::{Word, tasks};
 use core::ptr;
-use core::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering::SeqCst};
+use core::sync::atomic::{AtomicI32, AtomicUsize, Ordering::SeqCst};
 
 /// The number of the program. 0: none.
 static NUMBER: AtomicI32 = AtomicI32::new(0);
@@ -20,16 +20,15 @@ static mut END: i32 = -1;
 /// Below 0: there is none, or it is not ours now.
 static TERMINAL: AtomicI32 = AtomicI32::new(-1);
 static mut MODE: libc::termios = unsafe { core::mem::zeroed() };
-static HAS_INTERRUPT: AtomicBool = AtomicBool::new(false);
+/// A bit for each signal that came while we were deaf to it.
+static SEEN: AtomicI32 = AtomicI32::new(0);
 
 /// What somebody types who means the program that has the terminal.
 const TYPED: [i32; 3] = [libc::SIGINT, libc::SIGQUIT, libc::SIGTSTP];
 static mut BEFORE: [libc::sigaction; 3] = unsafe { core::mem::zeroed() };
 
 extern "C" fn theirs(signal: i32) {
-    if signal == libc::SIGINT {
-        HAS_INTERRUPT.store(true, SeqCst);
-    }
+    SEEN.fetch_or(1 << signal, SeqCst);
 }
 
 unsafe fn is_ours(terminal: i32) -> bool {
@@ -56,7 +55,7 @@ unsafe fn is_first(mode: &libc::termios) -> bool {
 
 unsafe fn be_deaf() {
     unsafe {
-        HAS_INTERRUPT.store(false, SeqCst);
+        SEEN.store(0, SeqCst);
         let mut action: libc::sigaction = core::mem::zeroed();
         action.sa_sigaction = theirs as extern "C" fn(i32) as usize;
         action.sa_flags = libc::SA_ONSTACK;
@@ -67,6 +66,37 @@ unsafe fn be_deaf() {
             if (*before).sa_sigaction != libc::SIG_IGN {
                 libc::sigaction(*signal, &action, ptr::null_mut());
             }
+        }
+    }
+}
+
+/// Has somebody typed this while we were deaf to it, or does it wait for us now? Whoever lets us go on takes a halt away that waits. `is_shown`: also if it came before all signals were
+/// blocked for the start of the program that is shown.
+pub(crate) unsafe fn is_typed(signal: i32, is_shown: bool) -> bool {
+    unsafe {
+        let mut waiting: libc::sigset_t = core::mem::zeroed();
+        libc::sigpending(&mut waiting);
+        libc::sigismember(&waiting, signal) == 1 || is_shown && SEEN.load(SeqCst) & 1 << signal != 0
+    }
+}
+
+/// What was typed before there was a program that could hear it. Called right after the fork, while all signals are blocked, here and there: so one that it has got itself stays one.
+pub(crate) unsafe fn pass_on(number: i32) {
+    for signal in TYPED {
+        unsafe {
+            if is_typed(signal, true) {
+                libc::kill(number, signal);
+            }
+        }
+    }
+}
+
+/// Ctrl-C was meant for all of us.
+unsafe fn end_too() {
+    unsafe {
+        task::hear(libc::SIGINT);
+        if task::depth() == 0 && !tasks::are_several() {
+            task::end_by_signal()
         }
     }
 }
@@ -189,6 +219,13 @@ pub unsafe extern "C" fn tes_process_shown(words: *const Word) -> Word {
                 let reason = crate::REASON;
                 NUMBER.store(-1, SeqCst);
                 over(-1, false);
+                // Nobody else is there who could have heard it.
+                for signal in TYPED {
+                    if SEEN.load(SeqCst) & 1 << signal != 0 {
+                        if signal == libc::SIGINT { end_too() } else { libc::raise(signal); }
+                    }
+                }
+                task::look();
                 task::listen_no_more();
                 crate::REASON = reason;
                 return code;
@@ -196,15 +233,12 @@ pub unsafe extern "C" fn tes_process_shown(words: *const Word) -> Word {
         };
         let number = child.number;
         let status = wait(number);
-        let interrupted = HAS_INTERRUPT.load(SeqCst);
+        let interrupted = SEEN.load(SeqCst) & 1 << libc::SIGINT != 0;
         over(number, status != process::LOST && libc::WIFSIGNALED(status));
         let code = child.ended(status);
         if interrupted && code == process::KILLED && libc::WTERMSIG(status) == libc::SIGINT {
-            // Ctrl-C was meant for it, and it has not caught it: so it is meant for all of us.
-            task::hear(libc::SIGINT);
-            if task::depth() == 0 && !tasks::are_several() {
-                task::end_by_signal()
-            }
+            // It has not caught it.
+            end_too()
         }
         task::look();
         task::listen_no_more();

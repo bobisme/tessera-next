@@ -65,6 +65,31 @@ main() → Result Unit IOError
       out ← std.task.mapConcurrent([0, 1], 2, n ↦
         if n = 0 then show("stty raw -echo isig; echo ready; read x; echo \"got $x\"") else f"{std.process.run("sleep", ["0.1"])}")
       say(f"{out}")
+    # Here and in the next four the keys come while we look for a program: see the long PATH in other_programs.ml.
+    "ctrl-c, missing, slowly" →
+      say("ready")
+      say(f"{std.process.show("no-such-program", [])}")
+      say("not reached")
+    "ctrl-z, missing, slowly" →
+      say("ready")
+      say(f"{std.process.show("no-such-program", [])}")
+      say(show("/usr/bin/stty raw -echo isig; read x; echo \"got $x\""))
+    "ctrl-c, slowly" →
+      say("ready")
+      say(show("exec sleep 20"))
+      say("not reached")
+    "ctrl-z, slowly" →
+      say("ready")
+      say(show("/usr/bin/stty raw -echo isig; read x; echo \"got $x\""))
+    "ctrl-z, several, slowly" →
+      out ← std.task.mapConcurrent([0, 1], 2, n ↦
+        if n = 0 then
+          show(f"/usr/bin/stty raw -echo isig; : > '{place}/1'; read x; echo \"got $x\"")
+        else
+          _ ← std.process.run("sh", ["-c", waiting("1")])
+          say("ready")
+          f"{map(0..<10, _ ↦ length(must(std.process.run("sleep", ["0"]))))}")
+      say(f"{out}")
     "a signal" → say(show(f"{raw}exec sleep 20"))
     "a signal, held" → held(_ ↦ say(show(f"{raw}trap '' INT; exec sleep 20")))
     # The release shows a program too. It finds the terminal as it was.

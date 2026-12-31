@@ -54,6 +54,31 @@ ready
 got tea
 ["Ok(())", "Ok(\"\")"]
 [code 0, the terminal is changed]
+== ctrl-c, missing, slowly | ?ready | !^C
+ready
+^C[ended by signal 2, the terminal is as before]
+== ctrl-z, missing, slowly | ?ready | !^Z | z | c | !tea^J
+ready
+^Z[halted, the terminal is as before]
+Err(NotFound: there is no such program)
+got tea
+Ok(())
+[code 0, the terminal is changed]
+== ctrl-c, slowly | ?ready | !^C
+ready
+^C[ended by signal 2, the terminal is as before]
+== ctrl-z, slowly | ?ready | !^Z | z | c | !tea^J
+ready
+^Z[halted, the terminal is as before]
+got tea
+Ok(())
+[code 0, the terminal is changed]
+== ctrl-z, several, slowly | ?ready | !^Z | z | c | !tea^J
+ready
+[halted, the terminal is as before]
+got tea
+["Ok(())", "[0, 0, 0, 0, 0, 0, 0, 0, 0, 0]"]
+[code 0, the terminal is changed]
 == a signal | ?ready | #15
 ready
 [ended by signal 15, the terminal is as before]
@@ -79,7 +104,7 @@ release: Err(Canceled)
 [ended by signal 2, the terminal is as before]
 == a stop
 ready
-stopped: line 88: index 1 is out of bounds, the length is 1
+stopped: line 113: index 1 is out of bounds, the length is 1
 release: Err(Canceled)
 release: Err(Failed)
 [code 101, the terminal is as before]

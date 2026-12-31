@@ -157,9 +157,9 @@ backend/runtime/src/shown.rs
 
 == Ctrl-C that ends the program does not end us
 backend/runtime/src/shown.rs
---             task::hear(libc::SIGINT);
---             if task::depth()
-++             if task::depth()
+--             // It has not caught it.
+--             end_too()
+++             // It has not caught it.
 
 == we are deaf to Ctrl-C afterwards too
 backend/runtime/src/shown.rs
@@ -211,3 +211,18 @@ backend/runtime/src/shown.rs
 backend/runtime/src/process.rs
 --         let is_shown = |name: &[u8]| more.is_shown && OF_TERMINAL.contains(&name);
 ++         let is_shown = |name: &[u8]| more.is_shown && name.is_empty();
+
+== a program that Ctrl-Z halts before it has begun is never heard of
+backend/runtime/src/process.rs
+--                         libc::kill(number, libc::SIGCONT);
+++                         let _ = libc::SIGCONT;
+
+== such a program goes on while all others are halted
+backend/runtime/src/process.rs
+--         if halted_by != 0 && error == 0 && shown::is_typed(halted_by, is_shown) {
+++         if halted_by != 0 && error != 0 && shown::is_typed(halted_by, is_shown) {
+
+== what is typed while we look for a program that is not there is lost
+backend/runtime/src/shown.rs
+--                         if signal == libc::SIGINT { end_too() } else { libc::raise(signal); }
+++                         if signal == libc::SIGINT { end_too() }

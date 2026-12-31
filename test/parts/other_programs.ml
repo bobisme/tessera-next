@@ -50,7 +50,9 @@ let terminal () =
           List.map
             (fun (what, steps, _) ->
               let said = base ^ ".said" in
-              at_terminal [| base; what; Own_folder.make "terminal" |] (Array.of_list steps) said;
+              (* 120,000 times this folder, where no program is: so looking for one takes some hundredths of a second. *)
+              let slowly = if String.ends_with ~suffix:", slowly" what then [| "/usr/bin/env"; "PATH=" ^ String.make 120_000 ':' ^ Sys.getenv "PATH" |] else [||] in
+              at_terminal (Array.append slowly [| base; what; Own_folder.make "terminal" |]) (Array.of_list steps) said;
               { Eval.out = Build.read_file said; err = ""; code = 0 })
             cases)
         (fun outcomes ->
