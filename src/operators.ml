@@ -9,30 +9,7 @@ module T = Typed
 
 let is_literal (e : expr) = match e.e with Int _ | Float _ | Negative { e = Int _ | Float _; _ } -> true | _ -> false
 
-(* A short expression in the words of the program, for a repair in a message: length(xs), order.count, (a + b) × 2. *)
-let in_words (e : expr) =
-  let exception Too_long in
-  let rec go (e : expr) =
-    let all es = String.concat ", " (List.map go es) in
-    match e.e with
-    | Name name -> name
-    | Int n -> Int64.to_string n
-    | Text text -> quoted text
-    | Field (whole, name) -> front whole ^ "." ^ name
-    | Part (whole, i) -> Printf.sprintf "%s.%d" (match whole.e with Part _ -> "(" ^ go whole ^ ")" | _ -> front whole) i
-    | Index (whole, i) -> Printf.sprintf "%s[%s]" (front whole) (go i)
-    | Call (f, arguments) -> Printf.sprintf "%s(%s)" (go f) (all arguments)
-    | Each (list, read) -> front list ^ "[]" ^ go read
-    | Reads read -> go read
-    | It -> "" (* only what is read from it has words *)
-    | Try value -> front value ^ "?"
-    | Arithmetic (op, a, b) -> Printf.sprintf "%s %s %s" (side a) (match op with FloorDiv -> "//" | op -> operator op) (side b)
-    | Range (a, b, closed) -> go a ^ (if closed then "..=" else "..<") ^ go b
-    | _ -> raise Too_long
-  and side e = match e.e with Arithmetic _ | Range _ -> "(" ^ go e ^ ")" | _ -> go e
-  (* In front of a dot, an index or a ?, which bind closer than any sign. *)
-  and front e = match e.e with Each _ -> "(" ^ go e ^ ")" | _ -> side e in
-  match go e with text when String.length text <= 60 -> text | _ | (exception Too_long) -> "…"
+let in_words = In_words.in_words
 
 (* The same as one side of an × *)
 let factor (e : expr) = match e.e with Range _ | Arithmetic _ -> "(" ^ in_words e ^ ")" | _ -> in_words e
@@ -48,7 +25,8 @@ let operands ?(known = (None, None)) ?(by_item = false) ?(own = fun ~right:_ _ -
   let same (a, b) = `Same (a, b) in
   let known_a, known_b = known in
   let look_at known x = match known with Some value -> value | None -> expr env (fresh ()) x in
-  let waits known x = known = None && waits x (fresh ()) in
+  (* Speed(3) × Seconds(4): for a sign the type of each side decides which line is meant, so what says its type is not made to fit the other side. *)
+  let waits known x = known = None && waits env x (fresh ()) && not (by_item && is_short_case env x && says_its_type env x) in
   let fits i (f : signature) ty = attempt env ~keep:(fun _ -> false) (fun () -> unify (substitute (instantiate f.tparams) (List.nth f.ptypes i)) ty) = Ok true in
   (* Both sides: in Box(1.5) + (1 - 2) with (Box(a): Box a) + (b: a) the right side alone fits as an I64, but the left one says F64. *)
   let fit_together (f : signature) left right =
@@ -75,7 +53,8 @@ let operands ?(known = (None, None)) ?(by_item = false) ?(own = fun ~right:_ _ -
     let ty = if is_var then want else if look want = f64 || is_decimal a || is_decimal b then f64 else i64 in
     let a = expr env ty a in
     same (a, expr env ty b)
-  else if is_literal a || waits known_a a then
+  (* M(3) - l: the other side says nothing about this one, since it can be of another type. *)
+  else if is_literal a || (waits known_a a && not (by_item && is_short_case env a)) then
     let second = b in
     let b = look_at known_b b in
     if is_array b.ty then `Items (beside ~right:false b.ty a, `Done b)
@@ -185,8 +164,10 @@ let need_line env pos name ty =
     let own = match look ty with Con (key, _) -> type_name env key | _ -> "" in
     let sign = sign_text name and words () = match look ty with Con (key, _) -> own_words env key | _ -> "" in
     let is_there name = own_operator env name ty <> None in
-    if is_there (from_right name) then error pos "%s stands on the right side of %s only; turn the two around, or write a line for it below the type" own sign
-    else if String.starts_with ~prefix:"…" name && is_there (String.sub name (String.length "…") (String.length name - String.length "…")) then error pos "%s stands on the left side of %s only; turn the two around, or write a line for it below the type" own sign
+    (* a - b is not b - a. *)
+    let turned = if List.mem sign [ operator Add; operator Mul ] then "turn the two around, or " else "" in
+    if is_there (from_right name) then error pos "%s stands on the right side of %s only; %swrite a line for it below the type" own sign turned
+    else if String.starts_with ~prefix:"…" name && is_there (String.sub name (String.length "…") (String.length name - String.length "…")) then error pos "%s stands on the left side of %s only; %swrite a line for it below the type" own sign turned
     else error pos "there is no %s for %s; it needs a line below the type, such as (a: %s) %s (b: %s) ← …" sign own (words ()) sign (words ())
 
 let rec depth ty = match Items.item_type ty with Some item -> 1 + depth item | None -> 0
@@ -398,7 +379,9 @@ let compare_chain env want e first rest =
       (match operands ~need_line env (fresh ()) first second with `Same (a, b) -> one op a b | `Own _ | `Items _ -> assert false)
   | [ (op1, second); (op2, third) ] ->
       (* The one in the middle is worked out once. *)
-      let middle = expr env (fresh ()) second in
+      let hint = if is_short_case env second then List.find_opt (fun x -> not (is_short_case env x || is_literal x)) [ first; third ] else None in
+      let earlier = Option.map (expr env (fresh ())) hint in
+      let middle = match earlier with Some (found : T.expr) -> after env earlier found.ty second | None -> expr env (fresh ()) second in
       need_no_array e first rest second middle.ty;
       let a = after env (Some middle) middle.ty first in
       let c = after env (Some middle) middle.ty third in

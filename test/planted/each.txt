@@ -63,7 +63,7 @@ src/expressions.ml
 ++   | Compare (_, _) -> ()
 
 == in messages the [] is lost
-src/operators.ml
+src/in_words.ml
 -- front list ^ "[]" ^ go read
 ++ front list ^ go read
 

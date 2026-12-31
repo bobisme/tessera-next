@@ -314,11 +314,13 @@ area(shape: Shape) → I64 ← match shape
   Empty → 0
 
 grow(⟨w: 1, h: 2⟩) ⇒ ⟨w: 1, h: 3⟩
-area(Shape.Group([Shape.Circle(1), Shape.Box(⟨w: 2, h: 5⟩), Shape.Empty])) ⇒ 13
+area(Group([Circle(1), Box(⟨w: 2, h: 5⟩), Empty])) ⇒ 13
 ```
 
-- Where you make a case, its type stands in front: `Shape.Circle(3)`, `Shape.Empty`, also as a function, `map(sizes, Shape.Circle)`. In a pattern the
-  type is known, so `Circle(r)` is enough. Only `Some`, `None`, `Ok` and `Err` are made without a type, and the only case of a type with the same name:
+- `Circle(3)` alone stands where its place says the type: a parameter, a declared result, a field, a binding such as `s: Shape ← Empty`, the other side of `=`, a
+  pattern. Everywhere else its type stands in front: `s ← Shape.Circle(3)`, `f"{Shape.Empty}"`. The same holds for a case as a function, `map(sizes, Circle)`. That
+  type alone decides, also for a case of yours called `None`, so a type or case that is added elsewhere never changes what a line means.
+- Only `Some`, `None`, `Ok` and `Err` say their type themselves, and the only case of a type with the same name:
   after `type Cents ← Cents(I64)` write `Cents(250)`. Give a type with a single case that form.
 - `f"{shape}"` is `Circle(3)`. A failed test, a stopped program and `tessera compare` say `Shape.Circle(3)`, so that you can copy it into a test.
 - A type may contain itself where that can end: in an `Option`, an `Array`, a `Dict`, a function, or beside a case without it. `type Node ← ⟨value: I64, next: Node⟩` is

@@ -154,16 +154,25 @@ let in_function returns work =
   returns_now := returns;
   Fun.protect ~finally:(fun () -> returns_now := outer) work
 
+(* Dot, a case without its type: the place says that. Also None, since another type can have a None too: only if nothing else says the type, it is that of Option. *)
+let is_short env name = is_upper_name name && split_case name = None && not (Names.mem name env.locals)
+let is_short_case env (e : expr) = match e.e with Name name | Call ({ e = Name name; _ }, _) -> is_short env name | _ -> false
+
+(* Seconds(4), the only case of a type with this name. *)
+let says_its_type env (e : expr) =
+  match e.e with Name name | Call ({ e = Name name; _ }, _) -> (match attempt env (fun () -> short_case env e.pos name) with Ok (Some _) -> true | _ -> false) | _ -> false
+
 (* Values that say little about their own type, so that the others go first. *)
-let waits (e : expr) want =
+let waits env (e : expr) want =
   match (e.e, look want) with
   | Record ((New | Defaults), _), want -> is_unknown want
   | (Lambda _ | Reads _), Fun (params, _) -> List.exists is_unknown params
   | (Lambda _ | Reads _), _ -> true
   | Call _, Fun (params, _) when has_gap e -> List.exists is_unknown params
   | Call _, _ when has_gap e -> true
+  | Name name, Fun (_, result) when is_short env name -> is_unknown result
   | Name name, Fun (first :: _, _) -> is_unknown first && not (is_upper_name name)
-  | _ -> false
+  | _, want -> is_unknown want && is_short_case env e
 
 (* A value whose type an earlier one says. If only the earlier one is an Option or a Result, that is the mistake. *)
 let asks = ref false (* in the second look here, where one more for each of those inside would double at each step *)

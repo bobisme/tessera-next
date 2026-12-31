@@ -41,12 +41,10 @@ c ← Price(5)
 d ← Token
 e ← map([1], Name)
 f ← stencil([1], [1], Skip, (x, _) ↦ x)
--- 4:5: write Node.Name or Token.Name: a case is made with its type in front
--- 5:11: write Node.Name: a case is made with its type in front
--- 6:5: write Price.Price: a case is made with its type in front
+-- 4:5: nothing here says the type of this case; write Node.Name("a") or Token.Name("a")
+-- 6:5: nothing here says the type of this case; write Price.Price(5)
 -- 7:5: Token is a type; its cases are Name and End
--- 8:14: write Node.Name or Token.Name: a case is made with its type in front
--- 9:23: write Edge.Skip: a case is made with its type in front
+-- 8:14: nothing here says the type of this case; write Node.Name or Token.Name
 
 == in a pattern the type is known, or the name has to tell it
 use self.shapes
@@ -72,7 +70,7 @@ pub type Cents ← Cents(I64)
 -- 9:3: Shape has no case Square; its cases are Dot and Ring
 -- 11:3: the type of this value is not known here; write Node.End or Token.End
 -- 15:5: shapes.Cents holds 1 values, not 2
--- 16:5: write shapes.Cents: a case is made with its type in front
+-- 16:5: nothing here says the type of this case; write shapes.Cents(1)
 
 == two errors of one result have this case
 type A ← Bad(I64) | Late
@@ -101,12 +99,7 @@ pub area(s: Shape) → I64 ← match s
   Dot → 0
 === shapes.tes
 pub type Shape ← Circle(I64) | Dot
--- 5:13: write Answer.Ok: a case is made with its type in front
--- 6:16: write Answer.None: a case is made with its type in front
--- 7:11: write Tree.Leaf: a case is made with its type in front
--- 8:16: write 'use self.shapes (Shape)' at the top and then Shape.Circle: a case is made with its type in front
 -- 9:16: there is no type Shape; write 'use self.shapes (Shape)' at the top and then Shape.Circle
--- 10:16: write 'use self.shapes (Shape)' at the top and then Shape.Dot: a case is made with its type in front
 
 == a case as in Rust
 type Shape ← Circle(I64) | Dot
@@ -139,8 +132,7 @@ type Edge ← Far | Near
 type Side ← Wrap | Other
 a ← stencil([1], [1], Skip, (x, _) ↦ x)
 b ← stencil([1], [1], Wrap, (x, _) ↦ x)
--- 3:23: there is no case Skip
--- 4:23: write Side.Wrap: a case is made with its type in front
+-- good
 
 == a case for a value whose type is not known yet, also if only one type has it, and one of the library with an own type beside it
 use self.shapes

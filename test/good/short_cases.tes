@@ -1,0 +1,125 @@
+use std.time
+
+# A case without its type in front: the type that is wanted there says which one it is, whatever other types have a case of that name.
+type Shape ← Circle(I64) | Dot | Many(Array Shape) | Not(Shape)
+type Other ← Dot | Circle(String) | Third
+# Cases that are called like those of Option and Result.
+type Color ← None | Red
+type Mine ← Some(I64) | Ok | Err(I64)
+# A case that is called like a type.
+type Cat ← Cat(I64)
+type Pet ← Cat(Cat) | Fish
+type Drawn ← ⟨shape: Shape ← Dot, size: I64⟩
+type Holder a ← Holds(a) | Empty
+
+usual: Shape ← Dot
+all: Array Other ← [Dot, Circle("a"), Third]
+
+pick(isFirst: Bool, a: a, b: a) → a ← if isFirst then a else b
+half(xs: Array I64) → Array Shape ← map(xs, Circle)
+piped(xs: Array I64) → Array Shape ← xs → filter(x ↦ x > 0) → map(Circle)
+word(s: Shape) → String ← f"{s}"
+other(s: Other) → String ←
+  match s
+    Dot → "other dot"
+    Circle(text) → text
+    Third → "third"
+isDot(s: Shape) → Bool ← s = Dot
+isDotToo(s: Shape) → Bool ← Dot = s
+isAny(s: Shape, shapes: Array Shape) → Bool ← Dot ∈ shapes ∨ Circle(1) ≠ s
+made(n: I64) → Shape ←
+  match n
+    0 → Dot
+    1 → Not(Many([Dot, Circle(1)]))
+    _ → if n > 5 then Circle(n) else Not(Dot)
+none() → Color ← None
+nothing() → Option I64 ← None
+some() → Mine ← Some(1)
+someShape() → Option Shape ← Some(Dot)
+fine(n: I64) → Mine ← if n = 1 then Ok else Err(n)
+answer(n: I64) → Result Shape Other ← if n = 1 then Ok(Dot) else Err(Dot)
+pet(c: Cat) → Pet ← Cat(c)
+petOf(n: I64) → Pet ← Cat(Cat(n))
+cat() → Cat ← Cat(1)
+size(d: Drawn) → I64 ← if d.shape = Dot then d.size else 0
+later(d: Drawn) → Drawn ← ⟨..d, shape: Circle(d.size)⟩
+held() → Holder Shape ← Holds(Dot)
+heldOther() → Holder (Option Other) ← Holds(Some(Dot))
+counted(counts: Dict Shape I64) → Dict Shape I64 ← insert(counts, Dot, 1)
+folded(xs: Array I64) → Shape ← fold(xs, Dot, (s, x) ↦ if s = Dot then Circle(x) else Not(s))
+
+test "the wanted type says which case it is"
+  assert half([1, 2]) = [Shape.Circle(1), Shape.Circle(2)]
+  assert piped([0, 2]) = [Shape.Circle(2)]
+  assert word(Dot) = "Dot"
+  assert other(Dot) = "other dot"
+  assert other(Circle("b")) = "b"
+  assert map(all, other) = ["other dot", "a", "third"]
+  assert usual = Shape.Dot
+  assert isDot(Dot) ∧ isDotToo(Dot) ∧ ¬isDot(Circle(1)) ∧ ¬isDotToo(Not(Dot))
+  assert isAny(Circle(1), [Dot]) ∧ isAny(Dot, []) ∧ ¬isAny(Circle(1), [])
+  assert made(0) = Shape.Dot ∧ made(6) = Shape.Circle(6)
+  assert made(1) = Shape.Not(Shape.Many([Shape.Dot, Shape.Circle(1)]))
+  assert none() = Color.None ∧ nothing() = Option.None
+  assert some() = Mine.Some(1) ∧ someShape() = Option.Some(Shape.Dot)
+  assert fine(1) = Mine.Ok ∧ fine(2) = Mine.Err(2)
+  assert answer(1) = Result.Ok(Shape.Dot) ∧ answer(2) = Result.Err(Other.Dot)
+  assert pet(cat()) = Pet.Cat(Cat.Cat(1)) ∧ petOf(1) = pet(cat())
+  assert size(⟨size: 3, ..⟩) = 3 ∧ size(later(⟨size: 3, ..⟩)) = 0
+  assert pick(true, Dot, usual) = usual ∧ pick(false, usual, Circle(1)) = Shape.Circle(1)
+  assert held() = Holder.Holds(Shape.Dot) ∧ heldOther() = Holder.Holds(Option.Some(Other.Dot))
+  assert counted(Dict.from([]))[Shape.Dot] = Some(1)
+  assert folded([1, 2]) = Shape.Not(Shape.Circle(1))
+
+red: Color ← Red
+
+# The other side of = decides, also for what would mean Option, Result or the only case of a type if nothing said more.
+type May ← Some(I64) | Timestamp(I64) | Not
+isMissing(c: Color) → Bool ← c = None ∧ None = c
+isOne(m: May) → Bool ← m = Some(1) ∧ Some(1) = m
+isSecond(m: May) → Bool ← m = Timestamp(2) ∧ Timestamp(2) = m
+isInner(p: Pet) → Bool ← p = Cat(Cat(1)) ∧ Cat(Cat(1)) = p
+usualOnes(o: Option I64, r: Result I64 String) → Bool ←
+  None ≠ o ∧ o = Some(1) ∧ Ok(1) = r ∧ r ≠ Err("a")
+
+test "the other side of ="
+  assert isMissing(None) ∧ ¬isMissing(Red)
+  assert isOne(Some(1)) ∧ ¬isOne(Not) ∧ isSecond(Timestamp(2)) ∧ ¬isSecond(Some(2))
+  assert isInner(Cat(Cat(1))) ∧ ¬isInner(Fish)
+  assert usualOnes(Some(1), Ok(1)) ∧ None = None ∧ Some(1) ≠ None
+  assert pick(false, red, None) = Color.None
+
+# A function of one's own beside one of the library: None alone means what it always meant.
+getOr(c: Color, n: I64) → I64 ← if c = None then n + 100 else n
+
+test "a function that the library has too"
+  assert getOr(None, 7) = 7
+    ∧ getOr(Color.None, 7) = 107
+    ∧ getOr(pick(false, red, None), 7) = 107
+    ∧ getOr(Red, 7) = 7
+
+# For a sign the type of each side decides which line is meant.
+type Len ← M(I64) | Km(I64)
+  (a: Len) - (b: Len) → I64 ← metres(a) - metres(b)
+  metres(l: Len) → I64 ←
+    match l
+      M(n) → n
+      Km(n) → n × 1000
+
+test "a short case behind a sign"
+  assert Len.Km(1) - M(3) = 997
+
+# What says its type itself goes in its turn: the ones behind it would say I64 or nothing.
+both(x: a, other: I64 → a) → a ← if true then x else other(1)
+through(g: b → c, f: a → b, x: a) → c ← g(f(x))
+alone(x: a) → Option a ← Some(x)
+type Priced ← ⟨cat: Cat, n: I64⟩
+between(c: Color) → Bool ← c = None = c
+
+test "the first one says the type"
+  assert pick(true, Some(1.5), if length("a") > 1 then Some(2) else None) = Some(1.5)
+  assert pick(true, Some([1.5]), if length("a") > 1 then Some([2]) else None) ≠ None
+  assert both(Some(1.5), _ ↦ Some(2)) = Some(1.5)
+  assert pick(true, Some(Priced⟨cat: Cat(1), n: 1⟩), alone(⟨cat: Cat(1), n: 1⟩)) ≠ None
+  assert through(x ↦ getOr(x, 1), Some, 5) = 5
+  assert between(None) ∧ ¬between(Red)

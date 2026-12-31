@@ -1,0 +1,44 @@
+== Some is always that of Option
+src/scope.ml
+--         | Some (Con (key, _)) when front = "" && not (is_foreign env.world key) -> case_in env.world.table key own
+++         | Some (Con (key, _)) when front = "" && not (is_foreign env.world key || List.mem_assoc own always_short) -> case_in env.world.table key own
+
+== the only case of a type goes before the type that is wanted
+src/scope.ml
+--         | Some (Con (key, _)) when front = "" && not (is_foreign env.world key) -> case_in env.world.table key own
+++         | Some (Con (key, _)) when front = "" && not (is_foreign env.world key || only_case ~making:true env pos name <> None) -> case_in env.world.table key own
+
+== a case in front of = does not wait for the other side
+src/fit.ml
+--   | _, want -> is_unknown want && is_short_case env e
+++   | _, want -> is_unknown want && is_short_case env e && false
+
+== None waits for nobody
+src/fit.ml
+-- let is_short env name = is_upper_name name &&
+++ let is_short env name = is_upper_name name && (not (List.mem_assoc name always_short)) &&
+
+== the only case of a type beside a sign is made to fit the other side
+src/operators.ml
+-- && not (by_item && is_short_case env x && says_its_type env x) in
+++ && not (by_item && is_short_case env x && says_its_type env x && false) in
+
+== a short case in front of a sign waits for the other side
+src/operators.ml
+-- (waits known_a a && not (by_item && is_short_case env a))
+++ waits known_a a
+
+== a case that is handed on does not look at the result that is wanted
+src/calls.ml
+--       let result = match look want with Fun (_, result) -> result | _ -> want in
+++       let result = want in
+
+== Some(1.5) waits for the arguments behind it
+src/calls.ml
+-- if last || says_its_type env value || not
+++ if last || (says_its_type env value && false) || not
+
+== a message turns the two sides of ÷ around
+src/operators.ml
+-- if List.mem sign [ operator Add; operator Mul ] then
+++ if sign <> "" then

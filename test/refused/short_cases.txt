@@ -1,0 +1,82 @@
+== nothing says the type of a case
+type Shape ← Circle(I64) | Dot
+type Other ← Dot | Third
+size(s: Shape) → I64 ← 1
+a ← Circle(3)
+b() → String ← f"{Circle(length("ab") + 1)}"
+c() → Bool ← Dot = Dot
+d(s: Shape) → Bool ← s ∈ [Dot]
+e(xs: Array I64) → I64 ← xs → map(Circle) → length
+f() → I64 ← match Dot
+  _ → 2
+g(s: Shape) → I64 ←
+  chosen ← if size(s) = 1 then Dot else s
+  size(chosen)
+h() → I64 ←
+  s ← Third
+  1
+-- 4:5: nothing here says the type of this case; write Shape.Circle(3)
+-- 5:19: nothing here says the type of this case; write Shape.Circle(length("ab") + 1)
+-- 6:20: nothing here says the type of this case; write Other.Dot or Shape.Dot
+-- 7:27: nothing here says the type of this case; write Other.Dot or Shape.Dot
+-- 8:35: nothing here says the type of this case; write Shape.Circle
+-- 9:19: nothing here says the type of this case; write Other.Dot or Shape.Dot
+-- 12:32: nothing here says the type of this case; write Other.Dot or Shape.Dot
+-- 15:7: nothing here says the type of this case; write Other.Third
+
+== another type is wanted
+type Shape ← Circle(I64) | Dot
+type Other ← Dot | Third
+a() → I64 ← Dot
+-- 3:13: expected I64; Dot is a case of Other and Shape
+
+== a case that the wanted type does not have, though another type has it
+type Shape ← Circle(I64) | Dot
+type Other ← Dot | Third
+a() → Shape ← Third
+b() → Shape ← Cirle(3)
+-- 3:15: Shape has no case Third; its cases are Circle and Dot
+-- 4:15: Shape has no case Cirle; its cases are Circle and Dot
+
+== the wrong number of values in a short case
+type Shape ← Circle(I64) | Dot
+a() → Shape ← Circle(1, 2)
+b() → Shape ← Circle
+c() → Shape ← Dot(1)
+-- 2:15: Circle holds 1 values, not 2
+-- 3:15: Circle holds something; write it behind that in brackets: Circle(…)
+-- 4:15: Dot holds 0 values, not 1
+
+== a case that is called like another type takes what it holds
+type Cat ← Cat(I64)
+type Pet ← Cat(Cat) | Fish
+a() → Pet ← Cat(1)
+-- 3:17: expected Cat, got I64
+
+== a short case in front of a sign: the other side does not say its type, and to turn them around would subtract the wrong way
+type Len ← M(I64) | Km(I64)
+  (a: Len) - (b: Len) → I64 ← 1
+f(l: Len) → I64 ← M(3) - l
+-- 3:19: nothing here says the type of this case; write Len.M(3)
+
+== a short case that the other side of = does not have
+type Color ← None | Red
+f(c: Color) → Bool ← c = Some(1)
+-- 2:26: expected Color, got Option _; take the value out with getOr(…, other) or match
+
+== nothing says a type in front of None: it is that of Option then
+type Color ← None | Red
+pick(isFirst: Bool, a: a, b: a) → a ← if isFirst then a else b
+f() → Bool ← pick(true, None, Red) = Color.None
+-- 3:31: expected Option _; Red is a case of Color
+
+== a case behind an arrow: the value stands in front already
+type Shape ← Circle(I64) | Dot
+f() → String ← f"{3 → Circle}"
+-- 2:23: nothing here says the type of this case; write Shape.Circle
+
+== a short case behind a sign that does not fit: to turn the two around would calculate something else
+type V ← V(F64) | Z
+  (a: F64) ÷ (b: V) → F64 ← a
+f(v: V) → F64 ← v ÷ V(2)
+-- 3:19: V stands on the right side of ÷ only; write a line for it below the type

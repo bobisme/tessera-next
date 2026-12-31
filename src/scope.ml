@@ -375,24 +375,36 @@ let no_case ?(making = false) env pos name =
   | Some key when record_words env key name <> None -> error pos "%s" (Option.get (record_words env key name))
   | _ -> ( match of_file env.world name with Some (other, own) -> error pos "there is no case %s in %s.tes" own other.file | None -> error pos "there is no case %s" name)
 
-(* A case where it is made: with its type in front, Edge.Skip. `want`: the type that is wanted there. *)
-let find_case env ?want pos name =
+(* A case where it is made: Skip, if `want`, the type that is wanted there, has it. That alone decides, whatever other types have a Skip. If nothing says
+   the type, its name stands in front, as in Edge.Skip; only Some, None, Ok, Err and the only case of a type with the same name do without. `behind`: what
+   it holds, for the message. *)
+let find_case env ?want ?(behind = fun () -> "") pos name =
   match split_case name with
   | Some (typ, own) -> case_of_type env ?want ~making:true pos typ own
   | None -> (
-      let refuse way = error pos "write %s: a case is made with its type in front" way in
-      let wanted = lazy (wanted_way env want (snd (split_name name))) in
-      match short_case ~making:true env pos name with
-      (* Ok where a type of one's own with an Ok is wanted. *)
-      | Some case when (match Option.map look want with Some (Con (key, _)) -> key <> case.type_name && Lazy.force wanted <> None | _ -> false) -> refuse (Option.get (Lazy.force wanted))
+      let front, own = split_name name in
+      let wanted =
+        match Option.map look want with
+        | Some (Con (key, _)) when front = "" && not (is_foreign env.world key) -> case_in env.world.table key own
+        | _ -> None
+      in
+      match wanted with
       | Some case -> case
       | None -> (
-          let own = snd (split_name name) in
-          let mine, library = types_with_case env own in
-          match (Lazy.force wanted, mine @ library) with
-          | Some way, _ -> refuse way
-          | None, [] -> no_case ~making:true env pos name
-          | None, all -> refuse (ways env own all)))
+          match short_case ~making:true env pos name with
+          | Some case -> case
+          | None -> (
+              let mine, library = types_with_case env own in
+              match (Option.map look want, mine @ library) with
+              (* A misspelled one, or one of another type. *)
+              | Some (Con (key, _)), _ when front = "" && (not (is_foreign env.world key)) && (match Hashtbl.find_opt env.world.table key with Some { shape = Cases _; _ } -> not (is_kinds key || key = "Option" || key = "Result") | _ -> false) ->
+                  error pos "%s has no case %s; %s" (written env.world "type" key (plain key)) own (the_cases env.world.table key)
+              | _, [] -> no_case ~making:true env pos name
+              | Some (Con (key, _)), all when List.exists (fun (_, one) -> one = key) all -> error pos "write %s: the type that is wanted is known here" own
+              | (None | Some (Unknown _ | Var _)), all ->
+                  let full (typ, key) = ways env own [ (typ, key) ] ^ behind () in
+                  error pos "nothing here says the type of this case; write %s" (String.concat " or " (List.map full all))
+              | Some ty, all -> error pos "expected %s; %s is a case of %s" (show ty) name (String.concat " and " (List.map fst all)))))
 
 (* A case in a pattern for a value of type `ty`: Skip, and Edge.Skip too. The known type decides; if it is not known yet, the
    full name has to stand there. *)

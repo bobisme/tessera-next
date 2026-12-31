@@ -5,8 +5,7 @@ c(e: IOError) → I64 ← match e
   io.Closed → 1
   _ → 2
 d: IOError ← IOError.Lost
--- 1:14: write IOError.NotFound: a case is made with its type in front
--- 2:14: write IOError.NotFound: a case is made with its type in front
+-- 1:14: write NotFound: the type that is wanted is known here
 -- 4:3: write Closed: the type of this value is known here
 -- 6:14: IOError has no case Lost; its cases are NotFound, Denied, Exists, DiskFull, LimitExceeded, InvalidText, Closed and Failed
 
@@ -38,7 +37,7 @@ b: IOError ← fs.Lost
 c ← web.NotFound
 -- 3:5: there is no fs.readFile, or it is not built yet
 -- 4:14: there is no case fs.Lost
--- 5:5: write IOError.NotFound: a case is made with its type in front
+-- 5:5: nothing here says the type of this case; write IOError.NotFound
 
 == modules that are not there
 use std.regex

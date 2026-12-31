@@ -40,15 +40,14 @@ src/scope.ml
 
 == a short case is made if only one type has it
 src/scope.ml
---           | None, [] -> no_case ~making:true env pos name
-++           | None, [] -> no_case ~making:true env pos name
-++           | None, [ (_, key) ] -> Option.get (case_in env.world.table key own)
+--               | _, [] -> no_case ~making:true env pos name
+++               | _, [] -> no_case ~making:true env pos name
+++               | (None | Some (Unknown _ | Var _)), [ (_, key) ] -> Option.get (case_in env.world.table key own)
 
 == the message names all types, also if one is wanted
 src/scope.ml
---           | Some way, _ -> refuse way
-++           | Some _, (_ :: _ as all) -> refuse (ways env own all)
-++           | Some way, _ -> refuse way
+-- _ when front = "" && (not (is_foreign env.world key)) && (match
+++ _ when front = "?" && (not (is_foreign env.world key)) && (match
 
 == a failed test shows cases without their types
 src/lower.ml

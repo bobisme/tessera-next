@@ -64,7 +64,7 @@ pub limit ← 5
 pub type Problem ← Bad | Worse
 -- 2:5: there is no function total; write report.total
 -- 3:5: there is no value limit; write report.limit
--- 4:5: write report.Problem.Bad: a case is made with its type in front
+-- 4:5: nothing here says the type of this case; write report.Problem.Bad
 -- 5:14: there is no value total; write report.total
 
 == a type that needs its module
