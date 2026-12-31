@@ -8,6 +8,7 @@ trap 'rm -rf "$at"' EXIT
 # It starts 3,000 processes, so PATH begins with the folder that has nearly all of them.
 export HOME="$at/home" TMPDIR="$at/tmp dir" PATH="$at/tools:/usr/bin:/bin:$PATH" LC_ALL=C GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 unset XDG_CACHE_HOME
+export TESSERA_PLANTED_SLICE=trial.slice TESSERA_PLANTED_SIZE="6 2"
 copies="$HOME/.cache/tessera-planted"
 mkdir -p "$HOME" "$TMPDIR" "$at/tools" "$at/repo/src" "$at/repo/test/planted" "$at/repo/backend/target/release" "$at/repo/bin"
 cd "$at/tools"
@@ -51,6 +52,7 @@ E
 printf '#!/bin/sh\necho "random programs: 1"\n' > test/random_programs.exe
 printf '#!/bin/sh\necho "kept: 1"\n' > test/kept_same.exe
 printf '#!/bin/sh\n' > bin/main.exe
+echo > test/room.py
 # The runtime is what stands in its source.
 cat > backend/build <<'E'
 #!/bin/sh

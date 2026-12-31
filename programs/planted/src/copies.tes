@@ -1,7 +1,7 @@
 # The copies of the repository, and what runs in them: only this file knows the commands.
 
-## What has to be the same for all copies. `folder`: they all stand in there. `name`: the groups of systemd begin with it. `isSmall`: these are few entries, and other runs go on beside this one.
-pub type Place ← ⟨root: String, folder: String, name: String, isSmall: Bool⟩
+## What has to be the same for all copies. `folder`: they all stand in there. `name`: the groups of systemd begin with it. `isSmall`: these are few entries, and other runs go on beside this one. `slice`: of systemd, in which all of them together have a limit.
+pub type Place ← ⟨root: String, folder: String, name: String, isSmall: Bool, slice: Option String⟩
 
 suite ← "ulimit -v 2097152 && ulimit -t 5 && OCAMLRUNPARAM=d=4 exec ./suite.exe"
 others ← "ulimit -v 2097152 && ulimit -t 5 && exec ./"
@@ -269,6 +269,11 @@ pub digestOf(place: Place, copy: String) → Result String String
     input: join([..flatten(pairs), sums, ..tools, toolchain, ..settings], "\0"),
   ⟩)
 
+## Waits while the PC has too little free memory for one more copy: /tmp is memory too, and others work here. Without a slice nobody has shared anything out.
+pub room(place: Place) → Result String String
+  uses process
+  ← if isSome(place.slice) then run("python3", ["test/room.py", "goes-on"]) else Ok("")
+
 ## All that the random programs depend on. With the one of `base` they say what they said there, so they need not run.
 pub randomOf(place: Place, copy: String) → Result String String
   uses process
@@ -323,13 +328,16 @@ pub tests(
     f"{{ (export TESSERA_PLANTED={quoted(only)}; {command}); echo \"EXIT {name} $?\"; }} &")
   # The run without a mistake goes on beside the two copies.
   quota ← if place.isSmall then f" -p CPUQuota={100 × cores // 3}%" else ""
+  inSlice ← match place.slice
+    Some(slice) → f" --slice={slice}"
+    None → ""
   # tee writes to its own output first, so that is the file: whoever hears of a failure reads there at once what it was.
   # perl: a line that is no valid text gets a ? for each byte that is not ASCII. Without its module for that, since it starts for each run.
   script ← join(
     [
       "for name in $(env | sed -n 's/^\\(TESSERA_[A-Z_]*\\)=.*/\\1/p'); do unset \"$name\"; done",
       "export TESSERA_BACKEND=../backend/target/release TESSERA_KEEP_CODE=0",
-      f"systemd-run --user --scope --quiet --collect --expand-environment=no --unit={group} -p MemoryMax={memory}G -p MemorySwapMax=0 -p CPUWeight=20 -p RuntimeMaxSec={longest} -p OOMPolicy=continue{quota} sh -c \"$1\" 2>&1 | perl -ne 'BEGIN {{ $| = 1 }} $text = $_; utf8::decode($text) && !/\\xed[\\xa0-\\xbf]|\\xf4[\\x90-\\xbf]|[\\xf5-\\xff]/ or s/[\\x80-\\xff]/?/g; print' | tee /dev/fd/3 3>&1 >\"$XDG_CACHE_HOME/../said\"",
+      f"systemd-run --user --scope --quiet --collect --expand-environment=no --unit={group}{inSlice} -p MemoryMax={memory}G -p MemorySwapMax=0 -p CPUWeight=20 -p RuntimeMaxSec={longest} -p OOMPolicy=continue{quota} sh -c \"$1\" 2>&1 | perl -ne 'BEGIN {{ $| = 1 }} $text = $_; utf8::decode($text) && !/\\xed[\\xa0-\\xbf]|\\xf4[\\x90-\\xbf]|[\\xf5-\\xff]/ or s/[\\x80-\\xff]/?/g; print' | tee /dev/fd/3 3>&1 >\"$XDG_CACHE_HOME/../said\"",
     ],
     "\n",
   )

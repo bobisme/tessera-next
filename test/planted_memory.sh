@@ -9,6 +9,7 @@ at=$(mktemp -d)
 trap 'rm -rf "$at"' EXIT
 export HOME="$at/home" TMPDIR="$at/tmp" PATH="$at/tools:$PATH" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 unset XDG_CACHE_HOME
+export TESSERA_PLANTED_SLICE=tesseratrial.slice TESSERA_PLANTED_SIZE="6 2"
 mkdir -p "$HOME" "$TMPDIR" "$at/tools" "$at/repo/src" "$at/repo/test/planted" "$at/repo/backend/target/release" "$at/repo/bin"
 echo '#!/bin/sh' > "$at/tools/rustc"
 cat > "$at/tools/dune" <<'E'
@@ -19,6 +20,7 @@ cp --remove-destination bin/main.exe _build/default/bin/
 cp --remove-destination backend/target/release/tessera-* _build/default/backend/target/release/
 E
 cd "$at/repo"
+echo > test/room.py
 # Each program stays below its own limit of 2 GB. Together they need more than their group has: 2 GB for a part, 8 for all.
 cat > test/suite.exe <<'E'
 #!/bin/sh

@@ -72,15 +72,17 @@
 #
 # Plain `dune test` in a maw workspace would test the main checkout, since dune looks for the outermost project.
 #
-# All of it together gets at most 12 GB of memory. A compiler with a mistake makes programs that eat memory without end; on
+# All of it together gets at most 10 GB of memory, all ./check at the same time 40, and all ./check planted 62: test/room.py. A compiler with a mistake makes programs that eat memory without end; on
 # 2026-12-28 one of them had 81 GB before the system killed it, and other programs of Bob's with it.
 # Two dune at once in the same folder: the second one fails, or says that somebody else builds.
-one_dune() { mkdir -p _build && flock -o _build/dune.lock opam exec -- dune "$@"; }
+# `inside`: what puts a build into the limit of all ./check, as long as nobody else has done that.
+inside=
+one_dune() { mkdir -p _build && flock -o _build/dune.lock $inside opam exec -- dune "$@"; }
 build_planted() {
   one_dune build --root . --no-print-directory bin/main.exe || exit 1
   # The compiler has fixed names for what it writes beside the program, so only one at a time.
   if command -v flock > /dev/null; then exec 8> _build/planted.lock; flock 8; fi
-  ./_build/default/bin/main.exe build programs/planted/src/main.tes -o _build/planted || exit 1
+  $inside ./_build/default/bin/main.exe build programs/planted/src/main.tes -o _build/planted || exit 1
   exec 8>&-
 }
 if [ -z "$TESSERA_LIMITED" ]; then
@@ -89,15 +91,19 @@ if [ -z "$TESSERA_LIMITED" ]; then
   export TESSERA_CHECK_PLAN="${TESSERA_CHECK_PLAN:-1}"
   unset CARGO_TARGET_DIR CARGO_BUILD_TARGET TESSERA_BUILT
   cd "$(dirname "$0")" || exit 1
-  # Before the limits start, since Rust can take half a minute the first time.
-  backend/build || { echo "check: FAILED (the Rust part)"; exit 1; }
+  if systemd-run --user --scope --quiet true 2>/dev/null; then
+    python3 test/room.py check || exit 1
+    inside="systemd-run --user --scope --quiet --collect --slice=tesseracheck.slice -p MemoryMax=10G -p MemorySwapMax=0"
+  fi
+  # Before the limit of time starts, since Rust can take half a minute the first time.
+  $inside backend/build || { echo "check: FAILED (the Rust part)"; exit 1; }
   # As after an edit: the evaluator does everything again, and native programs run only if their machine code has changed.
   if [ "$1" = costs ]; then export TESSERA_COSTS=1; rm -rf _build/default/test/costs.new; shift; fi
   only_suite=
   if [ "$1" = all ]; then export TESSERA_TEST_ALL=1; shift; case "$1" in suite) only_suite=1; shift ;; kept) only_suite=1; export TESSERA_TEST_KEPT=1; shift ;; esac; fi
   unit=tessera-check-$$
-  scope="systemd-run --user --scope --quiet --collect --unit=$unit -p MemoryMax=12G -p MemorySwapMax=0 -p OOMPolicy=continue"
-  if ! systemd-run --user --scope --quiet true 2>/dev/null; then
+  scope="systemd-run --user --scope --quiet --collect --unit=$unit -p MemorySwapMax=0 -p OOMPolicy=continue"
+  if [ -z "$inside" ]; then
     echo "check: no systemd here, so only each program has a limit, not all of them together" >&2
     exec "$PWD/check" "$@"
   fi
@@ -124,15 +130,20 @@ if [ -z "$TESSERA_LIMITED" ]; then
     # With many entries the second one runs beside the first, with fewer copies: in 58 of 167 runs somebody waited (2026-12-31).
     case $size in few) locks="$lock-few-1 $lock-few-2 $lock-few-3" ;; turn) locks=$lock-turn ;; all) locks=$lock-all ;; *) locks="$lock $lock-beside" ;; esac
     got=
-    for one in $locks; do exec 9> "$one.lock"; flock -n 9 && { got=$one; break; }; done
+    for one in $locks; do exec 9>> "$one.lock"; flock -n 9 && { got=$one; break; }; done
     [ -n "$got" ] || echo "check: waits for another ./check planted" >&2
+    # Not 9>: that would empty the file, and the share of whoever holds it stands in there.
     # Whichever is free first: they waited for the last one, while the others were free (2026-12-31). For a single one they stand in a queue.
     case $locks in *" "*) ;; *) flock 9; got=$locks ;; esac
     while [ -z "$got" ]; do
-      for one in $locks; do exec 9> "$one.lock"; flock -w 0.2 9 && { got=$one; break; }; done
+      for one in $locks; do exec 9>> "$one.lock"; flock -w 0.2 9 && { got=$one; break; }; done
     done
-    unset TESSERA_PLANTED_BESIDE
-    [ "$got" != "$lock-beside" ] || export TESSERA_PLANTED_BESIDE=1
+    kind=${got#"$lock"}; kind=${kind#-}; kind=${kind:-many}
+    share=$(python3 test/room.py start "$kind" "$lock") || exit 1
+    export TESSERA_PLANTED_SIZE="${share#* }" TESSERA_PLANTED_SLICE="tesseraplanted-$(echo "$kind" | tr -d -).slice"
+    scope="$scope --slice=$TESSERA_PLANTED_SLICE -p MemoryMax=${share%% *}G"
+  else
+    scope="$scope --slice=tesseracheck.slice -p MemoryMax=10G"
   fi
   most=1800
   [ "$1" = cycles ] && most=7200 # it waits for quiet moments
@@ -221,7 +232,7 @@ case "$1" in
     [ "$2" = heavy ] && heavy="held handed proven plans fmt values"
     exec python3 test/once.py links json csv web $heavy ;;
   quick) exec python3 test/once.py quick ;;
-  links) compiler; limit 30; sh test/links_say.sh && exec sh test/links.sh ;;
+  links) compiler; limit 30; python3 test/room.py test && sh test/links_say.sh && exec sh test/links.sh ;;
   land) compiler; python3 test/since.py && exec python3 test/landing.py ;;
   throws) compiler; limit 3600; cd test && exec ../_build/default/test/throws.exe "$2" "$3" ;;
   ends) compiler; limit 600; exec ./_build/default/test/always_ends.exe "$2" "$3" ;;

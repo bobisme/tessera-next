@@ -58,9 +58,9 @@ COPIES, COPIES_FOR_FEW = 16, 2
 COPIES_IN_TURN, MEMORY_IN_TURN = 6, 24
 # All mistakes, twice a day on main: nobody waits for that, and with a lock of its own no landing waits for it.
 COPIES_FOR_ALL, MEMORY_FOR_ALL = 8, 24
-# In GB, for all tests that run at the same time: as much as six complete runs with 8 each. One part of the suite needs far less than 2; if it is
+# In GB, for all tests that run at the same time: nine complete runs with 5 each. One part of the suite needs far less than 2; if it is
 # ended for that, a complete run decides.
-MEMORY, WHOLE, PART, FOR_MADE = 48, 8, 2, 4
+MEMORY, WHOLE, PART, FOR_MADE = 48, 5, 2, 1
 # For all tests of a few entries together.
 CORES_FOR_FEW = 8
 # The files whose mistakes only one program of its own has to find.
@@ -69,6 +69,8 @@ ALONE = {"made.txt": "made", "one_value.txt": "values", "explained.txt": "explai
 COUNTING = ("made", "explained", "measured")
 SKIPPED = ("_build", ".git", ".maw", ".bones", "target", "__pycache__")
 # Such a variable, forgotten in a shell, changes what the tests do, and would do so for results that are kept.
+# From ./check: the slice with the limit for all copies, and how many there may be.
+SLICE, SIZE = os.environ.get("TESSERA_PLANTED_SLICE"), os.environ.get("TESSERA_PLANTED_SIZE") or "6 2"
 for name in [name for name in os.environ if name.startswith("TESSERA_")]:
     del os.environ[name]
 # These change what the compilers make.
@@ -221,6 +223,7 @@ def tests(copy, part=None, same_random=False):
     os.makedirs(f"{own}/cache", exist_ok=True)
     os.makedirs(f"{own}/tmp")
     limits = ["-p", f"MemoryMax={size}G", "-p", "CPUWeight=20", "-p", "MemorySwapMax=0", "-p", "RuntimeMaxSec=90", "-p", "OOMPolicy=continue"]
+    limits.append(f"--slice={SLICE}")
     if len(wanted) <= FEW:
         # The run without a mistake goes on beside them.
         limits += ["-p", f"CPUQuota={CORES_FOR_FEW // (min(COPIES_FOR_FEW, len(wanted)) + 1)}00%"]
@@ -558,6 +561,8 @@ if "--count" in sys.argv:
     sys.exit()
 if not wanted:
     sys.exit(f"no planted mistake has '{words}' in its name or file")
+if wanted and not SLICE:
+    sys.exit("start it with ./check planted --python, which gives it a limit for its memory")
 if subprocess.run(["systemd-run", "--user", "--scope", "--quiet", "true"]).returncode:
     sys.exit("this needs systemd-run: without limits, a planted mistake can use up all memory of the machine")
 BASE_IS_TESTED = False
@@ -591,6 +596,7 @@ with own_folder.folder("planted") as FOLDER:
             base_test.result()
             BASE_IS_TESTED = True
         copies = min(COPIES_FOR_FEW if len(wanted) <= FEW else COPIES_IN_TURN if in_turn else COPIES_FOR_ALL if not rest else COPIES, len(to_run))
+        copies = min(copies, int(SIZE.split()[0]))  # by the memory that is free: room.py
         # Those with Rust need its large folder, so only a few of the copies have it.
         rust = [e for e in to_run if is_of_rust(e)]
         for_rust = min(len(rust), max(1, copies // 4)) if rust else 0
