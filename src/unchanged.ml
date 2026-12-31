@@ -283,8 +283,8 @@ let write path keys =
   Build.write_file unfinished (Digest.string body ^ body);
   Sys.rename unfinished path
 
-(* For each key: did it pass? *)
-let passed keys =
+(* For each key: when did it pass? *)
+let times keys =
   let folder = folder () and files = Hashtbl.create 16 in
   let one key =
     let first = key.[0] in
@@ -296,19 +296,25 @@ let passed keys =
           Hashtbl.replace files first known;
           known
     in
-    Hashtbl.mem known key
+    Hashtbl.find_opt known key
   in
-  List.map (Option.fold ~none:false ~some:one) keys
+  List.map (fun key -> Option.bind key one) keys
 
-(* `results`: keys of tests that ran, and whether they passed. A key that failed goes, even if it passed at another time. If nothing can be
+let passed keys = List.map Option.is_some (times keys)
+
+(* A test that passed can fail with the same code, for example if memory is short. Then nobody knows which files it counted for (setup_of_files), also in other programs. So
+   each time another number comes here, which is in the keys of all files: the next run looks at every test, and the others need not run. *)
+let fallen_back () = Option.value ~default:"" (Result.to_option (Build.try_read (Filename.concat (folder ()) "failed")))
+
+(* `results`: keys of tests that ran, and when they passed, or None. A key that failed goes, even if it passed at another time. If nothing can be
    written, the tests just run again. *)
-let note results =
-  let folder = folder () and now = Unix.gettimeofday () in
+let note_at results =
+  let folder = folder () in
   let failed = Hashtbl.create 16 and files = Hashtbl.create 16 in
   List.iter
-    (fun (key, passed) ->
-      if not passed then Hashtbl.replace failed key ();
-      Hashtbl.replace files key.[0] (key :: Option.value ~default:[] (Hashtbl.find_opt files key.[0])))
+    (fun (key, time) ->
+      if time = None then Hashtbl.replace failed key ();
+      Hashtbl.replace files key.[0] ((key, time) :: Option.value ~default:[] (Hashtbl.find_opt files key.[0])))
     results;
   if results <> [] then
     try
@@ -321,11 +327,30 @@ let note results =
           Unix.lockf lock Unix.F_LOCK 0;
           (* What a process left behind that was ended while it wrote. *)
           Array.iter (fun name -> if String.contains name '.' then Sys.remove (Filename.concat folder name)) (Sys.readdir folder);
+          let known_in = List.map (fun first -> (first, read (file folder first))) (List.of_seq (Hashtbl.to_seq_keys files)) in
+          (* Before the test itself goes, so that nobody sees the one without the other. *)
+          if List.exists (fun (_, known) -> Seq.exists (Hashtbl.mem known) (Hashtbl.to_seq_keys failed)) known_in then (
+            let path = Filename.concat folder "failed" in
+            let unfinished = Printf.sprintf "%s.%d" path (Unix.getpid ()) in
+            Build.write_file unfinished (Printf.sprintf "%h %d" (Unix.gettimeofday ()) (Unix.getpid ()));
+            Sys.rename unfinished path);
           Hashtbl.iter
             (fun first keys ->
               let path = file folder first in
-              let known = read path in
-              List.iter (fun key -> if Hashtbl.mem failed key then Hashtbl.remove known key else Hashtbl.replace known key now) keys;
+              let known = List.assoc first known_in in
+              List.iter (fun (key, time) -> if Hashtbl.mem failed key then Hashtbl.remove known key else Hashtbl.replace known key (Option.get time)) keys;
               write path known)
             files)
     with Sys_error _ | Unix.Unix_error _ -> ()
+
+let note results =
+  let now = Unix.gettimeofday () in
+  note_at (List.map (fun (key, passed) -> (key, if passed then Some now else None)) results)
+
+(* ---- the tests of a file, all together ---- *)
+
+(* For Check.Tests: the key of all tests of a file, from what they reach (Reach). It says less often than the keys of the tests that nothing has changed, but nobody has
+   to read these files. What Core is made with counts too, and any setting can: TESSERA_JOINS. *)
+let setup_of_files setup =
+  let settings = List.filter (String.starts_with ~prefix:"TESSERA_") (Array.to_list (Unix.environment ())) in
+  digest ("files", version, setup, fallen_back (), List.sort compare settings)

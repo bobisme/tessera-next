@@ -131,11 +131,12 @@ let cache_folder name =
 (* The digest of a large file. It is kept, since reading the compiler and the runtime takes longer than checking a small program. What is
    kept counts only as long as the file is the same one, with the same size and times. Nobody can set the last of them (ctime).
    `settled`: nobody writes it any more, however new it is. *)
+let digest_file (s : Unix.stats) = Filename.concat (cache_folder "digests") (digest [ string_of_int s.st_dev; string_of_int s.st_ino ])
+
 let file_digest ?(settled = false) path =
   let s = Unix.stat path in
   let stands = Printf.sprintf "%d %d %d %h %h" s.st_dev s.st_ino s.st_size s.st_mtime s.st_ctime in
-  let folder = cache_folder "digests" in
-  let kept = Filename.concat folder (digest [ string_of_int s.st_dev; string_of_int s.st_ino ]) in
+  let kept = digest_file s in
   let whole found = digest [ stands; found ] ^ found in
   match try_read kept with
   | Ok text when String.length text = 64 && text = whole (String.sub text 32 32) -> String.sub text 32 32
@@ -144,7 +145,7 @@ let file_digest ?(settled = false) path =
       (* Not for a file that is so new that it could change once more without another time. *)
       (if settled || Float.abs (Unix.gettimeofday () -. s.st_ctime) > 2.0 then
          try
-           make_folder folder;
+           make_folder (Filename.dirname kept);
            let unfinished = Printf.sprintf "%s.%d" kept (Unix.getpid ()) in
            write_file unfinished (whole found);
            Sys.rename unfinished kept

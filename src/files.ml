@@ -294,7 +294,7 @@ let load ?(keep = max_int) ?(disk = Build.disk) ?package ?files ~read path text 
   { sources = List.rev !sources; texts = !texts; mistakes = List.rev !mistakes; types; packages; rights }
 
 (* The checked program or all mistakes, and the texts of the files. *)
-let program ?helpers ?keep ?disk ?package ?files ?whole ?on_call ?on_dropped ?on_unused ~read path text =
+let program ?helpers ?keep ?disk ?package ?files ?wanted ?on_call ?on_dropped ?on_unused ~read path text =
   let { sources; texts; mistakes; types; packages; rights } = load ?keep ?disk ?package ?files ~read path text in
   (* Cents(250) where nothing says the type, and the type is in a file that this one does not name: which one, only the whole package knows. *)
   let with_type (pos, message) =
@@ -306,7 +306,7 @@ let program ?helpers ?keep ?disk ?package ?files ?whole ?on_call ?on_dropped ?on
     | [ "there"; "is"; "no"; "case"; name ] when List.exists only (Hashtbl.find_all (Lazy.force types) name) -> (pos, Printf.sprintf "nothing here says the type of this case; write %s.%s" name name)
     | _ -> (pos, message)
   in
-  let checked = if mistakes = [] then Result.map_error (List.map with_type) (Check.program ?helpers ?whole ?on_call ?on_dropped ?on_unused ~packages ?rights ~file:path sources) else Error mistakes in
+  let checked = if mistakes = [] then Result.map_error (List.map with_type) (Check.program ?helpers ?wanted ?on_call ?on_dropped ?on_unused ~packages ?rights ~file:path sources) else Error mistakes in
   (* A package calls its own types as it writes them: Block, not markdown.Block. *)
   let own_words ((pos : pos), message) =
     match List.find_opt (fun (_, folder) -> String.starts_with ~prefix:folder pos.file) packages with

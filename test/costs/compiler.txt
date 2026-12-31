@@ -1,3 +1,3 @@
 316 compiler
-879 compiler, evaluator
-1210 compiler, native
+839 compiler, evaluator
+1171 compiler, native

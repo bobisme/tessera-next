@@ -4,7 +4,9 @@ open Tessera
 
 (* As in bin/main.ml, but nearly without collecting what is old: each part of the suite is a short process with a limit for its memory. All of them
    inherit it. *)
-let () = Gc.set { (Gc.get ()) with minor_heap_size = 1024 * 1024; space_overhead = 10_000 }
+(* Four times as large as the compiler has it: then less is copied, 0.8 G instructions and 5 % of the cycles of the suite. OCaml takes the addresses for as many of these as there may
+   be domains, 128 if nobody says less, and that is more than `ulimit -v` allows here. So test/dune says d=4; the suite starts processes, not domains. *)
+let () = Gc.set { (Gc.get ()) with minor_heap_size = 4 * 1024 * 1024; space_overhead = 10_000 }
 
 (* As the compiler starts, so that all tests see the library as users do. *)
 (* What stands between the quotes of a text that `%S` has written. Scanf would take 200 instructions for each of its million letters. *)
@@ -24,6 +26,12 @@ let unquoted text =
 let snapshot = unquoted (Build.read_file "../bin/library_snapshot.ml")
 
 let () = Check.use_snapshot snapshot
+
+(* The repositories of the tests live for a second: no maintenance behind each commit, which is a second process, and no examples of hooks in them. *)
+let () =
+  List.iter
+    (fun (name, value) -> Unix.putenv name value)
+    [ ("GIT_CONFIG_COUNT", "1"); ("GIT_CONFIG_KEY_0", "maintenance.auto"); ("GIT_CONFIG_VALUE_0", "false"); ("GIT_TEMPLATE_DIR", "") ]
 
 let failures = ref 0
 

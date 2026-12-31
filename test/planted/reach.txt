@@ -1,0 +1,95 @@
+== build and test: what stands below a type is not read
+src/reach.ml
+-- @ List.map (fun id -> Value id) (Hashtbl.find_all below name)
+++ @ (ignore below; [])
+
+== build and test: the types in an expression do not lead to their files
+src/reach.ml
+--     ty e.ty;
+--     (match e.e with
+++     (match e.e with
+
+== build and test: the types in a type are not read
+src/reach.ml
+-- Record fields -> List.map snd fields | Cases cases -> List.concat_map snd cases
+++ Record _ | Cases _ -> []
+
+== build and test: a constant leads nowhere
+src/reach.ml
+--     | Constant id -> value id
+++     | Constant _ -> ()
+
+== build and test: what a function requires is not read
+src/reach.ml
+--       List.iter condition f.requires;
+++       ignore condition;
+
+== build and test: a guess at the values of an opaque type
+src/reach.ml
+-- (if t.makers && is_opaque t.table name then
+++ (if t.makers && false then
+
+== the tests of a file: its own text does not count
+src/check.ml
+-- one.source.name, one.facts.typed, match reaches
+++ one.source.name, "", match reaches
+
+== the tests of a file: the files that they reach do not count
+src/check.ml
+-- | Files names -> List.map typed names)
+++ | Files names -> List.map (fun _ -> None) (List.map typed names))
+
+== the tests of a file: too many files are as good as none
+src/check.ml
+-- [ Some ("", Lazy.force (Hashtbl.find below one.source.name)) ]
+++ (ignore below; [])
+
+== the tests of a file: whether some type hides its text does not count
+src/check.ml
+--       Unchanged.digest (setup, hides, packages
+++       Unchanged.digest (setup, packages
+
+== the tests of a file: what they hand to a promise is not looked at
+src/check.ml
+-- not (is_known one) || may_hand_over one)
+++ not (is_known one) || (may_hand_over one && false))
+
+== the tests of a file: nobody ever leaves one out
+src/check.ml
+--       fun one -> Hashtbl.mem good one.source.name
+++       fun one -> Hashtbl.mem good one.source.name && false
+
+== the tests of a file: one that failed counts as passed
+bin/main.ml
+-- if key <> None && found.[!next] = '\001' then
+++ if key <> None then
+
+== the tests of a file: settings do not count
+src/unchanged.ml
+-- fallen_back (), List.sort compare settings)
+++ fallen_back (), List.length settings * 0)
+
+== the tests of a file: a test that passed before and fails now is forgotten
+src/unchanged.ml
+-- digest ("files", version, setup, fallen_back (),
+++ digest ("files", version, setup,
+
+== places: what is kept of a file can be gone
+src/check.ml
+--             let everything good = try part.everything good with Kept.Lost ->
+++             let everything good = try part.everything good with Kept.Lost when false ->
+
+== places: a changed file of which something is gone
+src/places.ml
+--     match Option.iter (fun (part : Reach.part) -> List.iter (fun (name, _) -> part.load name) now) part with () -> false | exception Kept.Lost -> true
+++     match Option.iter (fun (part : Reach.part) -> List.iter (fun (name, _) -> part.load name) now) part with () -> false | exception Kept.Lost when false -> true
+
+== what is kept of a file that nobody gets to grows old
+src/kept.ml
+--   if is_renewed then List.iter (fun kind -> renew (path_of kind key)) [ ".effects"; ".rest" ];
+++   ignore is_renewed;
+
+== places: files that are not read have none
+src/places.ml
+--   | news, Some _ when (not is_gone) && List.for_all says_nothing news -> []
+++   | news, Some _ when (not is_gone) && (List.for_all says_nothing news || true) -> []

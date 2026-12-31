@@ -218,6 +218,19 @@ let types_in program ty =
 (* The rule below a type can call any function: whether its values are those of the other program, only asking them says. *)
 let is_same_type a b ty = List.for_all (fun name -> declared a name = declared b name && not (is_ruled a.types name)) (types_in a ty)
 
+(* Asked for each value, so it is noted, for the last two programs in both directions. *)
+let same_types : (program * program * (ty, bool) Hashtbl.t) list ref = ref []
+
+let is_same_type a b ty =
+  let known =
+    match List.find_opt (fun (x, y, _) -> x == a && y == b) !same_types with
+    | Some (_, _, known) -> known
+    | None -> let known = Hashtbl.create 16 in same_types := List.take 2 ((a, b, known) :: !same_types); known
+  in
+  match Hashtbl.find_opt known ty with
+  | Some found -> found
+  | None -> let found = is_same_type a b ty in Hashtbl.replace known ty found; found
+
 (* This value of one program in the other. None: the other one has no such value, or one that breaks a length or a limit in its type. A field that it has more
    gets its default. *)
 let rec convert from into ty value =

@@ -29,6 +29,9 @@ type header = {
 (* The files that an answer has looked into, each with a digest: of its whole text, or of its signatures if the bodies do not matter. *)
 type others = { bodies : (string * string) list; signatures : (string * string) list }
 
+(* The files that the tests of one file get to. All_below: too many to list, so that what is kept does not grow with the square of the files. *)
+type reaches = Files of string list | All_below
+
 (* Of one file without mistakes, by its text and by what the files that it uses offer. *)
 type facts = {
   effectful : Effects.one list; (* its functions that say an effect: all that Effects.unused needs *)
@@ -42,6 +45,11 @@ type facts = {
   calls : (others * Proven.call list) option; (* the same for what Proven found *)
   shrinks : others option; (* the same: no function with `shrinks` comes back to itself through another one *)
   dropped : Dropped.t list option; (* None: nobody has asked yet *)
+  typed : string; (* digest of its functions, tests, types and constants: all that Lower can see of this file *)
+  tests : int; (* how many it has *)
+  reaches : reaches option; (* of these tests: reach.ml. None: nobody has asked yet, or one of these files is another one now *)
+  promising : bool; (* it has a function for Tried *)
+  silent : bool; (* it has an opaque type without a text of its own *)
 }
 
 (* Beside these a file keeps its Effects.summary, for whoever looks into it anew. This is the bulk, which only `test`, `build` and Promises need. *)
@@ -151,11 +159,11 @@ let clean ?most_bytes folder =
 (* In front of the content stands its digest, together with its name: Marshal must not see anything that is damaged or belongs elsewhere. *)
 let sum name body = Digest.string (name ^ Digest.string body)
 
-let save kind key value =
+(* `body`: what Marshal has made. *)
+let save_packed kind key body =
   try
     let folder = folder () in
     Build.make_folder folder;
-    let body = Marshal.to_string value [] in
     let path = Filename.concat folder (key ^ kind) in
     (* Under another name first, so that nobody ever reads half of it. *)
     let unfinished = Printf.sprintf "%s.%d" path (Unix.getpid ()) in
@@ -164,20 +172,34 @@ let save kind key value =
     written := !written + String.length body
   with Sys_error _ | Unix.Unix_error _ -> ()
 
+let save kind key value = save_packed kind key (Marshal.to_string value [])
+
+let path_of kind key = Filename.concat (folder ()) (key ^ kind)
+let is_old path = match Unix.stat path with s -> Unix.gettimeofday () -. s.st_mtime > day | exception Unix.Unix_error _ -> false
+let renew path = try Unix.utimes path 0.0 0.0 with Unix.Unix_error _ -> ()
+
 let read kind key =
-  let path = Filename.concat (folder ()) (key ^ kind) in
+  let path = path_of kind key in
   match Build.read_file path with
   | exception (Sys_error _ | End_of_file) -> None
   | text when String.length text < 16 || sum (key ^ kind) (String.sub text 16 (String.length text - 16)) <> String.sub text 0 16 -> None
   | text ->
-      (try if Unix.gettimeofday () -. (Unix.stat path).st_mtime > day then Unix.utimes path 0.0 0.0 with Unix.Unix_error _ -> ());
+      if is_old path then renew path;
       Some (Marshal.from_string text 16)
 
 let save_header key (header : header) = save ".header" key header
 let read_header key : header option = read ".header" key
 let save_facts key (facts : facts) = save ".facts" key facts
-let read_facts key : facts option = read ".facts" key
-let save_rest key (rest : rest) = save ".rest" key rest
+
+(* The rest of a file can stay unread for weeks, while each run reads its facts. So the age of the rest decides, or `clean` would delete the one without the other:
+   facts are also written anew without it. *)
+let read_facts key : facts option =
+  let is_renewed = is_old (path_of ".rest" key) in
+  if is_renewed then List.iter (fun kind -> renew (path_of kind key)) [ ".effects"; ".rest" ];
+  read ".facts" key
+
+let pack (rest : rest) = Marshal.to_string rest []
+let save_rest key packed = save_packed ".rest" key packed
 
 let save_effects key (effects : Effects.summary) = save ".effects" key effects
 

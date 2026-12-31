@@ -126,10 +126,17 @@ let forms shown =
   List.sort_uniq compare (List.concat_map one shown.paragraphs)
 
 (* Does the form stand in this program? A single word as a word: `split` is no `splitWhen`. And `length(xs) - width` is not there if it goes on with `+ 1`. *)
-let stands_in program form =
-  let program = squeezed program in
-  if Str.string_match (Str.regexp "[A-Za-z0-9.]+$") form 0 then match Str.search_forward (Str.regexp ("\\b" ^ Str.quote form ^ "\\b")) program 0 with _ -> true | exception Not_found -> false
-  else match Str.search_forward (Str.regexp (Str.quote form ^ "\\( ?$\\| ?[^ +]\\)")) program 0 with _ -> true | exception Not_found -> false
+let noted work =
+  let known = Hashtbl.create 64 in
+  fun key -> match Hashtbl.find_opt known key with Some found -> found | None -> let found = work key in Hashtbl.replace known key found; found
+
+(* Each form is asked of each program. *)
+let squeezed_once = noted squeezed
+let pattern =
+  noted (fun form ->
+      if Str.string_match (Str.regexp "[A-Za-z0-9.]+$") form 0 then Str.regexp ("\\b" ^ Str.quote form ^ "\\b") else Str.regexp (Str.quote form ^ "\\( ?$\\| ?[^ +]\\)"))
+
+let stands_in program form = match Str.search_forward (pattern form) (squeezed_once program) 0 with _ -> true | exception Not_found -> false
 
 (* The names of guide.txt: "not built, `A`, `B`: NAME", "until then: NAME", "block `FIRST LINE`", "rest of block `FIRST LINE`", or "`FORM`, `FORM`". *)
 type entry = { name : string; not_built : string list; until_then : bool; block : string option; rest : bool; program : string; wanted : string }

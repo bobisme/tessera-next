@@ -4,9 +4,9 @@ open Tessera
 open Harness
 
 let work () =
-  let home = Filename.concat folder "programs-home" and before = Option.value ~default:"" (Sys.getenv_opt "XDG_CACHE_HOME") in
+  Keys.with_cache @@ fun cache ->
+  let home = Filename.dirname (Filename.dirname cache) in
   let was = Option.value ~default:"" (Sys.getenv_opt "TESSERA_KEEP_CODE") in
-  Unix.putenv "XDG_CACHE_HOME" home;
   Unix.putenv "TESSERA_KEEP_CODE" "1";
   let package = Filename.concat folder "whole" in
   let src = Filename.concat package "src" in
@@ -300,7 +300,6 @@ let work () =
   Build.write_file main "f(n: I64) → String ← n\n";
   check "a mistake, and no tools" ~got:(string_of_bool (String.starts_with ~prefix:(main ^ ":1:22: expected String, got I64") (run ()))) ~wanted:"true";
   Unix.putenv "TESSERA_BACKEND" backend;
-  Unix.putenv "TESSERA_KEEP_CODE" was;
-  Unix.putenv "XDG_CACHE_HOME" before
+  Unix.putenv "TESSERA_KEEP_CODE" was
 
 let () = part __FILE__ work

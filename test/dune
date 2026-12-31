@@ -85,7 +85,7 @@
   (setenv
    TESSERA_BACKEND
    ../backend/target/release
-   (system "[ \"$TESSERA_PLANTED\" = files ] || { ulimit -v 2097152 && ulimit -t ${TESSERA_TEST_ALL:+1}5 && exec ./suite.exe; }"))))
+   (system "[ \"$TESSERA_PLANTED\" = files ] || { ulimit -v 2097152 && ulimit -t ${TESSERA_TEST_ALL:+1}5 && OCAMLRUNPARAM=d=4 exec ./suite.exe; }"))))
 
 (rule
  (alias runtest)

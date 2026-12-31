@@ -50,7 +50,7 @@ let run files ~changed =
   let read path = let f = int_of_string (String.sub path 4 2) in Ok (file f ~changed:(changed && f = files / 2)) in
   let main = String.concat "" (List.init files (fun f -> Printf.sprintf "a%02d ← self.file%02d.first%02d\n" f f f)) ^ "main(input: String) → String ← input\n" in
   let before = !Hashtbl.walked in
-  match Files.program ~keep:0 ~whole:false ~on_call:ignore ~on_dropped:ignore ~on_unused:ignore ~package:Manifest.somewhere ~files:(fun () -> List.init files (Printf.sprintf "file%02d.tes")) ~read (Printf.sprintf "main%02d.tes" files) main with
+  match Files.program ~keep:0 ~wanted:Mistakes ~on_call:ignore ~on_dropped:ignore ~on_unused:ignore ~package:Manifest.somewhere ~files:(fun () -> List.init files (Printf.sprintf "file%02d.tes")) ~read (Printf.sprintf "main%02d.tes" files) main with
   | Ok _, _ -> !Hashtbl.walked - before
   | Error (((pos : Syntax.pos), message) :: _), _ -> failwith (Printf.sprintf "%s:%d:%d: %s" pos.file pos.line pos.col message)
   | Error [], _ -> assert false

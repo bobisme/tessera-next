@@ -169,9 +169,9 @@ src/fitting.ml
 ++         let rules = (asked_of program).rules and name = key in
 
 == the made function is tried, too
-src/tried.ml
---   let ours = Hashtbl.fold (fun _ (f : func) found -> if f.at.file <> "library" && package_of f.id = "" && f.body <> None && not (is_rule f.id || is_smaller f.id) && (all || has_promises f) then f :: found else found) program.functions [] in
-++   let ours = Hashtbl.fold (fun _ (f : func) found -> if f.at.file <> "library" && package_of f.id = "" && f.body <> None && not (is_rule f.id) && (all || has_promises f) then f :: found else found) program.functions [] in
+src/typed.ml
+-- let can_be_wanted (f : func) = f.at.file <> "library" && package_of f.id = "" && f.body <> None && not (is_rule f.id || is_smaller f.id)
+++ let can_be_wanted (f : func) = f.at.file <> "library" && package_of f.id = "" && f.body <> None && not (is_rule f.id)
 
 == its own call is not its own fault
 src/tried.ml

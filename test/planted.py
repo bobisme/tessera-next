@@ -177,7 +177,7 @@ class Memory:
 
 memory = Memory()
 SCOPES = os.path.dirname(open("/proc/self/cgroup").read().strip().split("::")[-1])
-SUITE = "ulimit -v 2097152 && ulimit -t 5 && exec ./suite.exe"
+SUITE = "ulimit -v 2097152 && ulimit -t 5 && OCAMLRUNPARAM=d=4 exec ./suite.exe"
 RANDOM = "ulimit -v 2097152 && ulimit -t 5 && exec ./random_programs.exe {} {}"
 KEPT = "ulimit -v 2097152 && ulimit -t 5 && exec ./kept_same.exe 1 60"
 MADE = "ulimit -v 2097152 && ulimit -t 5 && exec ./made_same.exe"

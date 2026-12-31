@@ -30,8 +30,8 @@ src/files.ml
 
 == the types for several kinds of errors are not kept
 src/check.ml
---types = List.sort_uniq compare (kinds @ types source.name);
-++types = (ignore kinds; types source.name);
+-- let types = List.sort_uniq compare (kinds @ types source.name) in
+++ let types = (ignore kinds; types source.name) in
 
 == a promise holds although the code in another file has changed
 src/check.ml

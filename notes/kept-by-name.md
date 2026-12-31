@@ -35,4 +35,25 @@ changed, 0.2 to 0.3 for one body. It has to trust the time of a file as git does
 
 **Order:** pieces 5 and 6 of bn-2rhm (the move, `use` goes), then 1, then 2. Each has a number to show by itself. Until then nothing: no program of ours has more than 9,000 lines, and one body costs well below 0.1 s there.
 
-**What this does not cover:** `test` and `build` read all functions back, and make the whole program anew. And programs with many lengths and limits, where more than half of a first check is proofs; these hang on signatures already.
+## `test` and `build` read only the files that they get to (built 2026-12-30)
+
+Before, both read the functions of all files back and `test` made Core and a key of all tests, though nothing had changed. Now a walk (`src/reach.ml`) goes from `main`, or from
+the tests, over what stands in the code, and reads a file when it gets there: from an expression to functions, constants and all types in it, from a type to what is in it and to
+**everything below it**, since operators, texts, JSON, rules and random values are chosen by the type. So it reads too much rather than too little. No other part of the compiler had to change:
+what it looks up by a name is there, and what is not there does not exist.
+
+**A file whose tests have all passed is not read at all.** With its facts stands to which files its tests get, if they are at most 32 (`Check.most_reached`); else one digest of
+all files below it counts, so that what is kept does not grow with the square. The key of its tests is a digest of these files (functions, types, constants, as checked), its own, the
+compiler, runtime and settings. It says "changed" more often than the keys of the single tests, which decide then. It lasts as long as the oldest of these tests.
+If a test that passed fails with the same code, as `--all` can find when memory is short, no key of a file counts any more (`Unchanged.fallen_back`), and the next run asks for each test.
+What is kept of a file that nobody gets to is renewed with its facts; if it is gone all the same, the whole program is checked anew.
+
+- **Functions with promises** are tried with what tests hand to them, so tests that get to such a file are always looked at, and all that stands beside an opaque type is read.
+- **Places** (`tessera test` behind the tests) read the whole program only if something new can be missing somewhere: a case, a field, a `requires`.
+- **A test that gets to the whole program** costs as much as before: one body in the middle, then all has to be read for it. The others gain nothing by it, and lose nothing.
+
+**How it is checked:** `./check kept` makes Core and all keys of each good version with and without the files that were left out, and no key of a file may come back with other keys of its tests.
+`test/parts/reached.ml` has a program for each kind of way with only that one way to a file; `test/parts/same_tests.ml` has the command with promises, places and settings. Whoever lets
+`Lower` look up something new by a name of its own making adds a way there.
+
+**What this does not cover:** programs with many lengths and limits, where more than half of a first check is proofs; these hang on signatures already.

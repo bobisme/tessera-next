@@ -46,10 +46,10 @@ let report texts mistakes =
 (* Below this size, nothing is kept: checking the library takes longer than the program. *)
 let large = 100_000
 
-let load_with_texts ?(all = false) ?(disk = Build.disk) ?whole ?on_call ?on_dropped ?on_unused path =
+let load_with_texts ?(all = false) ?(disk = Build.disk) ?wanted ?on_call ?on_dropped ?on_unused path =
   (match Kept.limit () with Ok _ -> () | Error why -> prerr_endline why; exit 2);
   let text = match disk.read path with Ok text -> text | Error why -> prerr_endline why; exit 2 in
-  match Files.program ?keep:(if all then None else Some large) ?whole ?on_call ?on_dropped ?on_unused ~disk ~read:disk.read path text with
+  match Files.program ?keep:(if all then None else Some large) ?wanted ?on_call ?on_dropped ?on_unused ~disk ~read:disk.read path text with
   | Ok program, texts -> (program, texts)
   | Error mistakes, texts ->
       report texts mistakes;
@@ -58,11 +58,11 @@ let load_with_texts ?(all = false) ?(disk = Build.disk) ?whole ?on_call ?on_drop
       report [] [ (pos, message) ];
       exit 1
 
-let load ?all ?disk ?whole path = fst (load_with_texts ?all ?disk ?whole path)
+let load ?disk path = fst (load_with_texts ?disk ~wanted:Main path)
 
 (* With hints. The program compiles all the same. *)
 let check ~all path =
-  let (_, texts), found = Hints.found (fun ~on_call ~on_dropped ~on_unused -> load_with_texts ~all ~whole:all ~on_call ~on_dropped ~on_unused path) in
+  let (_, texts), found = Hints.found (fun ~on_call ~on_dropped ~on_unused -> load_with_texts ~all ~wanted:(if all then Whole else Mistakes) ~on_call ~on_dropped ~on_unused path) in
   print_string (Hints.answer ~all ~keep:large ~file:path ~texts found)
 
 let need_main (program : Typed.program) path =
@@ -157,7 +157,13 @@ let with_a_limit () =
 
 let show_compared ?since (program, texts) = print_string (Compare.after_change ?since ~keep:large program ~texts)
 
-let run_tests ~all ((program : Typed.program), texts) =
+let run_tests ~all path =
+  let versions = Build.versions () in
+  let setup = Unchanged.setup () in
+  let part = ref None in
+  let passed keys = Unchanged.passed (List.map Option.some keys) in
+  let program, texts = load_with_texts ~all ~wanted:(if all then Whole else Tests { setup = Unchanged.setup_of_files setup; passed; on_part = (fun one -> part := Some one) }) path in
+  let left_out = Option.fold ~none:0 ~some:(fun (part : Reach.part) -> part.left_out) !part in
   let promising = Tried.functions program in
   let can_be, cannot_be = List.partition (fun f -> Tried.obstacle program f = None) promising in
   let count = List.length program.tests in
@@ -167,8 +173,6 @@ let run_tests ~all ((program : Typed.program), texts) =
     else try Lower.all_tests { program with tests = program.tests @ List.map (Tried.as_test program ~texts) can_be } with Syntax.Mistake _ -> Lower.all_tests program
   in
   let works = List.map (fun (test : Lower.test) -> test.work) tests in
-  let versions = Build.versions () in
-  let setup = Unchanged.setup () in
   let keys = Unchanged.keys ~setup functions works in
   let tests = List.take count tests and own = List.drop count keys and keys = List.take count keys in
   let tried_keys = if own = [] then List.map (fun _ -> None) can_be else List.map2 (fun f own -> Tried.key program f own keys) can_be own in
@@ -181,21 +185,35 @@ let run_tests ~all ((program : Typed.program), texts) =
       print_string words;
       kept)
   in
-  let passed = if all then List.map (fun _ -> false) keys else Unchanged.passed keys in
+  let times = if all then List.map (fun _ -> None) keys else Unchanged.times keys in
+  let passed = List.map Option.is_some times in
   let chosen = List.filter_map (fun (one, passed) -> if passed then None else Some one) (List.combine (List.combine tests keys) passed) in
   let given = List.concat (List.map2 (fun test passed -> if passed then [] else [ test ]) program.tests passed) in
-  let unchanged = List.length tests - List.length chosen in
+  let unchanged = left_out + List.length tests - List.length chosen in
+  (* A file whose tests have all passed need not be looked at the next time. `times`: when each test here passed; the oldest one counts, so that each runs once a week. *)
+  let note_files times =
+    let rec go files times =
+      match files with
+      | [] -> []
+      | (key, count) :: files ->
+          let own = List.take count times in
+          let rest = go files (List.drop count times) in
+          if List.mem None own then rest else (key, List.fold_left min (Some infinity) own) :: rest
+    in
+    Option.iter (fun (part : Reach.part) -> Unchanged.note_at (go part.looked_at times)) !part
+  in
   (* `good`: which of the chosen tests passed. More than ten lines nobody reads. *)
   let places good =
     let rec all passed good = match (passed, good) with true :: rest, _ -> true :: all rest good | false :: rest, one :: good -> one :: all rest good | _ -> [] in
     (* The results are out before git starts, and stay as they are if something goes wrong here. *)
     flush stdout;
-    match Places.show ~most:10 (Places.after_change program ~passed:(all passed good) ~texts) with
+    match Places.show ~most:10 (Places.after_change program ~passed:(all passed good) ?part:!part ~texts) with
     | list -> print_string list
     | exception why -> Printf.printf "no list of places, by a mistake in Tessera: %s\n" (Printexc.to_string why)
   in
   if chosen = [] then (
     print_string ("0 tests run, 0 failed" ^ Lower.unchanged_words unchanged);
+    if Build.versions () = versions then note_files times;
     let kept = try_promises () in
     places [];
     if not kept then exit 1)
@@ -211,8 +229,12 @@ let run_tests ~all ((program : Typed.program), texts) =
         Sys.remove results;
         (* Not if somebody has built another runtime meanwhile: nobody knows which one these tests had. *)
         if String.length found = List.length chosen && String.for_all (( = ) '\001') found then places (List.map (( = ) '\001') (List.of_seq (String.to_seq found)));
-        if String.length found = List.length chosen && Build.versions () = versions then
-          Unchanged.note (List.concat (List.mapi (fun i (_, key) -> List.map (fun key -> (key, found.[i] = '\001')) (Option.to_list key)) chosen))
+        if String.length found = List.length chosen && Build.versions () = versions then (
+          Unchanged.note (List.concat (List.mapi (fun i (_, key) -> List.map (fun key -> (key, found.[i] = '\001')) (Option.to_list key)) chosen));
+          let now = Unix.gettimeofday () and next = ref (-1) in
+          (* One without a key runs each time. *)
+          let time key before = if before <> None then before else (incr next; if key <> None && found.[!next] = '\001' then Some now else None) in
+          note_files (List.map2 time keys times))
     | Error _ -> ());
     Sys.rmdir folder;
     exit (if code = 0 && not kept then 1 else code)
@@ -243,7 +265,7 @@ let main () =
         Build.link (Lower.run program) target
     | [ "test"; path ] | [ "test"; "--all"; path ] | [ "test"; path; "--all" ] as words ->
         let all = List.mem "--all" words in
-        run_tests ~all (load_with_texts ~all path)
+        run_tests ~all path
     | "fmt" :: (_ :: _ as words) when List.filter (String.starts_with ~prefix:"-") words = [] -> format ~writes:true words
     | "fmt" :: words when List.filter (String.starts_with ~prefix:"-") words = [ "--check" ] && List.length words > 1 ->
         format ~writes:false (List.filter (fun word -> word <> "--check") words)

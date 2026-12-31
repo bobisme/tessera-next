@@ -133,14 +133,21 @@ let single path definitions =
   { name = ""; is_lib = false; path; text = ""; uses = []; alone = []; definitions = Lazy.from_val definitions; outline = Lazy.from_val definitions; signatures = Lazy.from_val ""; key = Lazy.from_val None }
 
 (* What is known of one file without mistakes: kept from another time, or found out now. *)
-type known = { source : source; mutable facts : Kept.facts; effects : Effects.summary Lazy.t; rest : Kept.rest Lazy.t; mutable changed : bool (* since it was kept *); fresh : bool }
+type known = { source : source; mutable facts : Kept.facts; effects : Effects.summary Lazy.t; rest : Kept.rest Lazy.t; mutable changed : bool (* since it was kept *); fresh : bool; packed : string (* the rest as it is written, of a fresh one that is kept *) }
+
+(* The files that the tests of one file reach are listed if they are few; and looking for them has to end soon, since each file does it. *)
+let most_reached = 32
+let most_steps = 1000
 
 (* The number of the first local of each file: more than the library has. *)
 let first_local = 100_000
 
 (* `reuse`: also what is kept. `whole`: with the functions and tests of files that are the same as before. *)
-let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~on_unused ~packages ~rights ~file sources =
+let check_files ~reuse ~wanted ~helpers ~on_call ~on_dropped ~on_unused ~packages ~rights ~file sources =
   let checked, library_functions = Lazy.force !library_now in
+  (* Of a small program nothing is kept, so all of it is here. *)
+  let wanted : Reach.wanted = match (wanted : Reach.wanted) with (Main | Tests _) when List.for_all (fun source -> Lazy.force source.key = None) sources -> Whole | wanted -> wanted in
+  let whole = match wanted with Whole -> true | Mistakes | Main | Tests _ -> false in
   ignore (Unused.take ());
   T.some_kept := false;
   (* Copies of all tables that a program adds to. Nobody changes `checked.library` any more. *)
@@ -184,7 +191,7 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~on_unused ~packages ~righ
         (fun (facts : Kept.facts) ->
           List.iter (fun (name, declared) -> Hashtbl.replace shared.table name declared) facts.types;
           List.iter (fun (name, value) -> Hashtbl.replace shared.done_constants name value) facts.constants;
-          Hashtbl.replace known source.name { source; facts; effects = lazy (Kept.read_effects key); rest = lazy (Kept.read_rest key); changed = false; fresh = false })
+          Hashtbl.replace known source.name { source; facts; effects = lazy (Kept.read_effects key); rest = lazy (Kept.read_rest key); changed = false; fresh = false; packed = "" })
         (Kept.read_facts key)
     in
     if reuse then Option.iter use (Lazy.force source.key)
@@ -287,11 +294,17 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~on_unused ~packages ~righ
         let effects = Effects.summary ~library:library_functions ~table:shared.table ~has_rules:(Lazy.force has_rules) own uses constants tests in
         let has_limit (f : T.func) = List.exists (fun (c : T.condition) -> c.limit <> None) (f.requires @ List.map (fun (one : T.promise) -> one.holds) f.ensures) in
         let limited = Hashtbl.fold (fun id f found -> if has_limit f || Types.is_smaller id then id :: found else found) own [] in
-        let facts = { Kept.effectful = Effects.effectful effects; signed = None; ruled = effects.ruled; shrinks = None; types = List.sort_uniq compare (kinds @ types source.name); constants; limited = List.sort compare limited; promises = None; proven = None; calls = None; dropped = None } in
-        let rest = Lazy.from_val { Kept.functions = List.of_seq (Hashtbl.to_seq_values own); tests } in
-        Hashtbl.replace known source.name { source; facts; effects = Lazy.from_val effects; rest; changed = true; fresh = true })
+        let rest = { Kept.functions = List.of_seq (Hashtbl.to_seq_values own); tests } in
+        let types = List.sort_uniq compare (kinds @ types source.name) in
+        let packed = if Lazy.force source.key = None then "" else Kept.pack rest in
+        let typed = if packed = "" then "" else Digest.string (Digest.string packed ^ Marshal.to_string (types, constants) []) in
+        let silent = List.exists (fun (name, d) -> (not (is_kinds name)) && T.is_silent own name d) types in
+        let facts = { Kept.effectful = Effects.effectful effects; typed; tests = List.length tests; reaches = None; promising = List.exists (fun f -> T.can_be_wanted f && T.has_promises f) rest.functions; silent; signed = None; ruled = effects.ruled; shrinks = None; types; constants; limited = List.sort compare limited; promises = None; proven = None; calls = None; dropped = None } in
+        let rest = Lazy.from_val rest in
+        Hashtbl.replace known source.name { source; facts; effects = Lazy.from_val effects; rest; changed = true; fresh = true; packed })
     defined;
   let all = List.filter_map (fun source -> Hashtbl.find_opt known source.name) sources in
+  let hides = Hashtbl.fold (fun name d found -> found || T.is_silent library_functions name d) checked.table false || List.exists (fun one -> one.facts.silent) all in
   (* ---- what only all files together show ---- *)
   let added = Hashtbl.create 64 in
   let add one =
@@ -335,7 +348,7 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~on_unused ~packages ~righ
     List.iter (fun one -> List.iter (fun id -> Hashtbl.replace limited id ()) one.facts.limited) all;
     (* With all functions that code of this file can get to: they stand in the files below it. Each file is gone through once, whoever asks, and all get the same
        program: the evaluator keeps what it has made ready for one. *)
-    let gone = Hashtbl.create 64 and program = { T.types = shared.table; functions; constants = shared.done_constants; tests = []; file; packages } in
+    let gone = Hashtbl.create 64 and program = { T.types = shared.table; functions; constants = shared.done_constants; tests = []; file; packages; hides } in
     let to_run one =
       let rec go name =
         if not (Hashtbl.mem gone name) then (
@@ -464,30 +477,106 @@ let check ~reuse ~whole ~helpers ~on_call ~on_dropped ~on_unused ~packages ~righ
       Option.iter (fun on_call -> List.iter (fun one -> List.iter on_call (calls one)) all) on_call;
       Option.iter (fun on_dropped -> List.iter (fun one -> List.iter on_dropped (dropped one)) all) on_dropped;
       Option.iter (fun on_unused -> List.iter (fun (one : Effects.unused) -> if List.exists (fun known -> known.source.path = one.at.file) all then on_unused one) (Lazy.force unused)) on_unused));
+  (* ---- what is wanted of it ---- *)
+  let program tests = { T.types = shared.table; functions; constants = shared.done_constants; tests; file; packages; hides } in
+  let tests_of all = List.concat_map (fun one -> (Lazy.force one.rest).tests) all in
+  let is_library name = Hashtbl.mem checked.table name || Hashtbl.mem library_functions name || Hashtbl.mem checked.done_constants name in
+  let load name =
+    match Hashtbl.find_opt known name with
+    | Some one -> add one; { Reach.functions = (Lazy.force one.rest).functions; constants = one.facts.constants }
+    | None -> { functions = []; constants = [] }
+  in
+  let everything () = List.iter add all in
+  let of_tests setup passed on_part =
+    let way = Reach.start ~makers:false ~table:shared.table ~is_library ~load and with_makers = Reach.start ~makers:true ~table:shared.table ~is_library ~load in
+    let below = Hashtbl.create 64 in
+    List.iter (fun one -> Hashtbl.replace below one.source.name (lazy (Digest.string (String.concat "" (one.facts.typed :: List.map (fun other -> Lazy.force (Hashtbl.find below other)) one.source.uses))))) all;
+    let key one reaches =
+      let typed name = Option.map (fun one -> (name, one.facts.typed)) (Hashtbl.find_opt known name) in
+      (* The file itself too: a test can name only what is in the library. *)
+      Unchanged.digest (setup, hides, packages, one.source.name, one.facts.typed, match reaches with Kept.All_below -> [ Some ("", Lazy.force (Hashtbl.find below one.source.name)) ] | Files names -> List.map typed names)
+    in
+    let nodes one = List.concat_map (Reach.of_test way) (Lazy.force one.rest).tests in
+    let with_tests = List.filter (fun one -> one.facts.tests > 0) all in
+    let is_known =
+      let keys = List.filter_map (fun one -> Option.map (fun reaches -> (one.source.name, key one reaches)) one.facts.reaches) with_tests in
+      let good = Hashtbl.create 64 in
+      List.iter2 (fun (name, _) passed -> if passed then Hashtbl.replace good name ()) keys (passed (List.map snd keys));
+      fun one -> Hashtbl.mem good one.source.name
+    in
+    (* A function with promises is tried with what the tests hand to it, so the keys of these tests have to be known. *)
+    let promising = List.filter (fun one -> one.facts.promising) all in
+    let names_promising = List.map (fun one -> one.source.name) promising in
+    let may_hand_over one = match one.facts.reaches with Some (Files names) -> List.exists (fun name -> List.mem name names) names_promising | Some All_below | None -> names_promising <> [] in
+    let looked_at = List.filter (fun one -> not (is_known one) || may_hand_over one) with_tests in
+    let one_key one =
+      let reaches = try Kept.Files (Reach.files ~most:most_reached ~steps:most_steps way (nodes one)) with Reach.Too_far -> All_below in
+      if one.facts.reaches <> Some reaches then (
+        one.facts <- { one.facts with reaches = Some reaches };
+        one.changed <- true);
+      (key one reaches, one.facts.tests)
+    in
+    let keys = List.map one_key looked_at in
+    ignore (Reach.files way (List.concat_map nodes looked_at));
+    if promising <> [] then ignore (Reach.files with_makers (List.map (fun one -> Reach.File one.source.name) promising));
+    let names = Hashtbl.create 16 in
+    List.iter (fun one -> Hashtbl.replace names one.source.name ()) looked_at;
+    let rec for_all with_tests good =
+      match with_tests with
+      | [] -> []
+      | one :: rest when Hashtbl.mem names one.source.name -> List.take one.facts.tests good @ for_all rest (List.drop one.facts.tests good)
+      | one :: rest -> List.init one.facts.tests (fun _ -> true) @ for_all rest good
+    in
+    let left_out = List.fold_left (fun sum one -> if Hashtbl.mem names one.source.name then sum else sum + one.facts.tests) 0 with_tests in
+    on_part { Reach.looked_at = keys; left_out; load = (fun name -> ignore (load name)); for_all = for_all with_tests; everything = (fun good -> everything (); (program (tests_of all), for_all with_tests good)) };
+    tests_of looked_at
+  in
+  let tests =
+    if !mistakes <> [] then []
+    else
+      match wanted with
+      | Whole -> tests_of all
+      | Mistakes -> []
+      | Main ->
+          ignore (Reach.files (Reach.start ~makers:false ~table:shared.table ~is_library ~load) [ Value "main" ]);
+          []
+      | Tests { setup; passed; on_part } -> of_tests setup passed on_part
+  in
   (* Each file without mistakes is kept, also if there are some in others. *)
   let save one key =
     if one.fresh then (
-      Kept.save_rest key (Lazy.force one.rest);
+      Kept.save_rest key one.packed;
       Kept.save_effects key (Lazy.force one.effects));
     if one.changed then Kept.save_facts key one.facts
   in
   List.iter (fun one -> if not (Hashtbl.mem has_unused one.source.name) then Option.iter (save one) (Lazy.force one.source.key)) all;
   if !mistakes <> [] then Error (List.rev !mistakes)
-  else
-    let tests = List.concat_map (fun one -> if whole || one.fresh then (Lazy.force one.rest).tests else []) all in
-    Ok { T.types = shared.table; functions; constants = shared.done_constants; tests; file; packages }
+  else Ok (program tests)
 
 (* The files of a program, each behind those that it uses; `file` is the path of the last one, that the compiler was given. All
-   mistakes, one for each definition. Not `whole`: only whether there are mistakes; the program lacks what is the same as before. *)
-let program ?(helpers = false) ?(whole = true) ?on_call ?on_dropped ?on_unused ?(packages = []) ?rights ~file sources =
+   mistakes, one for each definition. *)
+let program ?(helpers = false) ?(wanted = Reach.Whole) ?on_call ?on_dropped ?on_unused ?(packages = []) ?rights ~file sources =
   (* Handed on at the end, since what is kept can get lost halfway. *)
   let calls = ref [] and dropped = ref [] and unused = ref [] in
   let noted all = Option.map (fun _ one -> all := one :: !all) in
-  let check reuse =
+  let rec check ?(wanted = wanted) reuse =
     calls := [];
     dropped := [];
     unused := [];
-    check ~reuse ~whole ~helpers ~on_call:(noted calls on_call) ~on_dropped:(noted dropped on_dropped) ~on_unused:(noted unused on_unused) ~packages ~rights ~file sources
+    (* What is kept can also be gone when somebody asks for the other files, long after this. *)
+    let wanted =
+      match wanted with
+      | Reach.Tests tests ->
+          let on_part (part : Reach.part) =
+            let everything good = try part.everything good with Kept.Lost ->
+              (match check ~wanted:Whole false with Ok program -> (program, part.for_all good) | Error _ -> raise Kept.Lost)
+            in
+            tests.on_part { part with everything }
+          in
+          Reach.Tests { tests with on_part }
+      | other -> other
+    in
+    check_files ~reuse ~wanted ~helpers ~on_call:(noted calls on_call) ~on_dropped:(noted dropped on_dropped) ~on_unused:(noted unused on_unused) ~packages ~rights ~file sources
   in
   let found = try check true with Kept.Lost -> check false in
   Kept.finish ();

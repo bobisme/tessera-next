@@ -107,7 +107,7 @@ let main_file = "app/src/main.tes"
 (* What the compiler says, or else the program. `root` ends with a /. *)
 let checked ?(whole = true) ?keep without root =
   let path = root ^ main_file in
-  match Files.program ~whole ?keep ~read:Build.try_read path (Build.read_file path) with
+  match Files.program ~wanted:(if whole then Whole else Mistakes) ?keep ~read:Build.try_read path (Build.read_file path) with
   | Ok program, _ -> Ok program
   | Error found, _ -> Error (String.concat "\n" (List.map (fun ((pos : Syntax.pos), message) -> without root (Printf.sprintf "%s:%d:%d: %s" pos.file pos.line pos.col message)) found))
   | exception Syntax.Mistake (pos, message) -> Error (without root (Printf.sprintf "%s:%d:%d: %s" pos.file pos.line pos.col message))

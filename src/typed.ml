@@ -101,6 +101,10 @@ let the_body f =
 let whole f body =
   List.fold_right (fun (test, bad) rest -> { rest with e = If (test, rest, bad) }) f.validates body
 
+(* For Tried. *)
+let has_promises f = f.requires <> [] || f.validates <> [] || f.ensures <> []
+let can_be_wanted (f : func) = f.at.file <> "library" && package_of f.id = "" && f.body <> None && not (is_rule f.id || is_smaller f.id)
+
 (* A body. In the last place the function ends anyway, so a Return there is its value: a guard costs no more than an `if`, and a call below it is
    still in the last place. *)
 let rec body_of e =
@@ -275,8 +279,12 @@ type program = {
   constants : (string, expr) Hashtbl.t;
   tests : test list;
   file : string; (* the one that the compiler was given, as in the positions *)
+  hides : bool; (* some opaque type has no text of its own. Asked of all files, also if `functions` lacks some: see Check.wanted *)
   packages : (string * string) list; (* those that it uses, each with the folder of its files, as in the positions *)
 }
+
+(* Is there one among these types whose own text is not among these functions? *)
+let is_silent functions name (d : declared) = d.opaque && not (Hashtbl.mem functions (below_id name Common.own_look))
 
 (* The same as a built program has it: see `built`. A plain record outside of its type was proven to keep the rule. But where the rule calls a function, or can stop, the proof
    takes for true what is only true behind a call that has come back: place(names, now) < length(names) says that there is a name. So the rule is asked there all the same.

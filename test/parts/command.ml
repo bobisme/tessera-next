@@ -12,11 +12,7 @@ let command () =
   in
   (* All parts at the same time. One cache for them, in which the digests of the Rust parts stand already. *)
   let part work = apart (fun check -> work (check : Keys.check) (tessera check)) in
-  (* Each command asks for the digests of these. After an edit, and in a new workspace, they are so new that the commands would not keep them: 3 G
-     instructions for each kind. But dune is done with them. Outside of the new cache, so that the next run of the tests need not read them again. *)
-  let of_rust name = Filename.concat (Lazy.force Build.backend) name in
-  List.iter (fun path -> ignore (Build.file_digest ~settled:true path)) ("../bin/main.exe" :: List.map of_rust ("tessera-object" :: Build.for_the_linker));
-  Keys.with_cache ~digests:true @@ fun _ ->
+  Keys.with_cache @@ fun _ ->
   ignore (Build.setup ());
   apart (fun check ->
       Types.count := 0;
@@ -64,7 +60,7 @@ let command () =
         ~wanted:(Printf.sprintf "%s:1:5: cannot read the file of self.other: %s: No such file or directory\n  c ← self.other.a\n      ^\n(code 1)" one other);
       check "tessera without words" ~got:(string_of_int (Build.execute "../bin/main.exe" []).code) ~wanted:"2");
   List.iter
-    (fun work -> part (fun check tessera -> Keys.with_cache ~digests:true (fun cache -> work (fun ?check words ~wanted -> tessera ?check words ~wanted) check cache)))
+    (fun work -> part (fun check tessera -> Keys.with_cache (fun cache -> work (fun ?check words ~wanted -> tessera ?check words ~wanted) check cache)))
     [ Keys.command; Keys.command_stops; Take_notice.command_test; Take_notice.command_places; Compared.command; Promised.command; Hinting.command ];
   let before = !failures in
   collect ();

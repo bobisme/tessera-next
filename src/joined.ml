@@ -72,10 +72,10 @@ let goes functions =
         in
         Hashtbl.replace known id found;
         found
-  (* It hands xs to one of those, on every way, and asks for its length only to make room. *)
+  (* It hands xs to one of those, on every way, and asks for its length only to make room. The limits in the type of its result are proven, so nothing checks them. *)
   and hands_on f =
     match (f, the_body f) with
-    | { params = ({ p = PName xs; _ }, _) :: _; requires = []; validates = []; ensures = []; _ }, Some body when not (returns body) -> (
+    | { params = ({ p = PName xs; _ }, _) :: _; requires = []; validates = []; _ }, Some body when ensures_when_built f = [] && not (returns body) -> (
         let rooms = count_of (fun e -> match e.e with Call ({ e = Global ("Array.withRoom", _); _ }, [ long ]) -> is_length_of xs long | _ -> false) body in
         if count_of (is_local xs) body <> 1 + rooms then no
         else

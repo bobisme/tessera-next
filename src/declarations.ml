@@ -30,7 +30,7 @@ let declare ?(is_lib = false) ?(others = Hashtbl.create 1) ?(alone = []) world n
     if is_built_in then error pos "%s is a built-in type, and its name means the same in every file; take another name, such as Own%s" name name
   in
   (* Among the functions of the library are Json.read and others, though it has no such type. *)
-  let taken name = Hashtbl.mem world.library.types name || Hashtbl.fold (fun id _ found -> found || fst (split_name id) = name) world.library.functions false in
+  let taken name = Hashtbl.mem world.library.types name || (let below = name ^ "." in Hashtbl.fold (fun id _ found -> found || String.starts_with ~prefix:below id) world.library.functions false) in
   let add_type name params length pub pos =
     new_type name pos;
     hide "type" pub name;

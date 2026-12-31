@@ -25,8 +25,8 @@ src/unchanged.ml
 
 == a test that fails stays known
 src/unchanged.ml
---               List.iter (fun key -> if Hashtbl.mem failed key then Hashtbl.remove known key else Hashtbl.replace known key now) keys;
-++               List.iter (fun key -> if not (Hashtbl.mem failed key) then Hashtbl.replace known key now) keys;
+-- if Hashtbl.mem failed key then Hashtbl.remove known key else Hashtbl.replace known key (Option.get time)) keys;
+++ if not (Hashtbl.mem failed key) then Hashtbl.replace known key (Option.get time)) keys;
 
 == the test behind one that stops is left out
 backend/runtime/src/lib.rs

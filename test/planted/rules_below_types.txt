@@ -104,9 +104,9 @@ src/compare.ml
 ++   let rec above id = List.concat_map (fun one -> if one = id then [] else if (is_rule one && false) || is_smaller one then List.filter (( <> ) id) (above one) else [ one ]) (Hashtbl.find_all callers id) in
 
 == a rule of its own in the list of promises
-src/tried.ml
---   let ours = Hashtbl.fold (fun _ (f : func) found -> if f.at.file <> "library" && package_of f.id = "" && f.body <> None && not (is_rule f.id || is_smaller f.id) && (all || has_promises f) then f :: found else found) program.functions [] in
-++   let ours = Hashtbl.fold (fun _ (f : func) found -> if f.at.file <> "library" && package_of f.id = "" && f.body <> None && not (is_smaller f.id) && (all || has_promises f) then f :: found else found) program.functions [] in
+src/typed.ml
+-- let can_be_wanted (f : func) = f.at.file <> "library" && package_of f.id = "" && f.body <> None && not (is_rule f.id || is_smaller f.id)
+++ let can_be_wanted (f : func) = f.at.file <> "library" && package_of f.id = "" && f.body <> None && not (is_smaller f.id)
 
 == make of a type can be there twice
 src/declarations.ml

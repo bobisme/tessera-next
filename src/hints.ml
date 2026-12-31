@@ -61,7 +61,7 @@ let compare_with_commit ~keep ~file ~texts hints =
         let found = if List.mem_assoc (name path) old then old else Lazy.force all in
         Option.to_result ~none:"not in the last commit" (List.assoc_opt (name path) found)
       in
-      match found (fun ~on_call ~on_dropped ~on_unused -> Files.program ~keep ~package:(Manifest.of_file file) ~files:(fun () -> Lazy.force files) ~whole:false ~on_call ~on_dropped ~on_unused ~read file main) with
+      match found (fun ~on_call ~on_dropped ~on_unused -> Files.program ~keep ~package:(Manifest.of_file file) ~files:(fun () -> Lazy.force files) ~wanted:Mistakes ~on_call ~on_dropped ~on_unused ~read file main) with
       | (Ok _, old_texts), all ->
           let known = Hashtbl.create 16 in
           List.iter (fun hint -> Hashtbl.replace known (key hint) ()) (placed old_texts all);

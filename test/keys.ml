@@ -70,20 +70,21 @@ let rec remove path =
     Sys.rmdir path)
   else Sys.remove path
 
-(* `work` with a cache of its own. `digests`: with those of the cache around it (Build.file_digest), so that the command does not read
-   the Rust parts again. *)
-let with_cache ?(digests = false) work =
+(* Each command asks for the digests of these. After an edit, and in a new workspace, they are so new that the commands would not keep them: 3 G instructions for each
+   kind of command. But dune is done with them. The tests ask for that of their own program. *)
+let digested () =
+  let of_rust name = Filename.concat (Lazy.force Build.backend) name in
+  let one path = ignore (Build.file_digest ~settled:true path); Build.read_file (Build.digest_file (Unix.stat path)) in
+  List.map (fun path -> (path, one path)) ("/proc/self/exe" :: "../bin/main.exe" :: List.map of_rust ("tessera-object" :: Build.for_the_linker))
+
+(* `work` with a cache of its own, but with these digests, so that no command reads the Rust parts again. *)
+let with_cache work =
+  let digests = digested () in
   let before = Option.value ~default:"" (Sys.getenv_opt "XDG_CACHE_HOME") in
   let folder = Filename.temp_dir "tessera-cache" "" in
-  let known = Build.cache_folder "digests" in
   Unix.putenv "XDG_CACHE_HOME" folder;
-  (if digests && Sys.file_exists known then
-     let own = Build.cache_folder "digests" in
-     Build.make_folder own;
-     (* The processes beside this one write there too, under another name first. *)
-     Array.iter
-       (fun name -> if not (String.contains name '.') then match Build.try_read (Filename.concat known name) with Ok text -> Build.write_file (Filename.concat own name) text | Error _ -> ())
-       (Sys.readdir known));
+  Build.make_folder (Build.cache_folder "digests");
+  List.iter (fun (path, text) -> Build.write_file (Build.digest_file (Unix.stat path)) text) digests;
   Fun.protect ~finally:(fun () -> Unix.putenv "XDG_CACHE_HOME" before; remove folder) (fun () -> work (Filename.concat folder "tessera/passed"))
 
 let kept (check : check) =
@@ -97,6 +98,13 @@ let kept (check : check) =
   check "a test without a key" ~got:(string_of_bool (Unchanged.passed [ None ] = [ false ])) ~wanted:"true";
   Unchanged.note [ (one, false) ];
   check "nor what failed later" ~got:(known [ one ]) ~wanted:"-";
+  (* The keys of files, for whose tests nobody asks one by one. *)
+  let of_files () = Unchanged.setup_of_files "" in
+  let after results = let before = of_files () in Unchanged.note results; if of_files () = before then "the same" else "others" in
+  let passes = after [ (one, true) ] in
+  let fails = after [ (one, false) ] in
+  let again = after [ (one, false); (two, true) ] in
+  check "a test that passed before and fails: then no file counts as passed" ~got:(String.concat ", " [ passes; fails; again ]) ~wanted:"the same, others, the same";
   Unchanged.note [ (one, true); (one, false); (one, true) ];
   check "nor what passed and failed" ~got:(known [ one ]) ~wanted:"-";
   Unchanged.note [ (one, true) ];
@@ -140,7 +148,7 @@ let hints (check : check) =
     let found = ref [] in
     let on_call (c : Proven.call) = if not c.is_proven then found := Printf.sprintf "%s:%d" c.at.file c.at.line :: !found in
     let read = function "third.tes" -> Ok third | "other.tes" -> Ok (other limit) | _ -> Error "no such file" in
-    match Files.program ~keep:0 ~whole:false ?on_call:(if asked then Some on_call else None) ~package:Manifest.somewhere ~read "main.tes" main with
+    match Files.program ~keep:0 ~wanted:Mistakes ?on_call:(if asked then Some on_call else None) ~package:Manifest.somewhere ~read "main.tes" main with
     | Ok _, _ -> String.concat " " (List.rev !found)
     | Error _, _ -> "refused"
   in
@@ -163,7 +171,7 @@ let hints (check : check) =
       Printf.sprintf "pub need(n: I64[4..]) → I64 ← %s\npub more(n: I64) → (m: I64)\n  ensures m > least(n)\n  ← least(n) + 1\nleast(n: I64) → (l: I64)\n  ensures l ≥ %d\n  ← max(n, 9)\n" body least
     in
     Proven.limits_asked := 0;
-    match Files.program ~keep:0 ~whole:false ~package:Manifest.somewhere ~read:(function "other.tes" -> Ok other | _ -> Error "no such file") "main.tes" "f(n: I64) → I64 ← self.other.need(self.other.more(n))\n" with
+    match Files.program ~keep:0 ~wanted:Mistakes ~package:Manifest.somewhere ~read:(function "other.tes" -> Ok other | _ -> Error "no such file") "main.tes" "f(n: I64) → I64 ← self.other.need(self.other.more(n))\n" with
     | Ok _, _ -> Printf.sprintf "%d asked" !Proven.limits_asked
     | Error _, _ -> "refused"
   in
@@ -177,7 +185,7 @@ let hints (check : check) =
   let drops ?(asked = true) main =
     let found = ref [] in
     let on_dropped (one : Dropped.t) = found := Printf.sprintf "%s:%d %d" one.at.file one.at.line one.used.line :: !found in
-    ignore (Files.program ~keep:0 ~whole:false ?on_dropped:(if asked then Some on_dropped else None) ~package:Manifest.somewhere ~files:(fun () -> [ "state.tes" ]) ~read:(function "state.tes" -> Ok state | _ -> Error "no such file") "main.tes" main);
+    ignore (Files.program ~keep:0 ~wanted:Mistakes ?on_dropped:(if asked then Some on_dropped else None) ~package:Manifest.somewhere ~files:(fun () -> [ "state.tes" ]) ~read:(function "state.tes" -> Ok state | _ -> Error "no such file") "main.tes" main);
     String.concat ", " (List.rev !found)
   in
   let main = "\ng(s: State) → I64 ←\n  (n, _) ← self.state.next(s)\n  n + s.at\n" in

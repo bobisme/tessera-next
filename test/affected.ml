@@ -40,7 +40,7 @@ type result = { key : string option; said : string }
 
 let checked source =
   let read path = Option.to_result ~none:"no such file" (List.assoc_opt path source.files) in
-  match Files.program ~package:Manifest.somewhere ~read source.main (List.assoc source.main source.files) with
+  match Files.program ~package:Manifest.somewhere ~files:(fun () -> List.map (fun (path, _) -> Filename.basename path) source.files) ~read source.main (List.assoc source.main source.files) with
   | Ok program, _ -> Some program
   | Error _, _ | (exception Syntax.Mistake _) -> None
 
@@ -112,7 +112,8 @@ let tes folder = List.map (Filename.concat folder) (List.filter (String.ends_wit
 
 let load path text =
   match Files.program ~read:Build.try_read path text with
-  | Ok { tests = _ :: _; _ }, texts -> Some { main = path; files = ("library", Prelude_text.text) :: texts }
+  (* A round changes files of one package, so those that use others are left out. *)
+  | Ok { tests = _ :: _; packages = []; _ }, texts -> Some { main = path; files = ("library", Prelude_text.text) :: texts }
   | _ | (exception Syntax.Mistake _) -> None
 
 let of_repository () =

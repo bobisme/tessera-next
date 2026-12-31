@@ -38,16 +38,76 @@ let code program =
   let work (test : Lower.test) = Core.print { name = "test"; params = []; results = [ Core.Raw ]; body = test.work } in
   String.concat "\n" (List.map Core.print (tests.functions @ main) @ List.map work tests.tests)
 
-let said ?keep ?whole source =
+let said ?keep ?(only_check = false) source =
   let read path = Option.to_result ~none:"no such file" (List.assoc_opt path source.files) in
   (* The hints as well, but only for `check`, as in bin/main.ml. *)
   let calls = ref [] in
-  let on_call = if whole = Some false then Some (fun (c : Proven.call) -> calls := Printf.sprintf " %s:%d:%d %s %b %b" c.at.file c.at.line c.at.col c.words c.is_proven c.is_too_much :: !calls) else None in
+  let on_call = if only_check then Some (fun (c : Proven.call) -> calls := Printf.sprintf " %s:%d:%d %s %b %b" c.at.file c.at.line c.at.col c.words c.is_proven c.is_too_much :: !calls) else None in
   let on_dropped = Option.map (fun _ (one : Dropped.t) -> calls := Printf.sprintf " %s:%d:%d %s %s %d" one.at.file one.at.line one.at.col one.callee one.old one.used.line :: !calls) on_call in
   let on_unused = Option.map (fun _ (one : Effects.unused) -> calls := Printf.sprintf " %s:%d:%d %s %s" one.at.file one.at.line one.at.col one.who one.what :: !calls) on_call in
-  match Files.program ?keep ?whole ?on_call ?on_dropped ?on_unused ~package:Manifest.somewhere ~files:(fun () -> List.map (fun (path, _) -> Filename.basename path) source.files) ~read source.main (List.assoc source.main source.files) with
-  | Ok program, _ -> if whole = Some false then "good" ^ String.concat "\n" (List.sort compare !calls) else "good " ^ code program
+  match Files.program ?keep ~wanted:(if only_check then Mistakes else Whole) ?on_call ?on_dropped ?on_unused ~package:Manifest.somewhere ~files:(fun () -> List.map (fun (path, _) -> Filename.basename path) source.files) ~read source.main (List.assoc source.main source.files) with
+  | Ok program, _ -> if only_check then "good" ^ String.concat "\n" (List.sort compare !calls) else "good " ^ code program
   | Error found, _ -> String.concat "\n" (List.map (fun ((pos : Syntax.pos), message) -> Printf.sprintf "%s:%d:%d: %s" pos.file pos.line pos.col message) found)
+
+(* `build` and `test` make the same of a program of which most files stay on the disk as of the whole one: the code behind main, and of each test the code, all that this
+   reaches, and its key. *)
+let file_names source () = List.map (fun (path, _) -> Filename.basename path) source.files
+
+let made_of program =
+  let ({ functions; tests; _ } : Lower.tests) = Lower.all_tests program in
+  let works = List.map (fun (test : Lower.test) -> test.work) tests in
+  let print body = Core.print { name = "test"; params = []; results = [ Core.Raw ]; body } in
+  let numbers = Str.global_replace (Str.regexp "test [0-9]+") "test" in
+  let own work = match Unchanged.needed functions [ work ] with _ :: _ as all -> String.concat "\n" (print work :: List.map Core.print all) | [] -> print work in
+  List.map2 (fun work key -> (key, Unchanged.digest (List.length (String.split_on_char '\n' (numbers (own work)))))) works (Unchanged.keys ~setup:"" functions works)
+
+let of_main program = if Hashtbl.mem program.Typed.functions "main" then String.concat "\n" (List.map Core.print (fst (Lower.run program))) else ""
+
+(* The keys of files whose tests count as passed, over all rounds: with the keys of these tests, which must be the same whenever the key of the file is. *)
+let passed_files : (string, string option list) Hashtbl.t = Hashtbl.create 256
+let files_left_out = ref 0
+let files_looked_at = ref 0
+
+let parted source =
+  let read path = Option.to_result ~none:"no such file" (List.assoc_opt path source.files) in
+  let load ?keep wanted =
+    match Files.program ?keep ~wanted ~package:Manifest.somewhere ~files:(file_names source) ~read source.main (List.assoc source.main source.files) with
+    | Ok program, _ -> program
+    | Error _, _ -> failwith "it has a mistake"
+  in
+  let whole = load Whole in
+  let main = of_main whole and tests = made_of whole in
+  if of_main (load ~keep:0 Main) <> main then failwith "build makes other code";
+  let one ~passed =
+    let part = ref None in
+    let program = load ~keep:0 (Tests { setup = "setup"; passed; on_part = (fun found -> part := Some found) }) in
+    (program, made_of program, Option.get !part)
+  in
+  (* All tests, with only the files that they get to. *)
+  let _, all, (part : Reach.part) = one ~passed:(List.map (fun _ -> false)) in
+  if all <> tests then failwith "test makes other code";
+  (* Whose key has been there before must have the tests that it had then. *)
+  let rec note files tests =
+    match files with
+    | [] -> ()
+    | (key, count) :: files ->
+        let own = List.map fst (List.take count tests) in
+        (match Hashtbl.find_opt passed_files key with
+        | Some before when before <> own -> failwith "a file has the same key, and its tests have not"
+        | _ -> Hashtbl.replace passed_files key own);
+        note files (List.drop count tests)
+  in
+  note part.looked_at tests;
+  (* Half of the files have passed: the tests of the others are as they were, and all together are the whole program. *)
+  let some keys = List.map (fun key -> Hashtbl.hash key mod 2 = 0 && Hashtbl.mem passed_files key) keys in
+  let program, rest, part = one ~passed:some in
+  files_left_out := !files_left_out + part.left_out;
+  files_looked_at := !files_looked_at + List.length part.looked_at;
+  let _, all = part.everything (List.map (fun _ -> false) program.tests) in
+  if List.length all <> List.length tests || List.length (List.filter Fun.id all) <> part.left_out then failwith "tests got lost";
+  if rest <> List.concat (List.map2 (fun left_out one -> if left_out then [] else [ one ]) all tests) then failwith "the tests that are left are others";
+  let program, _ = part.everything (List.map (fun _ -> false) program.tests) in
+  if of_main program <> main || made_of program <> tests then failwith "with everything it is another program"
 
 exception Too_long
 
@@ -86,16 +146,24 @@ let complain source name more =
     List.iter (fun (path, text) -> if path <> "library" then Build.write_file (Printf.sprintf "%s-%s" kept (Filename.basename path)) text) source.files;
     Printf.printf "FAILED %s, %s: %s\n  the files are %s-*\n%!" source.main name more kept)
 
+(* One of so many versions is also compared with only the files that a test needs, which costs three times as much. The edits written out below always are, and a long run does it
+   more often. *)
+let seldom = ref 15
+
 (* First as `check` does it and then as `test`, or only as `test`. Gives what is right. *)
-let compare_one ?(both = chance 2) name source =
+let compare_one ?both name source =
+  let is_written_out = both <> None and both = match both with Some both -> both | None -> chance 2 in
   let alone = guarded (fun () -> said source) in
   if both then (
-    let quick = guarded (fun () -> said ~keep:0 ~whole:false source) in
-    let wanted = if is_good alone then guarded (fun () -> said ~whole:false source) else alone in
+    let quick = guarded (fun () -> said ~keep:0 ~only_check:true source) in
+    let wanted = if is_good alone then guarded (fun () -> said ~only_check:true source) else alone in
     if wanted <> quick then complain source name (Printf.sprintf "check says\n%s\nand without what is kept\n%s" quick wanted));
   let kept = guarded (fun () -> said ~keep:0 source) in
   if alone <> kept then complain source name ("with what is kept: " ^ difference kept alone);
   if String.starts_with ~prefix:"the compiler fails" alone then complain source name alone;
+  if is_good alone && (is_written_out || chance !seldom) then (
+    let said = guarded (fun () -> parted source; "good") in
+    if not (is_good said || said = "too long" || said = "too large") then complain source name ("with only the files that are needed: " ^ said));
   if alone = "too long" then (
     incr endless;
     if !endless = 1 && Sys.getenv_opt "SHOW" <> None then List.iter (fun (path, text) -> if path <> "library" then Printf.printf "---- %s\n%s\n%!" path text) source.files);
@@ -447,6 +515,7 @@ let () =
   let versions ~is_large count =
     let rounds = Hashtbl.create 32 and good = ref 0 in
     let number = ref 0 in
+    if count >= 1000 then seldom := 3;
     let larges = ref 0 in
     while !number < count do
       let large = if is_large then (incr larges; Some (5 + (!larges mod 2))) else None in
@@ -488,5 +557,7 @@ let () =
   if count >= 1000 then List.iter (fun (name, _, _) -> let all, good = of_change name in Printf.printf "%-48s %6d, %6d good\n" name all good) changes;
   List.iter (fun pid -> match Unix.waitpid [] pid with _, Unix.WEXITED n -> wrong := !wrong + n | _ -> incr wrong; print_endline "FAILED a part ended: too much memory or time") fixed;
   Printf.printf "kept: %d versions of programs, %d good ones, %d without an end; %d wrong\n" number good endless !wrong;
+  if count >= 100 && !files_left_out = 0 then (incr wrong; print_endline "FAILED no file was ever left out with its tests");
+  if count >= 1000 then Printf.printf "%d tests were left out with their file, %d files were looked at\n" !files_left_out !files_looked_at;
   if not (Cost.within_limit "kept" 4.0) && count < 1000 then exit 1;
   if !wrong > 0 then exit 1

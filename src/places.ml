@@ -475,10 +475,19 @@ type found = { subject : string; about : string; places : place list; hidden : i
 let few = 3
 
 (* `passed`: for each test of the program, whether it passed. Without it nobody knows, and nothing is left out because of tests. *)
-let find ?passed program ~old ~now =
-  match news program ~old ~now with
-  | [] -> []
-  | news ->
+let rec find ?passed ?part program ~old ~now =
+  (* Of a program that lacks files: these first, and the others only if one of them can hold something to say. *)
+  let is_gone =
+    match Option.iter (fun (part : Reach.part) -> List.iter (fun (name, _) -> part.load name) now) part with () -> false | exception Kept.Lost -> true
+  in
+  let says_nothing = function New_code { requires = []; _ } -> passed <> None | _ -> false in
+  match (if is_gone then [] else news program ~old ~now), part with
+  | [], _ when not is_gone -> []
+  | news, Some _ when (not is_gone) && List.for_all says_nothing news -> []
+  | _, Some part ->
+      let program, passed = part.everything (Option.get passed) in
+      find ~passed program ~old ~now
+  | news, None ->
       let own id = snd (split_file (without_mark id)) in
       let of_library (pos : S.pos) = pos.file = "library" in
       let functions =
@@ -574,7 +583,7 @@ let show ?(most = max_int) found =
   String.concat "" (List.map one (together found))
 
 (* For the file that the compiler was given. `texts`: all files of the program as they are now. `since`: a commit. *)
-let after_change ?passed ?(since = "HEAD") program ~texts =
+let after_change ?passed ?part ?(since = "HEAD") program ~texts =
   let folder = Filename.dirname program.file in
   let main = Filename.basename program.file in
   let name path = if path = main then "" else Filename.remove_extension path in
@@ -584,4 +593,4 @@ let after_change ?passed ?(since = "HEAD") program ~texts =
   | [] -> []
   | old ->
       let now = List.filter_map (fun (path, text) -> if List.mem_assoc (Filename.basename path) old then Some (name (Filename.basename path), text) else None) texts in
-      find ?passed program ~old:(List.map (fun (path, text) -> (name path, text)) old) ~now
+      find ?passed ?part program ~old:(List.map (fun (path, text) -> (name path, text)) old) ~now

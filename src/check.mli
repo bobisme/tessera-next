@@ -25,9 +25,11 @@ type source = {
 
 val single : string -> Syntax.definition list -> source
 
+val most_reached : int
+
 val program :
   ?helpers:bool ->
-  ?whole:bool ->
+  ?wanted:Reach.wanted ->
   ?on_call:(Proven.call -> unit) ->
   ?on_dropped:(Dropped.t -> unit) ->
   ?on_unused:(Effects.unused -> unit) ->
