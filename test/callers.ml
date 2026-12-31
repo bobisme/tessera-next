@@ -9,7 +9,13 @@ let () =
     let out = Filename.temp_file ~temp_dir:own "one" "" in
     match Child.fork () with
     | 0 ->
-        let found = Callers_say.package folder in
+        Unix.putenv "XDG_CACHE_HOME" (out ^ "-cache");
+        let functions, places, wrong = Callers_say.package folder in
+        Sys.chdir folder;
+        let again = Callers_say.when_kept None in
+        (* The first time the lists are made, then they are read. *)
+        let first = again () in
+        let found = (functions, places, wrong @ first @ again ()) in
         Out_channel.with_open_bin out (fun channel -> Marshal.to_channel channel (found : int * int * string list) []);
         exit 0
     | pid -> (folder, out, pid)

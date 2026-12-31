@@ -168,7 +168,7 @@ let check_files ~reuse ~wanted ~helpers ~on_call ~on_dropped ~on_unused ~package
   let checked, library_functions = Lazy.force !library_now in
   (* Of a small program nothing is kept, so all of it is here. *)
   let wanted : Reach.wanted = match (wanted : Reach.wanted) with (Main | Tests _) when List.for_all (fun source -> Lazy.force source.own_key = None) sources -> Whole | wanted -> wanted in
-  let whole = match wanted with Whole -> true | Mistakes | Main | Tests _ -> false in
+  let whole = match wanted with Whole -> true | Mistakes | Main | Tests _ | Files _ -> false in
   ignore (Unused.take ());
   T.some_kept := false;
   (* Copies of all tables that a program adds to. Nobody changes `checked.library` any more. *)
@@ -713,6 +713,15 @@ let check_files ~reuse ~wanted ~helpers ~on_call ~on_dropped ~on_unused ~package
       match wanted with
       | Whole -> tests_of all
       | Mistakes -> []
+      | Files on_files ->
+          let open_file name =
+            match Hashtbl.find_opt known name with
+            | Some one -> add one; let rest = Lazy.force one.rest in { Reach.own = rest.functions; values = one.facts.constants; tests = rest.tests }
+            | None -> { own = []; values = []; tests = [] }
+          in
+          let has_unused name = Hashtbl.mem has_unused name in
+          on_files { key_of = (fun name -> if has_unused name then None else Option.bind (Hashtbl.find_opt known name) (fun one -> one.source.key)); open_file };
+          []
       | Main ->
           ignore (Reach.files (Reach.start ~makers:false ~table:shared.table ~is_library ~load) [ Value "main" ]);
           []
@@ -732,7 +741,7 @@ let check_files ~reuse ~wanted ~helpers ~on_call ~on_dropped ~on_unused ~package
 
 (* The files of a program, each behind those that it uses; `file` is the path of the last one, that the compiler was given. All
    mistakes, one for each definition. *)
-let program ?(helpers = false) ?(wanted = Reach.Whole) ?on_call ?on_dropped ?on_unused ?(packages = []) ?rights ~file sources =
+let program ?(reuse = true) ?(helpers = false) ?(wanted = Reach.Whole) ?on_call ?on_dropped ?on_unused ?(packages = []) ?rights ~file sources =
   (* Handed on at the end, since what is kept can get lost halfway. *)
   let calls = ref [] and dropped = ref [] and unused = ref [] in
   let noted all = Option.map (fun _ one -> all := one :: !all) in
@@ -755,7 +764,7 @@ let program ?(helpers = false) ?(wanted = Reach.Whole) ?on_call ?on_dropped ?on_
     in
     check_files ~reuse ~wanted ~helpers ~on_call:(noted calls on_call) ~on_dropped:(noted dropped on_dropped) ~on_unused:(noted unused on_unused) ~packages ~rights ~file sources
   in
-  let found = try check true with Kept.Lost -> check false in
+  let found = try check reuse with Kept.Lost -> check false in
   Kept.finish ();
   Option.iter (fun on_call -> List.iter on_call (List.rev !calls)) on_call;
   Option.iter (fun on_dropped -> List.iter on_dropped (List.rev !dropped)) on_dropped;

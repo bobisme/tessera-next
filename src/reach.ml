@@ -13,7 +13,16 @@ type wanted =
   | Mistakes (* only whether there are any: it lacks all that is the same as before *)
   | Whole
   | Main
+  | Files of (files -> unit)
   | Tests of { setup : string; passed : string list -> bool list; on_part : part -> unit }
+
+(* For tessera show: as with `Mistakes`, and each file only when it is asked for. *)
+and files = {
+  key_of : string -> string option; (* under which something can be kept beside what the check has found out about this file *)
+  open_file : string -> opened; (* its functions stand in the program from then on. Kept.Lost if it is gone meanwhile *)
+}
+
+and opened = { own : func list; values : (string * expr) list; tests : test list }
 
 (* The tests of the program are those of the files that have to be looked at. *)
 and part = {

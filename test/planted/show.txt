@@ -5,13 +5,13 @@ src/show.ml
 
 == show leaves out constants
 src/show.ml
---   Hashtbl.iter (fun id (e : T.expr) -> if is_ours e.pos && Types.package_of id = "" then go e) program.constants;
-++   Hashtbl.iter (fun id (e : T.expr) -> if is_ours e.pos && Types.package_of id <> "" then go e) program.constants;
+--   List.iter (fun (_, (e : T.expr)) -> if is_ours e.pos then go e) opened.values;
+++   List.iter (fun (_, (e : T.expr)) -> if not (is_ours e.pos) then go e) opened.values;
 
 == show leaves out tests
 src/show.ml
---   List.iter (fun test -> List.iter go (Places.code_of_test test)) program.tests;
-++   List.iter (fun test -> ignore (Places.code_of_test test)) program.tests;
+--   List.iter (fun test -> List.iter go (Places.code_of_test test)) opened.tests;
+++   List.iter (fun test -> ignore (Places.code_of_test test)) opened.tests;
 
 == show asks only the file that nobody uses first
 src/files.ml
@@ -45,8 +45,8 @@ src/show.ml
 
 == show leaves out who makes a value of a type with a rule
 src/show.ml
---         match Types.made_for program.types id with Some (key, _) -> add key true e.pos | None -> ())
-++         match Types.made_for program.types id with Some (key, _) -> add key false e.pos | None -> ())
+--         match Types.made_for table id with Some (key, _) -> add key true e.pos | None -> ())
+++         match Types.made_for table id with Some (key, _) -> add key false e.pos | None -> ())
 
 == show does not say that a file which cannot be read has the word
 src/show.ml
@@ -57,3 +57,43 @@ src/show.ml
 src/show.ml
 -- if i > 0 && one.token = SIGN "←" then Hashtbl.replace
 ++ if i > 0 && one.token = TEXT "←" then Hashtbl.replace
+
+== a list of names is kept under the text of a file alone
+src/check.ml
+-- (fun one -> one.source.key)); open_file };
+++ (fun one -> Lazy.force one.source.own_key)); open_file };
+
+== a list without the calls in tests
+src/show.ml
+-- in_test = Option.fold ~none:false ~some:is_test item }
+++ in_test = false }
+
+== a list says the definition behind a place
+src/show.ml
+-- then around.(at.line) else None in
+++ then around.(at.line - 1) else None in
+
+== a type that stands alone is looked for in all packages
+src/show.ml
+-- let key = (Types.package_of (file ^ "/"), name) in
+++ let key = ((if file = "" then "" else ""), name) in
+
+== show ends if the functions of a file are gone
+src/show.ml
+-- with Kept.Lost -> now false
+++ with Kept.Lost when keep < 0 -> now false
+
+== a type of another package is offered by the one here
+src/show.ml
+--     else if not ours then None
+++     else if false then None
+
+== functions that are gone are never kept again
+src/show.ml
+-- with Kept.Lost -> now false
+++ with Kept.Lost -> answers_now ~reuse:false ~all ~as_json ~keep:max_int ~disk ~file names
+
+== a list is made from a file as it is later
+src/show.ml
+--         (match text_of path with
+++         (match ignore text_of; disk.read path with

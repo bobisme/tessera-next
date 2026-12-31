@@ -138,7 +138,7 @@ let written = ref 0
 let is_ours name =
   let is_hex c = ('0' <= c && c <= '9') || ('a' <= c && c <= 'f') in
   match String.split_on_char '.' name with
-  | key :: ("header" | "facts" | "effects" | "rest") :: behind ->
+  | key :: ("header" | "facts" | "effects" | "rest" | "listed") :: behind ->
       String.length key = 32 && String.for_all is_hex key
       && (match behind with [] -> true | [ pid ] -> pid <> "" && String.for_all (fun c -> '0' <= c && c <= '9') pid | _ -> false)
   | _ -> false
@@ -189,14 +189,17 @@ let path_of kind key = Filename.concat (folder ()) (key ^ kind)
 let is_old path = match Unix.stat path with s -> Unix.gettimeofday () -. s.st_mtime > day | exception Unix.Unix_error _ -> false
 let renew path = try Unix.utimes path 0.0 0.0 with Unix.Unix_error _ -> ()
 
-let read kind key =
+(* The text of the file, and where in it the content begins. *)
+let read_whole kind key =
   let path = path_of kind key in
   match Build.read_file path with
   | exception (Sys_error _ | End_of_file) -> None
   | text when String.length text < 16 || sum (key ^ kind) (String.sub text 16 (String.length text - 16)) <> String.sub text 0 16 -> None
   | text ->
       if is_old path then renew path;
-      Some (Marshal.from_string text 16)
+      Some text
+
+let read kind key = Option.map (fun text -> Marshal.from_string text 16) (read_whole kind key)
 
 let save_header key (header : header) = save ".header" key header
 let read_header key : header option = read ".header" key
@@ -211,6 +214,10 @@ let read_facts key : facts option =
 
 let pack (rest : rest) = Marshal.to_string rest []
 let save_rest key packed = save_packed ".rest" key packed
+
+(* What tessera show has written down about a file (show.ml), as a text. The program that asks for it writes it, too. *)
+let save_listed key listed = save_packed ".listed" key listed
+let read_listed key = Option.map (fun text -> String.sub text 16 (String.length text - 16)) (read_whole ".listed" key)
 
 let save_effects key (effects : Effects.summary) = save ".effects" key effects
 

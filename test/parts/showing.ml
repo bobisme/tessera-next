@@ -101,7 +101,7 @@ let scores =
   "type Score ← ⟨points: I64⟩\n  requires isGood(points)\n\n  from(n: I64) → Result Score BrokenRule ← Score.make(⟨points: n⟩)\n\n  twice(x: Score) → Score ← ⟨..x, points: x.points × 2⟩\n\n\
    isGood(n: I64) → Bool ← n ≥ 0\n\ntype Day ← I64[1..=7]\n\nfirst() → Day ← 1\n\narrow(x: String) → String\n  requires x ≠ \"←\"\n  requires length(x) > 0\n  ← x\n\n\
    caller() → String ← arrow(\"a\")\n\ntwice(a: Option I64, b: Option String) → String ←\n  one ← match a\n    Some(x) → f\"{x}\"\n    None → \"\"\n  match b\n    Some(x) → x\n    None → one\n\n\
-   test \"make\"\n  assert isOk(Score.make(⟨points: 1⟩))\n"
+   test \"make\"\n  assert isOk(Score.make(⟨points: 1⟩))\n\nbehind() → Bool ← isGood(1)\n"
 
 let score =
   "# src/other.tes:1-2\n\
@@ -124,6 +124,18 @@ let day = "# src/other.tes:10\ntype Day ← I64[1..=7]\n\n# in the signature or 
 let caller =
   "# src/other.tes:19\ncaller() → String ← arrow(\"a\")\n\n# calls\narrow(x: String) → String  # :14\n  requires x ≠ \"←\"\n  requires length(x) > 0\n\n# nobody calls it\n\n# no test calls it directly\n"
 
+(* After each of these edits show says the same with what is kept as without. Each changes what a name in a file that stays as it is means, or where it stands. *)
+let edits =
+  [
+    ("a line in front", "prices.tes", "\n# A line.\n" ^ List.assoc "prices.tes" files);
+    ("another type of a constant that says none", "prices.tes", "zero ← 1\n\npub type Price ← ⟨cents: I64, currency: String⟩\n\npub total(prices: Array Price) → I64 ← fold(prices, zero, (n, one) ↦ n + one.cents)\n");
+    ("a function below a type of another file", "kinds.tes", "pub type Kind ← ⟨n: I64⟩\n\n  pub worth(k: Kind) → I64 ← k.n\n\npub type Other ← ⟨m: I64⟩\n\n  pub worth(k: Other) → I64 ← k.m\n\npub pick(n: I64) → Kind ← ⟨n⟩\n");
+    ("that is called without its name, and moves", "user.tes", "pub use(n: I64) → I64 ← self.kinds.pick(n) → worth\n\ntest \"use\"\n  assert use(1) = 1\n");
+    ("the same call means another one, and only the other file has changed", "kinds.tes", "pub type Kind ← ⟨n: I64⟩\n\n  pub worth(k: Kind) → I64 ← k.n\n\npub type Other ← ⟨m: I64⟩\n\n  pub worth(k: Other) → I64 ← k.m\n\npub pick(m: I64) → Other ← ⟨m⟩\n");
+    ("the type goes to another file, and a mistake", "kinds.tes", "one ← 1\n");
+    ("and is there", "kinds2.tes", "pub type Kind ← ⟨n: I64⟩\n\n  pub less(k: Kind) → I64 ← k.n - 1\n\n  pub worth(k: Kind) → I64 ← less(k)\n");
+  ]
+
 let () = part __FILE__ ~side:"small ones" (fun () ->
   apart (fun check ->
       let root = Filename.temp_dir ~temp_dir:folder "show" "" in
@@ -134,10 +146,59 @@ let () = part __FILE__ ~side:"small ones" (fun () ->
       let answers ?json names = match Show.answers ?json ~keep:max_int ~disk:Build.disk ~file:None names with _, text -> text | exception Show.Cannot why -> why in
       let says names wanted = check ("tessera show " ^ String.concat " " names) ~got:(answers names) ~wanted in
       says [ "total" ] total;
+      let cache = Sys.getenv_opt "XDG_CACHE_HOME" in
+      Unix.putenv "XDG_CACHE_HOME" (Filename.concat root "cache");
+      let last = ref (fun () -> []) in
+      let same title = check ("tessera show with what is kept: " ^ title) ~got:(String.concat "\n" (!last ())) ~wanted:"" in
+      List.iter
+        (fun (title, name, text) ->
+          Build.write_file (Filename.concat inside name) text;
+          last := Callers_say.when_kept None;
+          same title)
+        edits;
+      (* What is kept can be gone or damaged. *)
+      let kept = Build.cache_folder "checked" in
+      let each ending work = Array.iter (fun name -> if Filename.check_suffix name ending then work (Filename.concat kept name)) (Sys.readdir kept) in
+      let count = ref 0 in
+      each ".listed" (fun path -> incr count; Build.write_file path "damaged, and long enough for a digest");
+      check "lists are kept" ~got:(string_of_bool (!count > 10)) ~wanted:"true";
+      same "damaged lists";
+      each ".rest" Sys.remove;
+      same "the functions are gone, the lists not";
+      check "they are kept again" ~got:(string_of_bool (Array.exists (fun name -> Filename.check_suffix name ".rest") (Sys.readdir kept))) ~wanted:"true";
+      List.iter (fun name -> Sys.remove (Filename.concat inside name)) [ "kinds.tes"; "kinds2.tes"; "user.tes" ];
+      List.iter (fun (name, text) -> Build.write_file (Filename.concat inside name) text) files;
+      (* Somebody writes the file while show is at work, and takes that back. First each file is read to see whether it can be, then for the check. *)
+      last := Callers_say.when_kept None;
+      (* An empty one: with something missing show begins again, and reads all anew. *)
+      Unix.putenv "XDG_CACHE_HOME" (Filename.concat root "cache2");
+      let seen = Hashtbl.create 8 in
+      let read path =
+        let found = Build.disk.read path in
+        Hashtbl.add seen path ();
+        if List.length (Hashtbl.find_all seen path) > 2 then Result.map (fun text -> "early ← 1\n\n\n" ^ text) found else found
+      in
+      ignore (Show.answers ~keep:0 ~disk:{ Build.disk with read } ~file:None [ "total"; "Kind" ]);
+      same "a file that is another one for a moment";
+      Unix.putenv "XDG_CACHE_HOME" (Option.value ~default:"" cache);
       says [ "self.prices.total"; "nothing" ] (total ^ "\n# there is no nothing in src/\n");
       says [ "Price" ] price;
       says [ "shop.main" ] shop;
       says [ "read" ] two;
+      (* A package has types with the same names: those are others. *)
+      let toml = Build.read_file "tessera.toml" in
+      Build.write_file "tessera.toml" (toml ^ "[dependencies]\ngoods = { path = \"goods\" }\n");
+      Build.make_folder "goods/src";
+      Build.write_file "goods/tessera.toml" "[package]\nname = \"goods\"\n";
+      List.iter (fun name -> Build.write_file ("goods/src/" ^ name) "pub type Price ← ⟨n: I64⟩\n") [ "lib.tes" ];
+      Build.write_file "goods/src/more.tes" "pub worth(p: Price) → I64 ← p.n\n";
+      says [ "goods.worth" ]
+        "# goods/src/more.tes:1\npub worth(p: Price) → I64 ← p.n\n\n# types\npub type Price ← ⟨n: I64⟩  # goods/src/lib.tes:1\n\n# nobody calls it\n\n# no test calls it directly\n\n\
+         # missing\n# who calls it in goods itself: ask in the folder of that package\n";
+      says [ "Price" ] price;
+      says [ "goods.Price" ]
+        "# goods/src/lib.tes:1\npub type Price ← ⟨n: I64⟩\n\n# nobody makes one\n\n# no test makes one\n\n# missing\n# who calls it in goods itself: ask in the folder of that package\n";
+      Build.write_file "tessera.toml" toml;
       check "tessera show of a file" ~got:(match Show.answers ~keep:max_int ~disk:Build.disk ~file:(Some "src/shop.tes") [ "main" ] with _, text -> text) ~wanted:shop;
       check "who calls a function breaks if it gets another name" ~got:(match Callers_say.package "." with functions, places, wrong -> String.concat "\n" (Printf.sprintf "%d %d" functions places :: wrong)) ~wanted:"4 12";
       Build.write_file "src/other.tes" "# The name plus.\n\nuse(it: I64) → I64 ← \"plus\"\n";
@@ -149,6 +210,9 @@ let () = part __FILE__ ~side:"small ones" (fun () ->
       Build.write_file "src/other.tes" scores;
       says [ "Score" ] score;
       says [ "Day" ] day;
+      (* Directly behind a test. *)
+      says [ "isGood" ]
+        "# src/other.tes:8\nisGood(n: I64) → Bool ← n ≥ 0\n\n# called at 2 places\n# :2 Score: requires isGood(points)\n# :32 behind: behind() → Bool ← isGood(1)\n\n# no test calls it directly\n";
       says [ "caller" ] caller;
       check "names with two types in tessera show --json" ~got:(let text = answers ~json:true [ "twice" ] in List.nth (Str.split (Str.regexp_string "\"names\": ") text) 1 |> fun text -> String.sub text 0 (String.index text ']' + 1)) ~wanted:"[{\"name\": \"one\", \"type\": \"String\"}, {\"name\": \"x\", \"type\": \"I64\"}, {\"name\": \"x\", \"type\": \"String\"}]";
       check "who makes a value of a type breaks if it gets another field" ~got:(match Callers_say.package "." with _, _, wrong -> String.concat "\n" wrong) ~wanted:"";

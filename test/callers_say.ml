@@ -77,7 +77,7 @@ let check_one t item =
   let found = answer t item in
   let lib = List.filter_map (fun (file, own, (at : Syntax.pos)) -> if Option.fold ~none:false ~some:(fun file -> file ^ "/" ^ own = id) file then Some (at.file, at.line, at.col) else None) (offers_of t) in
   let own = (item.path, item.first, 1) in
-  let used = List.filter_map (fun one -> if one.id = id && not one.made then Some one.at else None) (Lazy.force t.references) in
+  let used = List.filter_map (fun one -> if one.id = id && not one.made then Some one.at else None) (references t) in
   (* The name stands above the rows of its test, not in them. *)
   let rows, code = List.partition (fun at -> match holder t at with Some { d = RowTest { name; _ }; file; _ } -> file = item.file && name = item.own | _ -> false) used in
   let headers = List.filter_map (fun at -> Option.map (fun (test : item) -> (test.path, test.first, 1)) (holder t at)) rows in
@@ -140,7 +140,7 @@ let check_type t item =
   let is_spread place = match Str.search_forward (Str.regexp "⟨[ \n]*\\.\\.") (text_at place) 0 with _ -> true | exception Not_found -> false in
   (* The mistake in a constant is said where that stands, and who uses it is not looked at any further. *)
   let bad_constants = List.filter_map (fun place -> match item_at place with Some ({ d = Constant _; _ } as other) -> Some (id_of other) | _ -> None) broken in
-  let stops_before place = List.exists (fun one -> List.mem one.id bad_constants && by t one.at = place) (Lazy.force t.references) in
+  let stops_before place = List.exists (fun one -> List.mem one.id bad_constants && by t one.at = place) (references t) in
   (* A pattern with these fields or this case, or a case behind `is`. *)
   let rec is_apart (p : Syntax.pattern) =
     match (p.p, item.d) with
@@ -201,6 +201,16 @@ let not_pasted t =
     List.concat (List.map2 (fun item d -> match differs item d with Some why -> [ Printf.sprintf "%s:%d %s cannot be pasted: %s" item.path item.first item.own why ] | None -> []) (Array.to_list source.items) wanted)
   in
   List.concat_map one t.files
+
+(* What show says of all names with nothing that is kept, and what is wrong with that if it is used. *)
+let when_kept file =
+  let _, t = load ~keep ~disk:Build.disk file in
+  let names = List.sort_uniq compare (List.concat_map (fun one -> Array.to_list (listed t one).names) t.files) in
+  let wanted = snd (said t ~all:true ~as_json:false ~file:None names) in
+  fun () ->
+    let found = snd (answers ~all:true ~keep:0 ~disk:Build.disk ~file:None names) in
+    let rec first a b = match (a, b) with a :: x, b :: y when a = b -> first x y | a, b -> "with what is kept: " ^ String.concat "\n" (List.take 5 b) ^ "\nand without: " ^ String.concat "\n" (List.take 5 a) in
+    if found = wanted then [] else [ first (String.split_on_char '\n' wanted) (String.split_on_char '\n' found) ]
 
 (* How many functions and places, and what is wrong. *)
 let package folder =

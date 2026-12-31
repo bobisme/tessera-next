@@ -190,5 +190,5 @@ src/effects.ml
 
 == the effects of a file are never cleaned up
 src/kept.ml
--- ("header" | "facts" | "effects" | "rest")
-++ ("header" | "facts" | "rest")
+-- ("header" | "facts" | "effects" | "rest" | "listed")
+++ ("header" | "facts" | "rest" | "listed")

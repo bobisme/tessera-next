@@ -35,6 +35,7 @@ val most_reached : int
 val last : (source * bool) list ref
 
 val program :
+  ?reuse:bool -> (* false: all is found out anew, and kept *)
   ?helpers:bool ->
   ?wanted:Reach.wanted ->
   ?on_call:(Proven.call -> unit) ->

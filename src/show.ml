@@ -1,7 +1,10 @@
 (* tessera show: what one needs to read, check and change a function, constant or type, without the files around it. All comes from the checked program: who calls it, and
    which type a value has, are not found by looking for words. ⟨at, why⟩ makes a Demand without saying so.
 
-   Every file of the package is asked, whichever program it belongs to. If some of them do not check, the others are checked without them, and `missing` says so. *)
+   Every file of the package is asked, whichever program it belongs to. If some of them do not check, the others are checked without them, and `missing` says so.
+
+   Of a large package only a few files are read and gone through: `listed` says of each which names stand in it. It is kept beside what the check has found out, under the same key.
+   A list only says where to look. What is shown comes from the files themselves, so a list with a name too many costs time and nothing else. *)
 
 open Syntax
 module T = Typed
@@ -118,16 +121,34 @@ let text_of source item ~from ~until =
 
 type reference = { id : string; made : bool (* a value of this type *); at : pos }
 
+(* What stands in one file, without the texts. *)
+module Listed = struct
+  type place = { line : int; col : int; first : int (* line of the definition around it, 0 if there is none *); in_test : bool }
+
+  type t = {
+    names : string array; (* its definitions but tests, Price.plus too, one behind the other as they stand there *)
+    types : (string * bool) list; (* its types: has it pub *)
+    mentions : (string * int) list; (* types in signatures and declarations, as they are written, and the number of the definition in `names` *)
+    used : (string * place list) list; (* functions and constants of the package, by their id *)
+    made : (string * place list) list; (* types of which it makes a value, by their id *)
+  }
+
+  let nothing = { names = [||]; types = []; mentions = []; used = []; made = [] }
+end
+
 type t = {
   folder : string;
-  sources : (string, source) Hashtbl.t; (* by the name of the file, markdown@target for one of another package *)
+  sources : (string, source Lazy.t) Hashtbl.t; (* by the name of the file, markdown@target for one of another package *)
+  listed : (string, Listed.t Lazy.t) Hashtbl.t; (* the same files *)
   files : string list; (* of the package itself *)
   names : (string, string) Hashtbl.t; (* from the path of a file to its name *)
   packages : (string * string) list; (* with their folders *)
   program : T.program option;
   dark : string list; (* the files that do not check, or use one that does not *)
   first_mistake : (pos * string) option;
-  references : reference list Lazy.t;
+  paths : (string, string) Hashtbl.t; (* and from its name to the path *)
+  pub_types : (string * string, string) Hashtbl.t Lazy.t; (* the file of a type with pub, by package and name *)
+  open_file : string -> unit; (* so that its functions stand in the program *)
 }
 
 exception Cannot of string
@@ -138,12 +159,12 @@ let all_files = "(all)" ^ Files.ending
 let name_in folder path = Filename.chop_suffix (String.sub path (String.length folder) (String.length path - String.length folder)) Files.ending
 
 (* Of the whole package as far as it checks. `keep` as in Files.program. *)
-let checked ~keep ~(disk : Build.disk) ~root files =
+let checked ~reuse ~keep ~on_files ~(disk : Build.disk) ~root files =
   let load also = Files.load ~keep ~disk ~also ~read:disk.read root "" in
   let folder = String.sub root 0 (String.length root - String.length (Filename.basename root)) in
   let rec go also dark first =
     let loaded = load also in
-    let result = if loaded.mistakes <> [] then Error loaded.mistakes else Check.program ~packages:loaded.packages ?rights:loaded.rights ~file:root loaded.sources in
+    let result = if loaded.mistakes <> [] then Error loaded.mistakes else Check.program ~reuse ~wanted:(Files on_files) ~packages:loaded.packages ?rights:loaded.rights ~file:root loaded.sources in
     loaded.keep_headers ();
     match result with
     | Ok program -> (Some program, loaded, dark, first)
@@ -179,7 +200,7 @@ let checked ~keep ~(disk : Build.disk) ~root files =
   in
   readable [] [] None files
 
-let references_of (program : T.program) =
+let references_of table (opened : Reach.opened) =
   let found = Hashtbl.create 1024 in
   let add id made at = Hashtbl.replace found { id = Types.without_mark id; made; at } () in
   let rec go (e : T.expr) =
@@ -187,138 +208,16 @@ let references_of (program : T.program) =
     | Global (id, _) | Constant id -> (
         add (Types.own_of_smaller id) false e.pos;
         (* Below its type the rule stands where a value is made, and Score.make(⟨points⟩) makes one too. *)
-        match Types.made_for program.types id with Some (key, _) -> add key true e.pos | None -> ())
+        match Types.made_for table id with Some (key, _) -> add key true e.pos | None -> ())
     | Case _ | Product _ -> ( match Types.look e.ty with Con (name, _) -> add name true e.pos | _ -> ())
     | _ -> ());
     List.iter go (T.children e)
   in
   let is_ours (pos : pos) = pos.file <> "library" in
-  Hashtbl.iter (fun _ (f : T.func) -> if is_ours f.at && Types.package_of f.id = "" then List.iter go (T.conditions f @ Option.to_list (T.the_body f))) program.functions;
-  Hashtbl.iter (fun id (e : T.expr) -> if is_ours e.pos && Types.package_of id = "" then go e) program.constants;
-  List.iter (fun test -> List.iter go (Places.code_of_test test)) program.tests;
+  List.iter (fun (f : T.func) -> if is_ours f.at then List.iter go (T.conditions f @ Option.to_list (T.the_body f))) opened.own;
+  List.iter (fun (_, (e : T.expr)) -> if is_ours e.pos then go e) opened.values;
+  List.iter (fun test -> List.iter go (Places.code_of_test test)) opened.tests;
   Hashtbl.fold (fun one () all -> if is_ours one.at then one :: all else all) found []
-
-(* The folder with the files of the package, and the one file that was named. *)
-let place_of file =
-  let is_package folder = Sys.file_exists (Filename.concat folder Manifest.file) in
-  match file with
-  | Some path when Sys.file_exists path && Sys.is_directory path ->
-      if is_package path then (Filename.concat path "src/", None) else raise (Cannot (path ^ ": this folder has no tessera.toml, so it is no package"))
-  | Some path -> (String.sub path 0 (String.length path - String.length (Filename.basename path)), Some path)
-  | None ->
-      let rec up folder left =
-        if is_package (if folder = "" then "." else folder) then if folder = "../" && Filename.basename (Sys.getcwd ()) = "src" then "" else folder ^ "src/"
-        else if left = 0 then raise (Cannot "there is no tessera.toml here or above, so say in which file: tessera show NAME FILE")
-        else up (folder ^ "../") (left - 1)
-      in
-      (up "" 12, None)
-
-let load ~keep ~(disk : Build.disk) file =
-  let folder, one = place_of file in
-  Option.iter (fun path -> match disk.read path with Ok _ -> () | Error why -> raise (Cannot why)) one;
-  let is_package = match Manifest.around ~read:disk.read folder with Package _ -> true | None_here _ -> false in
-  let names = Hashtbl.create 64 and sources = Hashtbl.create 64 in
-  let all = if is_package then List.map (fun name -> Filename.chop_suffix name Files.ending) (List.filter (fun name -> name.[0] <> '.') (disk.sources_in folder)) else [] in
-  let root = if is_package then folder ^ all_files else Option.get one in
-  let read path = match disk.read path with Ok text -> text | Error why -> raise (Cannot why) in
-  let program, (loaded : Files.loaded), dark, first_mistake =
-    if is_package then
-      let disk = { disk with read = (fun path -> if path = root then Ok "" else disk.read path) } in
-      checked ~keep ~disk ~root all
-    else
-      let loaded = Files.load ~keep ~disk ~read:disk.read root (read root) in
-      let result = if loaded.mistakes <> [] then Error loaded.mistakes else Check.program ~packages:loaded.packages ?rights:loaded.rights ~file:root loaded.sources in
-      loaded.keep_headers ();
-      match result with
-      | Ok program -> (Some program, loaded, [], None)
-      | Error mistakes -> (None, loaded, [ "" ], List.nth_opt mistakes 0)
-  in
-  let files = if is_package then all else [ "" ] in
-  let packages = List.map fst loaded.packages in
-  let add file path =
-    Hashtbl.replace names path file;
-    match disk.read path with
-    | Error _ -> ()
-    | Ok text ->
-        Hashtbl.replace sources file
-          (try source_of ~packages file path text with Mistake _ -> { nothing with lines = Array.of_list (String.split_on_char '\n' text) })
-  in
-  if is_package then List.iter (fun file -> add file (folder ^ file ^ Files.ending)) all else add "" root;
-  List.iter
-    (fun (package, inside) -> List.iter (fun name -> add (Types.in_package package (Filename.chop_suffix name Files.ending)) (inside ^ name)) (disk.sources_in inside))
-    loaded.packages;
-  let references = lazy (Option.fold ~none:[] ~some:references_of program) in
-  (Option.map (fun path -> if is_package then Filename.chop_suffix (Filename.basename path) Files.ending else "") one, { folder; sources; files; names; packages = loaded.packages; program; dark; first_mistake; references })
-
-(* What lib.tes says that the package offers: the file, the name and where. *)
-let offers_of t =
-  match Hashtbl.find_opt t.sources "lib" with
-  | None -> []
-  | Some source -> source.offers
-
-let source t file = Option.value ~default:nothing (Hashtbl.find_opt t.sources file)
-let item_of t id =
-  let file, own = Types.split_file id in
-  if own = "" then None else List.find_opt (fun item -> item.own = own) (Array.to_list (source t file).items)
-
-(* The definition around a place in the program. *)
-let holder t (at : pos) = Option.bind (Hashtbl.find_opt t.names at.file) (fun file -> around (source t file) at.line)
-
-(* As a file writes it: goal in its own, self.pages.goal in others, and a type alone. *)
-let title ~from item = if item.file = from then item.own else Scope.title (id_of item)
-
-(* ---- which one is meant ---- *)
-
-(* goal, pages.goal, self.pages.goal, State.demand, demand, scope.State.demand, markdown.parsed *)
-let find t ~file name =
-  let name = if String.starts_with ~prefix:"self." name then String.sub name 5 (String.length name - 5) else name in
-  let ours = List.concat_map (fun file -> List.filter (fun item -> item.own <> "") (Array.to_list (source t file).items)) t.files in
-  let exact = List.filter (fun item -> item.own = name) ours in
-  let with_file = List.filter (fun item -> item.file <> "" && (item.file ^ "." ^ item.own = name || id_of item = name)) ours in
-  let last item = snd (Common.split_name item.own) in
-  let below () = List.filter (fun item -> item.own <> name && last item = name) ours in
-  let of_package () =
-    match String.index_opt name '.' with
-    | Some i when List.mem_assoc (String.sub name 0 i) t.packages ->
-        let package = String.sub name 0 i and own = String.sub name (i + 1) (String.length name - i - 1) in
-        let offered file source all =
-          if Types.package_of (file ^ "/") = package && file <> "" then List.filter (fun item -> item.own = own && is_pub item) (Array.to_list source.items) @ all else all
-        in
-        Hashtbl.fold offered t.sources []
-    | _ -> []
-  in
-  let found = match exact @ with_file with [] -> ( match below () with [] -> of_package () | found -> found) | found -> found in
-  match List.filter (fun item -> Some item.file = file) found with [] -> found | here -> here
-
-let nearest t name =
-  let all = List.concat_map (fun file -> List.filter_map (fun item -> if item.own = "" then None else Some item.own) (Array.to_list (source t file).items)) t.files in
-  Nearest.of_ name (List.sort_uniq compare all)
-
-(* ---- what is said about one ---- *)
-
-type place = { path : string; line : int; by : string (* the definition in which it stands *); code : string }
-type near = { path : string; line : int; words : string }
-
-type answer = {
-  name : string;
-  path : string;
-  first : int;
-  last : int;
-  text : string;
-  bindings : (string * string) list;
-  calls : near list;
-  types : near list;
-  is_type : bool;
-  is_alias : bool; (* type Day ← I64[1..=7]: each number can be one, and nothing in the program says where it becomes one *)
-  functions : near list; (* below the type *)
-  offered : place option;
-  callers : place list;
-  named : near list; (* definitions with the type in their signature or declaration *)
-  makers : place list;
-  tests : place list;
-  unsure : bool; (* some files of the package do not check *)
-  missing : string list;
-}
 
 let rec typs (ty : typ) =
   match ty.t with
@@ -337,6 +236,219 @@ let typs_of_signature = function
   | Alias { target; _ } -> typs target
   | _ -> []
 
+let listed_of source path references =
+  let named = Array.of_list (List.filter (fun item -> item.own <> "") (Array.to_list source.items)) in
+  let around = Array.make (Array.length source.lines + 2) None in
+  Array.iteri
+    (fun i item ->
+      let until = if i + 1 < Array.length source.items then source.items.(i + 1).first - 1 else Array.length around - 1 in
+      for line = item.first to min until (Array.length around - 1) do around.(line) <- Some item done)
+    source.items;
+  let place (at : pos) =
+    let item = if at.line < Array.length around then around.(at.line) else None in
+    { Listed.line = at.line; col = at.col; first = Option.fold ~none:0 ~some:(fun item -> item.first) item; in_test = Option.fold ~none:false ~some:is_test item }
+  in
+  let by_id made =
+    let all = Hashtbl.create 64 in
+    (* What was copied from another file is in the list of that one. *)
+    List.iter (fun one -> if one.made = made && one.at.file = path then Hashtbl.replace all one.id (place one.at :: Option.value ~default:[] (Hashtbl.find_opt all one.id))) references;
+    List.sort compare (Hashtbl.fold (fun id places found -> (id, List.sort compare places) :: found) all [])
+  in
+  let mentions number item = List.map (fun name -> (name, number)) (List.sort_uniq compare (typs_of_signature item.d)) in
+  {
+    Listed.names = Array.map (fun item -> item.own) named;
+    types = List.filter_map (fun item -> if is_type item then Some (item.own, is_pub item) else None) (Array.to_list named);
+    mentions = List.concat (List.mapi mentions (Array.to_list named));
+    used = by_id false;
+    made = by_id true;
+  }
+
+(* The folder with the files of the package, and the one file that was named. *)
+let place_of file =
+  let is_package folder = Sys.file_exists (Filename.concat folder Manifest.file) in
+  match file with
+  | Some path when Sys.file_exists path && Sys.is_directory path ->
+      if is_package path then (Filename.concat path "src/", None) else raise (Cannot (path ^ ": this folder has no tessera.toml, so it is no package"))
+  | Some path -> (String.sub path 0 (String.length path - String.length (Filename.basename path)), Some path)
+  | None ->
+      let rec up folder left =
+        if is_package (if folder = "" then "." else folder) then if folder = "../" && Filename.basename (Sys.getcwd ()) = "src" then "" else folder ^ "src/"
+        else if left = 0 then raise (Cannot "there is no tessera.toml here or above, so say in which file: tessera show NAME FILE")
+        else up (folder ^ "../") (left - 1)
+      in
+      (up "" 12, None)
+
+let load ?(reuse = true) ~keep ~(disk : Build.disk) file =
+  let folder, one = place_of file in
+  Option.iter (fun path -> match disk.read path with Ok _ -> () | Error why -> raise (Cannot why)) one;
+  let is_package = match Manifest.around ~read:disk.read folder with Package _ -> true | None_here _ -> false in
+  let names = Hashtbl.create 64 and sources = Hashtbl.create 64 in
+  let all = if is_package then List.map (fun name -> Filename.chop_suffix name Files.ending) (List.filter (fun name -> name.[0] <> '.') (disk.sources_in folder)) else [] in
+  let root = if is_package then folder ^ all_files else Option.get one in
+  let read path = match disk.read path with Ok text -> text | Error why -> raise (Cannot why) in
+  (* The last one counts: a check that has lost something begins anew. *)
+  let files_now = ref { Reach.key_of = (fun _ -> None); open_file = (fun _ -> { own = []; values = []; tests = [] }) } in
+  let on_files found = files_now := found in
+  let program, (loaded : Files.loaded), dark, first_mistake =
+    if is_package then
+      let disk = { disk with read = (fun path -> if path = root then Ok "" else disk.read path) } in
+      checked ~reuse ~keep ~on_files ~disk ~root all
+    else
+      let loaded = Files.load ~keep ~disk ~read:disk.read root (read root) in
+      let result = if loaded.mistakes <> [] then Error loaded.mistakes else Check.program ~reuse ~wanted:(Files on_files) ~packages:loaded.packages ?rights:loaded.rights ~file:root loaded.sources in
+      loaded.keep_headers ();
+      match result with
+      | Ok program -> (Some program, loaded, [], None)
+      | Error mistakes -> (None, loaded, [ "" ], List.nth_opt mistakes 0)
+  in
+  let files = if is_package then all else [ "" ] in
+  let packages = List.map fst loaded.packages in
+  let listed = Hashtbl.create 64 and opened = Hashtbl.create 16 in
+  let is_dark = Hashtbl.create 8 in
+  List.iter (fun file -> Hashtbl.replace is_dark file ()) dark;
+  let open_file file =
+    match Hashtbl.find_opt opened file with
+    | Some found -> found
+    | None ->
+        let found = if program = None then { Reach.own = []; values = []; tests = [] } else !files_now.open_file file in
+        Hashtbl.replace opened file found;
+        found
+  in
+  let references file = match program with None -> [] | Some program -> references_of program.types (open_file file) in
+  let paths = Hashtbl.create 64 in
+  (* As the check has read them: a file can be another one by now, and a list of that must not be kept under the key of this one. *)
+  let texts = Hashtbl.create 64 in
+  List.iter (fun (path, text) -> Hashtbl.replace texts path text) loaded.texts;
+  let text_of path = match Hashtbl.find_opt texts path with Some text -> Ok text | None -> disk.read path in
+  let add file path =
+    Hashtbl.replace names path file;
+    Hashtbl.replace paths file path;
+    let source =
+      lazy
+        (match text_of path with
+        | Error _ -> nothing
+        | Ok text -> ( try source_of ~packages file path text with Mistake _ -> { nothing with lines = Array.of_list (String.split_on_char '\n' text) }))
+    in
+    Hashtbl.replace sources file source;
+    let list () =
+      (* Of another package only what stands there counts, and not whom it calls. *)
+      let is_ours = Types.package_of (file ^ "/") = "" in
+      let make () = listed_of (Lazy.force source) path (if is_ours then references file else []) in
+      match if program = None || Hashtbl.mem is_dark file then None else !files_now.key_of file with
+      | None -> make ()
+      | Some key -> (
+          match Kept.read_listed key with
+          | Some text -> (Marshal.from_string text 0 : Listed.t)
+          | None ->
+              let found = make () in
+              Kept.save_listed key (Marshal.to_string found [ Marshal.No_sharing ]);
+              found)
+    in
+    Hashtbl.replace listed file (Lazy.from_fun list)
+  in
+  if is_package then List.iter (fun file -> add file (folder ^ file ^ Files.ending)) all else add "" root;
+  List.iter
+    (fun (package, inside) -> List.iter (fun name -> add (Types.in_package package (Filename.chop_suffix name Files.ending)) (inside ^ name)) (disk.sources_in inside))
+    loaded.packages;
+  let pub_types =
+    lazy
+      (let all = Hashtbl.create 64 in
+       let add file (list : Listed.t Lazy.t) = List.iter (fun (name, pub) -> let key = (Types.package_of (file ^ "/"), name) in
+         (* Two with one name are a mistake: the first file counts. *)
+         if pub && Option.fold ~none:true ~some:(fun other -> file < other) (Hashtbl.find_opt all key) then Hashtbl.replace all key file) (Lazy.force list).types in
+       Hashtbl.iter add listed;
+       all)
+  in
+  ( Option.map (fun path -> if is_package then Filename.chop_suffix (Filename.basename path) Files.ending else "") one,
+    { folder; sources; listed; files; names; packages = loaded.packages; program; dark; first_mistake; paths; pub_types; open_file = (fun file -> ignore (open_file file)) } )
+
+(* What lib.tes says that the package offers: the file, the name and where. *)
+let offers_of t =
+  match Hashtbl.find_opt t.sources "lib" with
+  | None -> []
+  | Some source -> (Lazy.force source).offers
+
+let source t file = match Hashtbl.find_opt t.sources file with Some source -> Lazy.force source | None -> nothing
+let listed t file = match Hashtbl.find_opt t.listed file with Some listed -> Lazy.force listed | None -> Listed.nothing
+let item_of t id =
+  let file, own = Types.split_file id in
+  if own = "" then None else List.find_opt (fun item -> item.own = own) (Array.to_list (source t file).items)
+
+(* The definition around a place in the program. *)
+let holder t (at : pos) = Option.bind (Hashtbl.find_opt t.names at.file) (fun file -> around (source t file) at.line)
+
+(* As a file writes it: goal in its own, self.pages.goal in others, and a type alone. *)
+let title ~from item = if item.file = from then item.own else Scope.title (id_of item)
+
+(* ---- which one is meant ---- *)
+
+(* goal, pages.goal, self.pages.goal, State.demand, demand, scope.State.demand, markdown.parsed *)
+type found = { in_file : string; name : string; number : int (* of the definitions with a name in this file *) }
+
+(* From the lists alone: a name can stand in all files. *)
+let found t ~file name =
+  let name = if String.starts_with ~prefix:"self." name then String.sub name 5 (String.length name - 5) else name in
+  let last own = snd (Common.split_name own) in
+  let all_in file is_one = List.filter (fun one -> is_one one.name) (List.mapi (fun number own -> { in_file = file; name = own; number }) (Array.to_list (listed t file).names)) in
+  let ours is_one = List.concat_map (fun file -> all_in file (is_one file)) t.files in
+  let exact _ own = own = name in
+  let with_file file =
+    let front = String.length file + 1 in
+    if file <> "" && String.starts_with ~prefix:file name && String.length name > front then
+      let behind = String.sub name front (String.length name - front) in
+      match name.[front - 1] with '.' | '/' -> fun own -> own = behind | _ -> fun _ -> false
+    else fun _ -> false
+  in
+  let below _ own = String.ends_with ~suffix:name own && own <> name && last own = name in
+  let of_package () =
+    match String.index_opt name '.' with
+    | Some i when List.mem_assoc (String.sub name 0 i) t.packages ->
+        let package = String.sub name 0 i and own = String.sub name (i + 1) (String.length name - i - 1) in
+        let files = Hashtbl.fold (fun file _ all -> if Types.package_of (file ^ "/") = package && file <> "" then file :: all else all) t.listed [] in
+        List.concat_map (fun file -> all_in file (( = ) own)) files
+    | _ -> []
+  in
+  let found = match ours exact @ ours with_file with [] -> ( match ours below with [] -> of_package () | found -> found) | found -> found in
+  match List.filter (fun one -> Some one.in_file = file) found with [] -> found | here -> here
+
+(* None: another package has it without pub, or somebody has changed the file meanwhile. *)
+let item_found t one =
+  let named = List.filter (fun item -> item.own <> "") (Array.to_list (source t one.in_file).items) in
+  match List.nth_opt named one.number with Some item when item.own = one.name && (Types.package_of (one.in_file ^ "/") = "" || is_pub item) -> Some item | _ -> None
+
+let find t ~file name = List.filter_map (item_found t) (found t ~file name)
+
+let nearest t name =
+  let all = List.concat_map (fun file -> Array.to_list (listed t file).names) t.files in
+  Nearest.of_ name (List.sort_uniq compare all)
+
+(* ---- what is said about one ---- *)
+
+(* What needs the text of a file is worked out only if it is shown: a name can stand in all files, and five places are shown. *)
+type place = { path : string; line : int; by : string Lazy.t (* the definition in which it stands *); code : string Lazy.t }
+type near = { path : string; line : int; words : string }
+
+type answer = {
+  name : string;
+  path : string;
+  first : int;
+  last : int;
+  text : string;
+  bindings : (string * string) list;
+  calls : near list;
+  types : near list;
+  is_type : bool;
+  is_alias : bool; (* type Day ← I64[1..=7]: each number can be one, and nothing in the program says where it becomes one *)
+  functions : near list; (* below the type *)
+  offered : place option;
+  callers : place list;
+  named : near Lazy.t list; (* definitions with the type in their signature or declaration *)
+  makers : place list;
+  tests : place list;
+  unsure : bool; (* some files of the package do not check *)
+  missing : string list;
+}
+
 let rec inside (e : expr) = e :: List.concat_map inside (inner e)
 let body_of = function Function { body; _ } -> inside body | Constant { value; _ } -> inside value | _ -> []
 
@@ -354,19 +466,16 @@ let typs_of_body d =
 let unique all = List.rev (List.fold_left (fun found one -> if List.mem one found then found else one :: found) [] all)
 
 (* Only one type with pub has this name in the package, and one without is known in its file alone. *)
-let type_named t ~from name =
-  let is_it item = is_type item && item.own = name in
+let type_id t ~from name =
   match String.index_opt name '.' with
-  | Some _ -> List.find_opt is_type (find t ~file:None name)
+  | Some _ -> Option.map id_of (List.find_opt is_type (find t ~file:None name))
   | None ->
       if String.length name = 0 || not (Spelling.is_upper name.[0]) then None
       else
-        let own = Array.to_list (source t from).items in
-        let package = Types.package_of (from ^ "/") in
-        let others () =
-          Hashtbl.fold (fun file source found -> if found = None && Types.package_of (file ^ "/") = package then List.find_opt (fun item -> is_it item && is_pub item) (Array.to_list source.items) else found) t.sources None
-        in
-        match List.find_opt is_it own with Some _ as found -> found | None -> others ()
+        let file = if List.mem_assoc name (listed t from).types then Some from else Hashtbl.find_opt (Lazy.force t.pub_types) (Types.package_of (from ^ "/"), name) in
+        Option.map (fun file -> if file = "" then name else file ^ "/" ^ name) file
+
+let type_named t ~from name = Option.bind (type_id t ~from name) (item_of t)
 
 (* The declaration alone, without what stands below the type. *)
 let last_of_type t item =
@@ -430,9 +539,28 @@ let bindings_of (f : T.expr list) d =
   unique (List.rev !found)
 
 let place_here t (at : pos) =
-  let by = Option.fold ~none:"" ~some:(fun item -> if is_test item then String.trim (line_of (source t item.file) item.first) else item.own) (holder t at) in
-  let code = match Hashtbl.find_opt t.names at.file with Some file -> String.trim (line_of (source t file) at.line) | None -> "" in
+  let holder = lazy (holder t at) in
+  let by = lazy (Option.fold ~none:"" ~some:(fun item -> if is_test item then String.trim (line_of (source t item.file) item.first) else item.own) (Lazy.force holder)) in
+  let code = lazy (match Hashtbl.find_opt t.names at.file with Some file -> String.trim (line_of (source t file) at.line) | None -> "") in
   { path = at.file; line = at.line; by; code }
+
+(* For the test: all that is in the lists. *)
+let references t =
+  let one file =
+    let listed = listed t file and path = Hashtbl.find t.paths file in
+    let all made = List.concat_map (fun (id, places) -> List.map (fun (one : Listed.place) -> { id; made; at = { file = path; line = one.line; col = one.col } }) places) in
+    all false listed.used @ all true listed.made
+  in
+  List.concat_map one t.files
+
+(* All places with this id, and whether each is in a test. *)
+let uses_of t ~made id =
+  let one file =
+    let listed = listed t file and path = Hashtbl.find t.paths file in
+    let places = Option.value ~default:[] (List.assoc_opt id (if made then listed.made else listed.used)) in
+    List.map (fun (one : Listed.place) -> ({ file = path; line = one.line; col = one.col }, one)) places
+  in
+  List.concat_map one t.files
 
 let in_order (all : place list) = List.sort_uniq (fun (a : place) (b : place) -> compare (a.path, a.line) (b.path, b.line)) all
 
@@ -474,19 +602,20 @@ let answer t item =
   let last, text = text_of_item t item in
   let is_dark = t.program = None || List.mem item.file t.dark in
   let ours = Types.package_of (item.file ^ "/") = "" in
-  let references = Lazy.force t.references in
   let is_inside (at : pos) = at.file = item.path && at.line >= item.first && at.line <= item.last in
   let code =
     match t.program with
     | None -> []
     | Some program -> (
+        t.open_file item.file;
         match Hashtbl.find_opt program.functions id with
         | Some f -> T.conditions f @ Option.to_list (T.the_body f)
         | None -> Option.to_list (Hashtbl.find_opt program.constants id))
   in
   let asked, made =
     if not is_dark then
-      let own = references_of { (Option.get t.program) with functions = Hashtbl.create 1; constants = Hashtbl.create 1; tests = [ Block { name = ""; body = List.map (fun e -> T.Assert (e, e.T.pos)) code } ] } in
+      let test = T.Block { name = ""; body = List.map (fun e -> T.Assert (e, e.T.pos)) code } in
+      let own = references_of (Option.get t.program).types { own = []; values = []; tests = [ test ] } in
       let own = List.sort (fun a b -> compare (a.at.line, a.at.col) (b.at.line, b.at.col)) (List.filter (fun one -> is_inside one.at) own) in
       (List.filter_map (fun one -> if one.made then None else item_of t one.id) own, List.filter_map (fun one -> if one.made then item_of t one.id else None) own)
     else
@@ -516,15 +645,20 @@ let answer t item =
   let calls = unique (List.filter (fun other -> is_other other && not (is_type other)) asked) in
   let said = List.filter_map (type_named t ~from) (typs_of_signature item.d @ typs_of_body item.d) in
   let types = unique (List.filter (fun other -> is_other other && is_type other) (said @ made)) in
-  let used = List.filter (fun one -> one.id = id && one.made = is_type item && not (is_type item && is_inside one.at)) references in
-  let in_test (at : pos) = Option.fold ~none:false ~some:is_test (holder t at) in
-  let tests, uses = List.partition in_test (List.map (fun (one : reference) -> one.at) used) in
-  let of_test at = Option.map (fun (test : item) -> place_here t { at with line = test.first }) (holder t at) in
+  let used = List.filter (fun (at, _) -> not (is_type item && is_inside at)) (uses_of t ~made:(is_type item) id) in
+  let tests, uses = List.partition (fun (_, (one : Listed.place)) -> one.in_test) used in
   let named =
     if not (is_type item) then []
     else
-      let mentions other = is_other other && List.exists (fun name -> snd (Common.split_name name) = item.own && Option.fold ~none:false ~some:(fun found -> id_of found = id) (type_named t ~from:other.file name)) (typs_of_signature other.d) in
-      List.concat_map (fun file -> List.filter mentions (Array.to_list (source t file).items)) t.files
+      let in_file file =
+        let listed = listed t file in
+        let is_it (name, number) =
+          snd (Common.split_name name) = item.own && (not (file = item.file && listed.names.(number) = item.own)) && type_id t ~from:file name = Some id
+        in
+        let numbers = List.sort_uniq compare (List.filter_map (fun one -> if is_it one then Some (snd one) else None) listed.mentions) in
+        List.map (fun number -> (file, { in_file = file; name = listed.names.(number); number })) numbers
+      in
+      List.concat_map in_file t.files
   in
   (* pub type Later ← … | Meets(Demand) *)
   let near_named other =
@@ -537,7 +671,8 @@ let answer t item =
       { path = other.path; line = n; words = (if n = other.first then line n else line other.first ^ " … " ^ line n) }
   in
   let offered =
-    if ours && item.file = "lib" && is_pub item then Some { path = item.path; line = item.first; by = ""; code = String.trim (line_of (source t item.file) item.first) }
+    if ours && item.file = "lib" && is_pub item then Some { path = item.path; line = item.first; by = lazy ""; code = lazy (String.trim (line_of (source t item.file) item.first)) }
+    else if not ours then None
     else
       List.find_map (fun (file, name, (at : pos)) -> if (match file with Some file -> file ^ "/" ^ name = id | None -> is_type item && is_pub item && name = item.own) then Some (place_here t at) else None) (offers_of t)
   in
@@ -559,10 +694,10 @@ let answer t item =
     is_alias = (match item.d with Alias _ -> true | _ -> false);
     functions = List.map (near t ~from) functions;
     offered;
-    callers = (if is_type item then [] else in_order (List.map (place_here t) uses));
-    named = List.map near_named named;
-    makers = (if is_type item then in_order (List.map (place_here t) uses) else []);
-    tests = in_order (List.filter_map of_test tests);
+    callers = (if is_type item then [] else in_order (List.map (fun (at, _) -> place_here t at) uses));
+    named = List.map (fun (file, one) -> lazy (match item_found t one with Some other -> near_named other | None -> { path = Hashtbl.find t.paths file; line = 1; words = one.name })) named;
+    makers = (if is_type item then in_order (List.map (fun (at, _) -> place_here t at) uses) else []);
+    tests = in_order (List.map (fun ((at : pos), (one : Listed.place)) -> place_here t { at with line = one.first }) tests);
     unsure = t.first_mistake <> None;
     missing;
   }
@@ -593,11 +728,12 @@ let show ?(all = false) answer =
           (String.concat ", " (name :: List.map fst same) ^ ": " ^ ty) :: grouped rest
     in
     line "\n# types of names\n# %s" (String.concat "; " (grouped answer.bindings)));
-  let near_list title most (list : near list) =
+  let near_list title most (list : near Lazy.t list) =
     if list <> [] then (
       line "\n# %s%s" title (more most list);
       List.iter
-        (fun (one : near) ->
+        (fun one ->
+          let one : near = Lazy.force one in
           match String.split_on_char '\n' one.words with
           | [] -> ()
           | first :: rest ->
@@ -607,11 +743,12 @@ let show ?(all = false) answer =
   in
   let place_list title most (list : place list) =
     line "\n# %s%s" title (more most list);
-    List.iter (fun (one : place) -> line "# %s %s: %s" (where one.path one.line) one.by one.code) (cut most list)
+    List.iter (fun (one : place) -> line "# %s %s: %s" (where one.path one.line) (Lazy.force one.by) (Lazy.force one.code)) (cut most list)
   in
-  near_list "calls" many answer.calls;
-  near_list "types" many answer.types;
-  near_list "functions below it" many answer.functions;
+  let given = List.map Lazy.from_val in
+  near_list "calls" many (given answer.calls);
+  near_list "types" many (given answer.types);
+  near_list "functions below it" many (given answer.functions);
   if answer.is_type then (
     if answer.named <> [] then near_list (Printf.sprintf "in the signature or declaration of %d" (List.length answer.named)) few answer.named;
     if answer.is_alias then line "\n# where a value becomes one is not known: it is a name for the type behind the ←"
@@ -623,7 +760,7 @@ let show ?(all = false) answer =
   | [] -> line "\n# no test %s%s" (if answer.is_type then "makes one" else "calls it directly") where_unsure
   | tests ->
       line "\n# tests%s" (more few tests);
-      List.iter (fun (one : place) -> line "# %s %s" (where one.path one.line) one.by) (cut few tests));
+      List.iter (fun (one : place) -> line "# %s %s" (where one.path one.line) (Lazy.force one.by)) (cut few tests));
   Buffer.add_string out (below_missing answer.missing);
   Buffer.contents out
 
@@ -634,8 +771,8 @@ let json ?(all = false) answer =
   let some most one list' = record [ ("count", string_of_int (List.length list')); ("shown", list one (if all then list' else List.take most list')) ] in
   let at path line = [ ("file", text path); ("line", string_of_int line) ] in
   let near (one : near) = record (at one.path one.line @ [ ("text", text one.words) ]) in
-  let place (one : place) = record (at one.path one.line @ [ ("in", text one.by); ("text", text one.code) ]) in
-  let test (one : place) = record (at one.path one.line @ [ ("test", text one.by) ]) in
+  let place (one : place) = record (at one.path one.line @ [ ("in", text (Lazy.force one.by)); ("text", text (Lazy.force one.code)) ]) in
+  let test (one : place) = record (at one.path one.line @ [ ("test", text (Lazy.force one.by)) ]) in
   record
     ([ ("name", text answer.name); ("kind", text (if answer.is_type then "type" else "value")) ]
     @ at answer.path answer.first
@@ -646,14 +783,27 @@ let json ?(all = false) answer =
         ("calls", some many near answer.calls);
         ("types", some many near answer.types);
       ]
-    @ (if answer.is_type then [ ("functions", some many near answer.functions); ("named", some few near answer.named); ("made", if answer.is_alias then "null" else some few place answer.makers) ] else [ ("callers", some few place answer.callers) ])
+    @ (if answer.is_type then [ ("functions", some many near answer.functions); ("named", some few (fun one -> near (Lazy.force one)) answer.named); ("made", if answer.is_alias then "null" else some few place answer.makers) ] else [ ("callers", some few place answer.callers) ])
     @ [ ("offered", Option.fold ~none:"null" ~some:place answer.offered); ("tests", some few test answer.tests); ("missing", list (fun one -> text one) answer.missing) ])
 
 (* All names that were asked for, and whether each was found. *)
-let answers ?(all = false) ?json:(as_json = false) ~keep ~disk ~file names =
-  let file, t = load ~keep ~disk file in
+let rec answers ?(all = false) ?json:(as_json = false) ~keep ~disk ~file names =
+  (* Another process can clean up what is kept, at any time. *)
+  let now reuse = answers_now ~reuse ~all ~as_json ~keep ~disk ~file names in
+  try now true with Kept.Lost -> now false
+
+and answers_now ~reuse ~all ~as_json ~keep ~disk ~file names =
+  let file, t = load ~reuse ~keep ~disk file in
+  said t ~all ~as_json ~file names
+
+and said t ~all ~as_json ~file names =
   let one name =
-    match find t ~file name with
+    let found = found t ~file name in
+    let is_ours one = Types.package_of (one.in_file ^ "/") = "" in
+    (* What another package has without pub does not count, so of that all have to be looked at. *)
+    let found = if List.for_all is_ours found then found else List.filter (fun one -> item_found t one <> None) found in
+    let count = List.length found in
+    match List.filter_map (item_found t) (if all then found else List.take many found) with
     | [ item ] -> let found = answer t item in (true, if as_json then json ~all found else show ~all found)
     | [] ->
         let hidden = unknown t name in
@@ -664,17 +814,16 @@ let answers ?(all = false) ?json:(as_json = false) ~keep ~disk ~file names =
         in
         let why = Printf.sprintf "there is no %s in %s%s" name (if t.folder = "" then "this folder" else t.folder) near in
         (false, if as_json then Printf.sprintf "{\"name\": %s, \"missing\": [%s]}" (Syntax.quoted name) (String.concat ", " (List.map (fun one -> Syntax.quoted one) (why :: hidden))) else "# " ^ why ^ "\n" ^ below_missing hidden)
-    | several ->
+    | words ->
         let in_full item = if item.file = "" then item.own else item.file ^ "." ^ item.own in
         let hidden = unknown t name in
-        let words = if all then several else List.take many several in
         if as_json then
           let one item = let found = near t ~from:item.file item in Printf.sprintf "{\"name\": %s, \"file\": %s, \"line\": %d, \"text\": %s}" (Syntax.quoted (in_full item)) (Syntax.quoted item.path) item.first (Syntax.quoted found.words) in
-          (true, Printf.sprintf "{\"name\": %s, \"several\": {\"count\": %d, \"shown\": [%s]}, \"missing\": [%s]}" (Syntax.quoted name) (List.length several) (String.concat ", " (List.map one words)) (String.concat ", " (List.map (fun one -> Syntax.quoted one) hidden)))
+          (true, Printf.sprintf "{\"name\": %s, \"several\": {\"count\": %d, \"shown\": [%s]}, \"missing\": [%s]}" (Syntax.quoted name) count (String.concat ", " (List.map one words)) (String.concat ", " (List.map (fun one -> Syntax.quoted one) hidden)))
         else
           let one item = Printf.sprintf "%s  # tessera show %s, %s:%d" (near t ~from:item.file item).words (in_full item) item.path item.first in
-          let more = if List.length words < List.length several then Printf.sprintf ", %d shown; all: --all" (List.length words) else "" in
-          (true, Printf.sprintf "# %s stands for %d%s\n%s\n" name (List.length several) more (String.concat "\n" (List.map one words) ) ^ below_missing hidden)
+          let more = if List.length words < count then Printf.sprintf ", %d shown; all: --all" (List.length words) else "" in
+          (true, Printf.sprintf "# %s stands for %d%s\n%s\n" name count more (String.concat "\n" (List.map one words) ) ^ below_missing hidden)
   in
   let found = List.map one names in
   (List.for_all fst found, if as_json then "[" ^ String.concat ",\n" (List.map snd found) ^ "]\n" else String.concat "\n" (List.map snd found))
