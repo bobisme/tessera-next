@@ -6,6 +6,7 @@
 # A table with more than one currency is refused, since its amounts cannot be added up.
 
 use std.cli
+use std.csv
 use std.date (Date)
 use std.fs
 use std.io
@@ -37,76 +38,23 @@ rounded(a: I64, b: I64) → I64
 
 isNumber(text: String) → Bool ← text ≠ "" ∧ all(toRunes(text), isDigit)
 
-# A table with commas. `(Array Order).fromCsv(text)` will do all of this (bn-m68s).
-
-## line: where it starts in the file, the header is line 1.
-type Row ← ⟨line: I64, cells: Array String⟩
-
-## Where the reader is: outside of quotes, inside, or behind a quote that ends them, unless another one follows. Broken: something else stood there,
-## and nothing behind it is read.
-type Quotes ← Outside | Inside | Behind | Broken
-type Reader ← ⟨rows: Array Row, cells: Array String, cell: Array Rune, quotes: Quotes, line: I64, start: I64⟩
-
-endCell(r: Reader) → Reader ← ⟨..r, cells: [..r.cells, String.from(r.cell)], cell: [], quotes: Quotes.Outside⟩
-
-## A line without anything but blanks is no row.
-endRow(r: Reader) → Reader ←
-  isBlankLine ← isEmpty(r.cells) ∧ all(r.cell, isSpace) ∧ r.quotes = Quotes.Outside
-  r ← endCell(r)
-  rows ← if isBlankLine then r.rows else [..r.rows, ⟨line: r.start, cells: r.cells⟩]
-  ⟨..r, rows, cells: [], line: r.line + 1, start: r.line + 1⟩
-
-readRune(r: Reader, rune: Rune) → Reader ← match (r.quotes, rune)
-  (Broken, _) → r
-  (Inside, '"') → ⟨..r, quotes: Quotes.Behind⟩
-  (Inside, '\n') → ⟨..r, cell: [..r.cell, rune], line: r.line + 1⟩
-  (Inside, _) → ⟨..r, cell: [..r.cell, rune]⟩
-  (Behind, '"') → ⟨..r, cell: [..r.cell, rune], quotes: Quotes.Inside⟩
-  (Outside, '"') if isEmpty(r.cell) → ⟨..r, quotes: Quotes.Inside⟩
-  (_, ',') → endCell(r)
-  (_, '\n') → endRow(r)
-  (Outside, _) → ⟨..r, cell: [..r.cell, rune]⟩
-  (Behind, _) → ⟨..r, quotes: Quotes.Broken⟩
-
-## What spreadsheets write in front of a file: a mark that is no part of the text.
-mark ← String.from([must(Rune.fromCodePoint(65279))])
-
-## Lines end with \n, \r\n or, from old programs, \r. In a cell each becomes a \n.
-plainLines(text: String) → String ← replace(replace(text, "\r\n", "\n"), "\r", "\n")
-
-readRows(text: String) → Result (Array Row) String ←
-  start: Reader ← ⟨rows: [], cells: [], cell: [], quotes: Quotes.Outside, line: 1, start: 1⟩
-  last ← fold(toRunes(plainLines(removePrefix(text, mark))), start, readRune)
-  match last.quotes
-    Inside → Err(f"line {last.start}: a quote is never closed")
-    Broken → Err(f"line {last.line}: something stands behind a closing quote")
-    Outside | Behind → Ok(endRow(last).rows)
-
 # What the table contains
 
 ## The cells that the report needs. All other columns are ignored. line: where it starts in the file.
 type Order ← ⟨line: I64, day: Date, city: String, amount: Cents, currency: String, rep: String, returned: Option Date⟩
 
-## The places of their columns.
-type Columns ← ⟨day: I64, city: I64, amount: I64, currency: I64, rep: I64, returned: I64⟩
+columns ← ["day", "city", "amount", "currency", "rep", "returned"]
 
-columnsOf(header: Array String) → Result Columns String ←
-  place(name: String) → Result I64 String ←
-    guard count(header, one ↦ one = name) ≤ 1 else Err(f"there are two columns {name}")
-    okOr(indexOf(header, name), f"there is no column {name}")
-  Ok(⟨day: place("day")?, city: place("city")?, amount: place("amount")?, currency: place("currency")?, rep: place("rep")?, returned: place("returned")?⟩)
-
-orderOf(row: Row, columns: Columns) → Result Order String ←
-  at(place: I64) → String ← trim(row.cells[place])
-  day ← context(Date.parse(at(columns.day)), "day")?
-  city ← notBlank(at(columns.city), "city")?
-  amount ← context(Cents.parse(at(columns.amount)), "amount")?
-  currency ← notBlank(at(columns.currency), "currency")?
-  rep ← notBlank(at(columns.rep), "rep")?
-  returned ← match at(columns.returned)
-    "" → None
-    text → Some(context(Date.parse(text), "returned")?)
-  Ok(⟨line: row.line, day, city, amount, currency, rep, returned⟩)
+orderOf(row: csv.Row) → Result Order String ← match map(row.cells, trim)
+  [day, city, amount, currency, rep, returned] →
+    day ← context(Date.parse(day), "day")?
+    city ← notBlank(city, "city")?
+    amount ← context(Cents.parse(amount), "amount")?
+    currency ← notBlank(currency, "currency")?
+    rep ← notBlank(rep, "rep")?
+    returned ← if returned = "" then None else Some(context(Date.parse(returned), "returned")?)
+    Ok(⟨line: row.line, day, city, amount, currency, rep, returned⟩)
+  _ → impossible("a row has the cells of the six columns")
 
 notBlank(text: String, name: String) → Result String String ← if text = "" then Err(f"{name}: is empty") else Ok(text)
 
@@ -118,15 +66,10 @@ sameCurrency(orders: Array Order) → Result (Array Order) String ← match orde
     None → Ok(orders)
 
 ## A broken cell, or another currency, is an error in every line, also of another month or an order that was sent back.
-parseTable(text: String) → Result (Array Order) String ← match readRows(text)?
-  [] → Err("the table is empty")
-  [header, ..rows] →
-    columns ← columnsOf(map(header.cells, trim))?
-    width ← length(header.cells)
-    orders ← tryMap(rows, row ↦
-      guard length(row.cells) = width else Err(f"line {row.line}: {length(row.cells)} cells, but {width} columns")
-      context(orderOf(row, columns), f"line {row.line}"))?
-    sameCurrency(orders)
+parseTable(text: String) → Result (Array Order) String ←
+  rows ← mapErr(csv.read(text, columns), why ↦ f"{why}")?
+  orders ← tryMap(rows, row ↦ context(orderOf(row), f"line {row.line}"))?
+  sameCurrency(orders)
 
 # The orders of a month
 
@@ -317,16 +260,6 @@ test Cents.parse
   "5." ⇒ Err("\"5.\" is no amount with at most two decimals")
   "" ⇒ Err("\"\" is no amount with at most two decimals")
 
-test readRows
-  "quotes": "a,\"b, \"\"c\"\"\",d" ⇒ Ok([⟨line: 1, cells: ["a", "b, \"c\"", "d"]⟩])
-  "a cell of two lines": "\"a\nb\",c\r\nd,\n" ⇒ Ok([⟨line: 1, cells: ["a\nb", "c"]⟩, ⟨line: 3, cells: ["d", ""]⟩])
-  "old line ends": "a\rb" ⇒ Ok([⟨line: 1, cells: ["a"]⟩, ⟨line: 2, cells: ["b"]⟩])
-  "a mark in front": f"{mark}\"a\",b" ⇒ Ok([⟨line: 1, cells: ["a", "b"]⟩])
-  "behind a quote": "a\n\"80\"5\nb" ⇒ Err("line 2: something stands behind a closing quote")
-  "a line of blanks": "a\n  \nb" ⇒ Ok([⟨line: 1, cells: ["a"]⟩, ⟨line: 3, cells: ["b"]⟩])
-  "blank lines": "\na\n\n" ⇒ Ok([⟨line: 2, cells: ["a"]⟩])
-  "no end": "a\n\"b" ⇒ Err("line 2: a quote is never closed")
-
 ## What is said about this row as the third line of a table.
 said(row: String) → String ← match parseTable(f"{firstLine}\n1001,2026-03-02,Bergen,120.50,EUR,ida,,\n{row}")
   Ok(_) → "good"
@@ -341,32 +274,26 @@ test said
   "1002,2026-03-02,Oslo,80,NOK,tom,," ⇒ "line 3: currency: NOK, but EUR in line 2; amounts in two currencies cannot be added up"
   "\n1002,2026-04-02,Oslo,80,NOK,tom,2026-04-03," ⇒ "line 4: currency: NOK, but EUR in line 2; amounts in two currencies cannot be added up"
   "1002,2026-03-02,Oslo,80, EUR ,tom,," ⇒ "good"
-  "1002,2026-03-02,Oslo" ⇒ "line 3: 3 cells, but 8 columns"
-  "1002,2026-03-02,Oslo,80,EUR,tom,,,," ⇒ "line 3: 10 cells, but 8 columns"
+  "1002,2026-03-02,Oslo" ⇒ "line 3: the header has 8 cells, this row 3"
+  "1002,2026-03-02,Oslo,80,EUR,tom,,,," ⇒ "line 3: the header has 8 cells, this row 10"
 
 test "days that do not exist, in the third line"
   assert startsWith(said("1002,2026-02-30,Oslo,80,EUR,tom,,"), "line 3: day: ")
   assert startsWith(said("1002,2026-03-02,Oslo,80,EUR,tom,yes,"), "line 3: returned: ")
 
 test parseTable
-  "no column": "day,city,amount,currency,rep\n2026-03-02,Oslo,80,EUR,tom" ⇒ Err("there is no column returned")
-  "no currency": "day,city,amount,rep,returned\n2026-03-02,Oslo,80,tom," ⇒ Err("there is no column currency")
+  "no column": "day,city,amount,currency,rep\n2026-03-02,Oslo,80,EUR,tom" ⇒ Err("line 1: there is no column returned, only day, city, amount, currency, rep")
+  "no currency": "day,city,amount,rep,returned\n2026-03-02,Oslo,80,tom," ⇒ Err("line 1: there is no column currency, only day, city, amount, rep, returned")
   "the first order further down": "day,city,amount,currency,rep,returned\n\n\n2026-03-02,Oslo,80,EUR,tom,\n2026-03-02,Oslo,80,NOK,tom,"
     ⇒ Err("line 5: currency: NOK, but EUR in line 4; amounts in two currencies cannot be added up")
-  "a column twice": "day,city,amount,currency,rep,returned,amount\n" ⇒ Err("there are two columns amount")
-  "nothing": "" ⇒ Err("the table is empty")
+  "a column twice": "day,city,amount,currency,rep,returned,amount\n" ⇒ Err("line 1: there are 2 columns amount")
+  "nothing": "" ⇒ Err("line 1: the table is empty")
 
 places ← [..shops, elsewhere]
 
 property "an amount is read as it is written"
   for n: I64[-1000000..=1000000]
     assert Cents.parse(f"{Cents(n)}") = Ok(Cents(n))
-
-property "cells come back as they were written"
-  for cells: Array String
-    rows ← filter([cells, reverse(cells)], row ↦ ¬isEmpty(row))
-    written ← join(map(rows, row ↦ join(map(row, cell ↦ f"\"{replace(cell, "\"", "\"\"")}\""), ",")), "\n")
-    assert must(readRows(written))[].cells = map(rows, row ↦ map(row, plainLines))
 
 property "no order gets lost, shares add up to 100% but for the rounding, totals go down, and other is last"
   for picks: Array (I64[0..=3], I64[1..=100000])

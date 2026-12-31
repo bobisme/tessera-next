@@ -148,7 +148,7 @@ and statement = Assert of expr * pos | Bind of binding
 (* ---- modules of the library ---- *)
 
 (* Those that are built so far. *)
-let modules = [ "cli"; "date"; "env"; "fs"; "io"; "time" ]
+let modules = [ "cli"; "csv"; "date"; "env"; "fs"; "io"; "time" ]
 
 (* What a function can do besides returning a value, in the order in which messages name them. *)
 let effects =

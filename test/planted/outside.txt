@@ -83,13 +83,13 @@ lib/prelude.tes
 
 == nobody sees what fs.Info has
 src/scope.ml
--- let is_readable name = name = "date.Date" || name = "fs.Info"
-++ let is_readable name = name = "date.Date"
+-- let is_readable name = List.mem name [ "csv.CsvError"; "csv.Row"; "date.Date"; "fs.Info" ]
+++ let is_readable name = List.mem name [ "csv.CsvError"; "csv.Row"; "date.Date" ]
 
 == nobody sees what fs.Info has, in Tessera
 programs/compiler/src/records.tes
--- isReadable(name: String) → Bool ← name ∈ ["date.Date", "fs.Info"]
-++ isReadable(name: String) → Bool ← name = "date.Date"
+-- isReadable(name: String) → Bool ← name ∈ ["csv.CsvError", "csv.Row", "date.Date", "fs.Info"]
+++ isReadable(name: String) → Bool ← name ∈ ["csv.CsvError", "csv.Row", "date.Date"]
 
 == no time is before another
 src/types.ml

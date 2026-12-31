@@ -434,7 +434,7 @@ let seen_shape env name parts =
   | shape -> shape
 
 (* The library types whose fields the guide names. A program reads them, and makes such a value with a function. *)
-let is_readable name = name = "date.Date" || name = "fs.Info"
+let is_readable name = List.mem name [ "csv.CsvError"; "csv.Row"; "date.Date"; "fs.Info" ]
 
 let grows env name =
   is_foreign env.world name || ((not env.in_library) && Hashtbl.mem env.world.library.types name && not (List.mem name [ "Option"; "Result" ]))

@@ -581,7 +581,7 @@ steps(p: Parser, value: Expr) → Read Expr ←
   steps(p, value)
 
 # Modules of the library.
-built ← ["cli", "date", "env", "fs", "io", "time"]
+built ← ["cli", "csv", "date", "env", "fs", "io", "time"]
 
 atom(p: Parser) → Read Expr ←
   at ← place(p)

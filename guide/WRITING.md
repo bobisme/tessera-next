@@ -24,7 +24,7 @@
 | `?` where the result is an Option | `match` |
 | patterns for lines: `p"{name: String}"` | `match words(line)`, `split`, `stripPrefix` |
 | `Stream`, `fs.lines`, `io.lines` | `fs.readText` |
-| `Secret`, `expectFailure`, `std.csv`, `std.http`, `std.json`, `std.net`, `std.process`, `std.random`, `std.regex`, `std.stats`, `std.task`, `std.test`, `std.url` | nothing yet |
+| `Secret`, `expectFailure`, `std.http`, `std.json`, `std.net`, `std.process`, `std.random`, `std.regex`, `std.stats`, `std.task`, `std.test`, `std.url` | nothing yet |
 
 This page is enough for an ordinary program. Outside a `test`, `expression ⇒ value` shows a result and is not program syntax.
 `#` starts a comment, also as a heading between parts of a file. `##` lines document the definition right below them.
@@ -1107,7 +1107,28 @@ type Cents ← Cents(I64)
 - With only one of the two, the other direction is refused. Both stand only below the type that they are for, and have no effects and no `requires`. For `Array I64` or
   a type of another file, write a type of your own around it. `toJson(box: Box a) → String` with `where toJson(a) → String` is for every `Box`; reading such a type is not built yet.
 
-CSV *(proposed)*: `(Array Sale).fromCsv(text)` gives a `Result (Array Sale) CsvError`, and `toCsv(sales)` writes a table. The first line has the
+A table with commas is read by `std.csv`. The first line names the columns, and the program says which it wants:
+
+```tessera
+use std.csv
+
+times(text: String) → Result (Array (String, F64)) String ←
+  rows ← mapErr(csv.read(text, ["bench", "ms"]), why ↦ f"{why}")?
+  tryMap(rows, row ↦
+    ms ← context(F64.parse(row.cells[1]), f"line {row.line}, ms")?
+    Ok((row.cells[0], ms)))
+
+times("ms,note,bench\n12.5,\"cold, first\",sort\n") ⇒ Ok([("sort", 12.5)])
+times("bench,ms\nsort,fast\n") ⇒ Err("line 2, ms: NotANumber")
+times("bench,time\n") ⇒ Err("line 1: there is no column ms, only bench, time")
+```
+
+`csv.read(text, columns: Array String)` gives a `Result (Array csv.Row) csv.CsvError`: `csv.Row ← ⟨line: I64, cells: Array String⟩` with the cells of these columns, in this
+order, and `csv.CsvError ← ⟨line: I64, message: String⟩`. An `Err` is also a wanted column that stands there twice, a row with more or fewer cells than the header, and a quote
+in a cell that does not stand in quotes, or text behind the closing one. Cells are as they stand in the text, with their blanks: use `trim`. Blanks around a name in the header
+do not count. Blank lines are skipped, so with a single column an empty cell is written `""`.
+
+Straight into a type of your own *(proposed)*: `(Array Sale).fromCsv(text)` gives a `Result (Array Sale) CsvError`, and `toCsv(sales)` writes a table. The first line has the
 names of the columns, and a field takes the column of its name, wherever it stands. A column that the type
 does not have is ignored. One that is missing is an `Err`, also for an `Option`, unless the field has a default: `returned: Option Date ← None`. An empty cell is `None` for an `Option`, and an `Err` for a number. A broken rule of the type is an `Err` too.
 The error names the line of the file, where the header is line 1, and the column: `line 3, amount: "8O" is not a number`. A cell in double quotes may hold commas. A cell can be a text, a number, a `Bool`, a `Date`, a case that holds nothing,
@@ -1134,7 +1155,7 @@ leads to one server. `http.get(site, path)` and
 outside of 200 to 299 is `Err(Status(code, body))`. No answer is `Err(NoAnswer)` or `Err(TimedOut)`.
 `http.siteWith(address, headers: Dict String (Secret String))` when each request needs a key. `url.encode(text)` for what goes into a path.
 
-Only what this page shows is promised. Other modules, such as `std.task`, `std.net`, `std.json` and `std.csv`, are experimental, and so is
+Only what this page shows is promised. Other modules, such as `std.task`, `std.net` and `std.json`, are experimental, and so is
 `parMap(xs, f)`, a `map` that may use several cores, for an `f` without effects.
 Experimental are also: `einsum`, `swapAxes`, `sliceAxis`, `compact`, `∑i,j x[i] × x[j]`, `sim` and `bench` declarations, `noSuspend`, and `discard(result)`.
 

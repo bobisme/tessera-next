@@ -242,9 +242,11 @@ let ended_together (check : check) =
     let before = List.filter runs pids in
     Unix.kill first Sys.sigkill;
     ignore (Unix.waitpid [] first);
-    let gone = within 1.0 (fun () -> not (List.exists runs pids)) in
+    (* On a busy PC a second was not always enough. *)
+    let gone = within 5.0 (fun () -> not (List.exists runs pids)) in
     let left = List.filter runs pids in
-    List.iter (fun pid -> Unix.kill pid Sys.sigkill) left;
+    (* One of them can end right now. *)
+    List.iter (fun pid -> try Unix.kill pid Sys.sigkill with Unix.Unix_error (Unix.ESRCH, _, _) -> ()) left;
     check "what a killed process has started ends with it" ~got:(Printf.sprintf "%d ran, %d go on" (List.length before) (if gone then 0 else List.length left)) ~wanted:"2 ran, 0 go on";
     let limit seconds = String.trim (Build.execute ~seconds "/bin/sh" [ "-c"; "ulimit -t" ]).out in
     (* The suite has a lower limit than 60 itself. *)

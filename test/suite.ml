@@ -831,7 +831,7 @@ let sales_cases =
     ([ "orders.csv"; "2026-02" ], "no orders in 2026-02\n(code 0)");
     ([ "amount.csv"; "2026-03" ], "amount.csv: line 3: amount: \"8O\" is no amount with at most two decimals\n(code 1)");
     ([ "day.csv"; "2026-03" ], "day.csv: line 5: day: there is no day 2026-02-30\n(code 1)");
-    ([ "columns.csv"; "2026-03" ], "columns.csv: there is no column returned\n(code 1)");
+    ([ "columns.csv"; "2026-03" ], "columns.csv: line 1: there is no column returned, only day, city, amount, currency, rep\n(code 1)");
     ([ "orders.csv"; "2026-13" ], "\"2026-13\" is not a month such as 2026-03\n(code 2)");
     ([], "usage: sales TABLE MONTH, such as: sales orders.csv 2026-03\n(code 2)");
   ]

@@ -2490,6 +2490,98 @@ pub type cli.Exit ← ⟨code: I64, message: String⟩
 
 pub cli.exit(code: I64, message: String) → cli.Exit ← ⟨code, message⟩
 
+# ---- std.csv
+
+## line: where the row starts in the text, the header is line 1. cells: those of the columns asked for, in that order.
+pub type csv.Row ← ⟨line: I64, cells: Array String⟩
+
+pub type csv.CsvError ← ⟨line: I64, message: String⟩
+
+csv.CsvError.shown(why: csv.CsvError) → String ← f"line {why.line}: {why.message}"
+
+# A row, as places in the text: marks[2 × c] and marks[2 × c + 1] are where cell c begins and ends, with its quotes. The next row begins at
+# `next`, in the line `after`.
+type csv.Found ← ⟨line: I64, marks: Array I64, next: I64, after: I64⟩
+
+## The rows below the header, each with the cells of these columns. Cells are as they stand in the text, without their quotes.
+pub csv.read(text: String, columns: Array String) → Result (Array csv.Row) csv.CsvError ←
+  size ← String.byteLength(text)
+  # The mark that spreadsheets write in front of a file.
+  isMarked ← size ≥ 3 ∧ String.byteAt(text, 0) = 239 ∧ String.byteAt(text, 1) = 187 ∧ String.byteAt(text, 2) = 191
+  header ← csv.header(text, size, if isMarked then 3 else 0, 1)?
+  width ← quotient(length(header.marks), 2)
+  names ← csv.namesFrom(text, header.marks, 0, [])
+  places ← tryMap(columns, column ↦ csv.placeOf(names, column, header.line))?
+  csv.rowsFrom(text, size, header.next, header.after, width, places, [])
+
+csv.header(text: String, size: I64, i: I64, line: I64) → Result csv.Found csv.CsvError ←
+  if i ≥ size then Err(⟨line: 1, message: "the table is empty"⟩)
+  else
+    found ← csv.row(text, size, i, line, line, [])?
+    if csv.isBlank(text, found.marks) then csv.header(text, size, found.next, found.after) else Ok(found)
+
+csv.namesFrom(text: String, marks: Array I64, i: I64, out: Array String) → Array String ←
+  if i = length(marks) then out else csv.namesFrom(text, marks, i + 2, push(out, trim(csv.cell(text, marks[i], marks[i + 1]))))
+
+csv.placeOf(names: Array String, column: String, line: I64) → Result I64 csv.CsvError ←
+  name ← trim(column)
+  match count(names, one ↦ one = name)
+    0 → Err(⟨line, message: f"there is no column {name}, only {String.shortened(join(names, ", "), 0, "")}"⟩)
+    1 → Ok(must(indexOf(names, name)))
+    n → Err(⟨line, message: f"there are {n} columns {name}"⟩)
+
+csv.rowsFrom(text: String, size: I64, i: I64, line: I64, width: I64, places: Array I64, out: Array csv.Row) → Result (Array csv.Row) csv.CsvError ←
+  if i ≥ size then Ok(out)
+  else
+    found ← csv.row(text, size, i, line, line, [])?
+    marks ← found.marks
+    if csv.isBlank(text, marks) then csv.rowsFrom(text, size, found.next, found.after, width, places, out)
+    else if length(marks) ≠ 2 × width then Err(⟨line, message: f"the header has {width} cells, this row {quotient(length(marks), 2)}"⟩)
+    else
+      cells ← map(places, c ↦ csv.cell(text, marks[2 × c], marks[2 × c + 1]))
+      csv.rowsFrom(text, size, found.next, found.after, width, places, push(out, ⟨line, cells⟩))
+
+# A line with nothing but blanks. A cell in quotes is none.
+csv.isBlank(text: String, marks: Array I64) → Bool ← length(marks) = 2 ∧ String.isBlankFrom(text, marks[1], marks[0])
+
+# From i on, where a cell begins, in this line; the row began in the line `start`.
+csv.row(text: String, size: I64, i: I64, line: I64, start: I64, marks: Array I64) → Result csv.Found csv.CsvError ←
+  isQuoted ← i < size ∧ String.byteAt(text, i) = 34
+  (end, now) ← if isQuoted then csv.closed(text, size, i + 1, line) else (csv.plain(text, size, i), line)
+  if end < 0 then Err(⟨line, message: "the quote that begins here is never closed"⟩)
+  else
+    marks ← push(push(marks, i), end)
+    match if end = size then 10 else String.byteAt(text, end)
+      44 → csv.row(text, size, end + 1, now, start, marks)
+      10 → Ok(⟨line: start, marks, next: end + 1, after: now + 1⟩)
+      13 → Ok(⟨line: start, marks, next: csv.behindReturn(text, size, end), after: now + 1⟩)
+      34 → Err(⟨line, message: if String.isBlankFrom(text, end, i) then "a blank in front of a quote; a cell in quotes begins with its quote"
+        else "a quote in the middle of a cell; put the whole cell in quotes, and each quote in it twice"⟩)
+      _ → Err(⟨line: now, message: if now = line then "text behind a closing quote" else f"text behind a closing quote; the cell begins in line {line}"⟩)
+
+# \r\n is one end of a line, and so is \r alone.
+csv.behindReturn(text: String, size: I64, i: I64) → I64 ← if i + 1 < size ∧ String.byteAt(text, i + 1) = 10 then i + 2 else i + 1
+
+# Where a cell without quotes ends.
+csv.plain(text: String, size: I64, i: I64) → I64 ←
+  if i = size then i
+  else
+    byte ← String.byteAt(text, i)
+    if byte = 44 ∨ byte = 10 ∨ byte = 13 ∨ byte = 34 then i else csv.plain(text, size, i + 1)
+
+# The place behind the closing quote, or -1, and its line.
+csv.closed(text: String, size: I64, i: I64, line: I64) → (I64, I64) ←
+  if i ≥ size then (-1, line)
+  else match String.byteAt(text, i)
+    34 → if i + 1 < size ∧ String.byteAt(text, i + 1) = 34 then csv.closed(text, size, i + 2, line) else (i + 1, line)
+    10 → csv.closed(text, size, i + 1, line + 1)
+    13 → csv.closed(text, size, csv.behindReturn(text, size, i), line + 1)
+    _ → csv.closed(text, size, i + 1, line)
+
+csv.cell(text: String, start: I64, end: I64) → String ←
+  if start < end ∧ String.byteAt(text, start) = 34 then replace(String.byteSlice(text, start + 1, end - 1), "\"\"", "\"")
+  else String.byteSlice(text, start, end)
+
 # ---- std.date
 
 ## A day that exists, from year 0 to 9999, by the calendar of today also for the time before it was in use.

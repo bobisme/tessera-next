@@ -1,0 +1,39 @@
+use std.csv
+
+said(text: String) → String ← match csv.read(text, ["a", "b"])
+  Ok(rows) → join(map(rows, row ↦ f"{row.line}{row.cells}"), " ")
+  Err(why) → f"{why}"
+
+mark ← String.from([must(Rune.fromCodePoint(65279))])
+
+test said
+  "the order asked for": "b,c, a \n1,2,3" ⇒ "2[\"3\", \"1\"]"
+  "as they stand": "a,b\n 1 ,\n,\n" ⇒ "2[\" 1 \", \"\"] 3[\"\", \"\"]"
+  "quotes": "a,\"b\"\n\"x, \"\"y\"\"\",\"\"" ⇒ "2[\"x, \\\"y\\\"\", \"\"]"
+  "lines in cells": "a,b\n\"1\n\r\n\r2\",3\n4,5" ⇒ "2[\"1\\n\\r\\n\\r2\", \"3\"] 6[\"4\", \"5\"]"
+  "ends of lines": "a,b\r\n1,2\r3,4\n\r5,6\r" ⇒ "2[\"1\", \"2\"] 3[\"3\", \"4\"] 5[\"5\", \"6\"]"
+  "a blank in front of a quote": f"{mark}\na,b\n1, \"2\"\n" ⇒ "line 3: a blank in front of a quote; a cell in quotes begins with its quote"
+  "a mark in front of a quote": f"{mark}\"a\",b\n\n \t\n1,2\n\n" ⇒ "4[\"1\", \"2\"]"
+  "others twice": "c,a,c,b\n1,2,3,4" ⇒ "2[\"2\", \"4\"]"
+  "only a header": "a,b" ⇒ ""
+  "nothing": "" ⇒ "line 1: the table is empty"
+  "only a mark": f"{mark}\n" ⇒ "line 1: the table is empty"
+  "missing": "\na,c\n1,2" ⇒ "line 2: there is no column b, only a, c"
+  "twice": "a,b,\"a \"\n1,2,3" ⇒ "line 1: there are 2 columns a"
+  "too short": "a,b,c\n1,2,3\n1,2" ⇒ "line 3: the header has 3 cells, this row 2"
+  "too long": "a,b\n1,2,\n" ⇒ "line 2: the header has 2 cells, this row 3"
+  "behind a quote": "a,b\n\"8\"0,1" ⇒ "line 2: text behind a closing quote"
+  "behind a quote, further down": "a,b\n1,\"2\n3,\"4\n" ⇒ "line 3: text behind a closing quote; the cell begins in line 2"
+  "never closed": "a,b\n1,2\n\"3\n\",\"\"\"\n5,6\n" ⇒ "line 4: the quote that begins here is never closed"
+  "a quote in a cell": "a,b\n5\" pipe,1" ⇒ "line 2: a quote in the middle of a cell; put the whole cell in quotes, and each quote in it twice"
+
+test "one column, and one column twice"
+  rows ← must(csv.read("a\n\n\"\"\n1", ["a", "a"]))
+  assert rows[].line = [3, 4] ∧ rows[].cells = [["", ""], ["1", "1"]]
+  assert must(csv.read("a\n1", []))[].cells = [[]]
+
+property "cells come back as they were written"
+  for cells: Array String
+    all ← ["é\r", ..cells]
+    written ← join(map(all, cell ↦ f"\"{replace(cell, "\"", "\"\"")}\",x"), "\r\n")
+    assert must(csv.read(f"b,a\n{written}", ["b"]))[].cells = map(all, cell ↦ [cell])

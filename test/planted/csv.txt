@@ -1,0 +1,24 @@
+== a column that is asked for may stand there twice
+lib/prelude.tes
+--     n → Err(⟨line, message: f"there are {n} columns {name}"⟩)
+++     _ → Ok(must(indexOf(names, name)))
+
+== a line end in quotes does not count
+lib/prelude.tes
+--     10 → csv.closed(text, size, i + 1, line + 1)
+++     10 → csv.closed(text, size, i + 1, line)
+
+== a row of a table may be too long
+lib/prelude.tes
+--     else if length(marks) ≠ 2 × width then
+++     else if length(marks) < 2 × width then
+
+== text behind a closing quote is left out
+lib/prelude.tes
+--       _ → Err(⟨line: now, message: if now = line then "text behind a closing quote" else f"text behind a closing quote; the cell begins in line {line}"⟩)
+++       _ → csv.row(text, size, end + 1, now, start, marks)
+
+== \r\n counts as two ends of a line
+lib/prelude.tes
+-- csv.behindReturn(text: String, size: I64, i: I64) → I64 ← if i + 1 < size ∧ String.byteAt(text, i + 1) = 10 then i + 2 else i + 1
+++ csv.behindReturn(text: String, size: I64, i: I64) → I64 ← if i < size then i + 1 else i
