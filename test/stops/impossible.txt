@@ -22,6 +22,21 @@ f(n: I64) → (I64, String) ←
 main(input: String) → String ← f"{f(length(input))}"
 -- stopped: line 2: this cannot happen: c
 
+== in a tuple, in place of a record
+type Two ← ⟨a: I64, b: I64⟩
+f(n: I64) → (Two, String) ←
+  (impossible("c"), f"{n}")
+main(input: String) → String ← f"{f(length(input))}"
+-- stopped: line 3: this cannot happen: c
+
+== in a tuple, in place of a pair that others are taken from
+f(n: I64) → ((I64, I64), String) ←
+  if n > 3 then ((n, 2), "b") else (impossible("c"), f"{n}")
+main(input: String) → String ←
+  ((a, b), text) ← f(length(input))
+  f"{a}{b}{text}"
+-- stopped: line 2: this cannot happen: c
+
 == in an array
 f(n: I64) → Array String ←
   [f"{n}", impossible("d"), "x"]
