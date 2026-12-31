@@ -1,0 +1,29 @@
+== known case: a value that is not made gives a word of another case
+src/memory.ml
+--       | Let (_, Part (Var v, _, layout), _) when Table.mem made v
+++       | Let (_, Part (Var v, _, layout), _) when false && Table.mem made v
+
+== known case: two cases have the same word
+src/memory.ml
+--           let word = (layout.case lsl 32) + i in
+++           let word = i in
+
+== known case: a copy reads a word of another case
+src/cases.ml
+--     | Part (a, _, layout) when (match
+++     | Part (a, _, layout) when false && (match
+
+== known case: a value in words gives a word of another case
+src/flat.ml
+-- when group w x <> None && Cases.is_of_another_case
+++ when false && Cases.is_of_another_case
+
+== known case: what stands behind something that never gives a value says of which kind it is
+src/memory.ml
+--       if a = None then None else b
+++       b
+
+== known case: what is never reached stays, and asks for words that nobody has
+src/memory.ml
+-- { f with body = fst (reached f.body) }
+++ { f with body = (ignore reached; f.body) }

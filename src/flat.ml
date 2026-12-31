@@ -364,6 +364,8 @@ let made_here w n e =
 let rec rewrite w ~result target e =
   let go = rewrite w ~result in
   match e with
+  (* A word of another case than the one that was made: never reached. *)
+  | Let (_, Part (Var x, _, layout), _) when group w x <> None && Cases.is_of_another_case (List.hd (words_of w x)) layout -> w.decided <- w.decided + 1; Stop no_test
   | Let (v, a, b) -> (
       match group w v with
       | Some n -> (

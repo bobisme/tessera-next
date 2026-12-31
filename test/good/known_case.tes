@@ -1,0 +1,126 @@
+# A name in two alternatives, D(a, 1) | E(1, a), where the compiler knows which case the value has: the other alternative would read a number
+# as an array, and the array was changed though somebody else still had it.
+
+type T ← A(I64, I64) | D(Array I64, I64) | E(I64, Array I64)
+
+pick(k: I64) → (Array I64, Array I64) ←
+  xs ← match T.E(k, [k, 2, 3])
+    D(a, 1) | E(1, a) → a
+    _ → []
+  (xs, getOr(set(xs, 0, 99), []))
+
+test "a value that is made for the match only"
+  assert pick(1) = ([1, 2, 3], [99, 2, 3]) ∧ pick(2) = ([], [])
+
+put(xs: Array I64, k: I64) → T ←
+  match set(xs, 0, k)
+    Some(ys) → T.E(k, ys)
+    None → T.D(xs, k)
+
+pickPut(k: I64) → (Array I64, Array I64) ←
+  xs ← match put([k, 2, 3], k)
+    D(a, 1) | E(1, a) → a
+    _ → []
+  (xs, getOr(set(xs, 0, 99), []))
+
+putTurned(xs: Array I64, k: I64) → T ←
+  match set(xs, 0, k)
+    Some(ys) → T.D(ys, k)
+    None → T.E(k, xs)
+
+pickTurned(k: I64) → (Array I64, Array I64) ←
+  xs ← match putTurned([k, 2, 3], k)
+    E(1, a) | D(a, 1) → a
+    _ → []
+  (xs, getOr(set(xs, 0, 99), []))
+
+test "a value that a function makes"
+  assert pickPut(1) = ([1, 2, 3], [99, 2, 3]) ∧ pickPut(2) = ([], [])
+  assert pickTurned(1) = ([1, 2, 3], [99, 2, 3]) ∧ pickTurned(2) = ([], [])
+
+type K ← Both(String, String) | Digit(I64, String) | Turned(String, I64) | Empty
+
+turn(k: K, n: I64) → K ←
+  if n > 1000 then turn(k, n - 1000)
+  else match k
+    Digit(x, s) → K.Digit(x + n, s)
+    other → other
+
+size(k: K, n: I64) → I64 ←
+  if n > 1000 then size(k, n - 1000)
+  else match k
+    Both(a, b) → length(a) + length(b)
+    Digit(x, s) → x + length(s)
+    Turned(s, x) → length(s) - x
+    Empty → n
+
+named(n: I64) → Array String ←
+  k ← K.Digit(n, f"name {n}")
+  t ← match k
+    Both("a", s) | Digit(1, s) → s
+    _ → "none"
+  two ← [t, t]
+  [..getOr(set(two, 0, f"new {size(turn(k, 1), 2)}"), []), f"last {n}"]
+
+empty(s: String, n: I64) → Array String ←
+  t ← match K.Empty
+    Digit(2, a) | Turned(a, 3) → a
+    _ → s
+  two ← [t, t]
+  [..getOr(set(two, 0, f"new {n}"), []), f"last {n}"]
+
+test "a value in words, which somebody else needs whole"
+  assert named(1) = ["new 8", "name 1", "last 1"] ∧ named(2) = ["new 9", "none", "last 2"]
+  assert empty(f"name {length(named(1))}", 5) = ["new 5", "name 3", "last 5"]
+
+type S ← Left(I64, String) | Right(String, I64)
+
+inside(x: S) → I64 ←
+  match x
+    Right(s, _) → length(s) + (
+      match x
+        Left(n, _) | Right(_, n) → n
+    )
+    _ → 0
+
+test "a match in an arm of a match of the same value"
+  assert map([S.Right("", 5), S.Right("abc", 1234567), S.Left(3, "a")], inside) = [5, 1234570, 0]
+
+type Wide ← Short(I64, I64) | Long(I64, String, I64)
+
+past(k: I64) → I64 ←
+  match Wide.Short(k, 7)
+    Short(1, n) | Long(_, _, n) → n
+    _ → 0
+
+test "an alternative with more in it than the case that is there"
+  assert map([0, 1], past) = [0, 7]
+
+type U ← Pair(String, I64) | Maybe(Option I64, I64) | Two((I64, I64), I64) | Turn(I64, (I64, I64))
+
+none(k: I64) → I64 ←
+  w ← match U.Pair(f"{k}", k)
+    Maybe(p, 1) | Maybe(p, 2) → p
+    _ → None
+  getOr(w, k)
+
+noPair(k: I64) → I64 ←
+  (a, b) ← match U.Pair(f"{k}", k)
+    Two(p, 1) | Turn(1, p) → p
+    _ → (k, 2)
+  a + b
+
+type V ← One(I64) | Some2(Option I64, I64) | Three(I64, I64)
+
+noArm(k: I64) → I64 ←
+  x ← V.One(k)
+  match x
+    Three(q, _) | Three(q, 1) →
+      w ← match x
+        Some2(p, 1) | Some2(p, _) → p
+        _ → None
+      length(f"{w}") + q
+    _ → k
+
+test "no alternative is for the case that is there"
+  assert (none(1), none(2), noPair(1), noArm(4)) = (1, 2, 3, 4)

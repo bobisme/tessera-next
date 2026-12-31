@@ -128,6 +128,8 @@ let written_at by e =
     | Join (es, mark) -> Join (es, at mark)
     | e -> e
 
+let is_of_another_case tag layout = (not layout.always) && match tag with Int n -> Int64.to_int n <> layout.case | _ -> false
+
 let made = function [ Int n ], _ -> Plain (Int64.to_int n) | words, mark -> Object (true, words, mark)
 
 (* A copy with names of its own, in which the tests of what is known are decided. `left`: how large it may get. `decided`: was there one? *)
@@ -144,6 +146,7 @@ let copy t ~left ~decided env e =
     | Let (v, Var w, b) -> go { env with put = M.add v (atom (Var w)) env.put } b
     | Let (v, a, b) -> (
         match go env a with
+        | Stop _ as a -> a
         | (Var _ | Int _ | Message _) as a -> go { env with put = M.add v a env.put } b
         | a ->
             let own = t.fresh () in
@@ -164,6 +167,7 @@ let copy t ~left ~decided env e =
     | Tag a when words a <> None -> (
         decided := true;
         match words a with Some (tag :: _, _) -> tag | _ -> raise Give_up)
+    | Part (a, _, layout) when (match words a with Some (tag :: _, _) -> is_of_another_case tag layout | _ -> false) -> Stop no_test
     | Part (a, i, _) when words a <> None -> ( match List.nth_opt (fst (Option.get (words a))) i with Some word -> word | None -> raise Give_up)
     | Call (name, es, pos) when List.exists (fun e -> words e <> None) es && is_small t name ->
         let f = Hashtbl.find t.functions name in

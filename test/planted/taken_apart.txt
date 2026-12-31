@@ -8,11 +8,6 @@ src/memory.ml
 --     | Var v -> Table.replace needed v ()
 ++     | Var _ -> ()
 
-== the case of what is not made is not decided, so arms for other cases ask it for words
-src/memory.ml
---           | Op (IEqual, [ Int a; Int b ]) -> Int (if a = b then 1L else 0L)
-++           | Op (IEqual, [ Int a; Int b ]) when Int64.sub a b > 99L -> Int 0L
-
 == a test that cannot hold goes, with the call in front of it
 src/memory.ml
 --           if Cases.calm a && not (Cases.exists (function Jump _ -> true | _ -> false) a) then c else Let (t.fresh (), a, c)

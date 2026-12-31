@@ -169,6 +169,8 @@ let rec not_made t e =
     let rec go e =
       match e with
       | Let (v, _, b) when Table.mem made v -> go b
+      (* A word of another case: never reached. *)
+      | Let (_, Part (Var v, _, layout), _) when Table.mem made v && Cases.is_of_another_case (List.hd (Table.find made v)) layout -> incr decided; Stop no_test
       | Let (w, Part (Var v, i, _), b) when Table.mem made v -> Table.replace names w (word v i); go b
       | Let (w, a, b) -> ( match go a with Int _ as a -> Table.replace names w a; go b | a -> Let (w, a, go b))
       | If (a, b, c) -> (
@@ -211,10 +213,11 @@ let rec share t is known names e =
       let x = atom x in
       match x with
       | Var own -> (
+          let word = (layout.case lsl 32) + i in
           match M.find_opt own known with
-          | Some parts when M.mem i parts -> share t is known (M.add v (M.find i parts) names) b
+          | Some parts when M.mem word parts -> share t is known (M.add v (M.find word parts) names) b
           | _ when not (is_ref layout i || Table.mem t.early v) -> Let (v, Part (x, i, layout), share t is known names b)
-          | parts -> Let (v, Part (x, i, layout), share t is (M.add own (M.add i v (Option.value parts ~default:M.empty)) known) names b))
+          | parts -> Let (v, Part (x, i, layout), share t is (M.add own (M.add word v (Option.value parts ~default:M.empty)) known) names b))
       | _ -> Let (v, share t is known names part, share t is known names b))
   | Let (v, a, b) -> (
       match share t is known names a with
@@ -377,8 +380,11 @@ let rec find_kinds t e =
   | Str _ | Message _ | Plain _ | Fixed _ | Object _ | Array _ | Join _ -> Some Ref
   | Closure (name, _, _) -> Hashtbl.replace t.by_address name (); Some Ref
   | Let (v, a, b) ->
-      Table.replace t.kinds v (Option.value (find_kinds t a) ~default:Raw);
-      find_kinds t b
+      let a = find_kinds t a in
+      Table.replace t.kinds v (Option.value a ~default:Raw);
+      let b = find_kinds t b in
+      (* What stands behind something that never gives a value is never reached, and says nothing about the kind. *)
+      if a = None then None else b
   | Sure (_, a) -> find_kinds t a
   | Many (_, a, b) ->
       ignore (find_kinds t a);
@@ -400,6 +406,24 @@ let rec find_kinds t e =
       None
   | Jump _ | Stop _ | StopNumbers _ -> None
   | _ -> Some Raw
+
+(* What stands behind something that never gives a value goes away: match T.D(s, k) with B(p, 1) | B(p, 2) → p has no p of any kind, and whoever uses it would ask for
+   its words. Gives also whether this piece can give a value. *)
+let rec reached e =
+  match e with
+  | Let (v, a, b) -> (
+      match reached a with
+      | a, false -> (a, false)
+      | a, true -> let b, gives = reached b in (Let (v, a, b), gives))
+  | If (a, b, c) -> (
+      match reached a with
+      | a, false -> (a, false)
+      | a, true -> let b, one = reached b in let c, two = reached c in (If (a, b, c), one || two))
+  | Block (l, a, b) -> let a, one = reached a in let b, two = reached b in (Block (l, a, b), one || two)
+  | Return a -> (Return (fst (reached a)), false)
+  | Once (name, a, k) -> (Once (name, fst (reached a), k), false)
+  | Runtime ("stop", _, _) | Jump _ | Stop _ | StopNumbers _ -> (e, false)
+  | _ -> (e, true)
 
 (* ---- 2. what each piece uses ---- *)
 
@@ -997,7 +1021,7 @@ let placed ?keep functions fresh =
     }
   in
   let functions = Cases.program ?keep fresh (norm t M.empty) (List.map (fun f -> { f with body = not_made t (norm t M.empty f.body) }) functions) in
-  let functions = Late.program ?keep fresh (norm t M.empty) functions in
+  let functions = List.map (fun f -> { f with body = fst (reached f.body) }) (Late.program ?keep fresh (norm t M.empty) functions) in
   let known functions =
     List.iter (fun f -> Hashtbl.replace t.results f.name f.results) functions;
     List.iter (fun f -> List.iter (fun (v, kind) -> Table.replace t.kinds v kind) f.params; ignore (find_kinds t f.body)) functions
