@@ -83,13 +83,14 @@ let must what program arguments =
   if result.code <> 0 then raise (Failed (Printf.sprintf "%s failed:\n%s%s" what result.out result.err))
 
 (* What turns TARGET.clif into TARGET: a name for messages, the program, its words. *)
+let object_writer = "tessera-object"
 let for_the_linker = [ "tessera-runtime.o"; "tessera-libc.so" ]
 
 let commands ~backend target =
   let object_file = target ^ ".o" in
   let symbols = if Sys.getenv_opt "TESSERA_SYMBOLS" = None then [ "-s" ] else [] in
   [
-    ("the object writer", Filename.concat backend "tessera-object", [ target ^ ".clif"; object_file ]);
+    ("the object writer", Filename.concat backend object_writer, [ target ^ ".clif"; object_file ]);
     (* Not cc, which would look for all that a C program could need. Here that stands in the last two files: see backend/build. *)
     ( "the linker",
       "ld",
@@ -166,11 +167,16 @@ let versions () =
   in
   List.map one ("tessera-object" :: for_the_linker)
 
-(* `code`: the text for Cranelift. *)
-let link_text code target =
+(* Where the object writer keeps the machine code of functions: backend/object/src/kept.rs. The program is the same without it, so it does not count in `commands`.
+   With TESSERA_KEEP_CODE=0 nothing is kept, and nothing that is kept is used. *)
+let kept_code () = if Sys.getenv_opt "TESSERA_KEEP_CODE" = Some "0" then [] else [ cache_folder "code" ]
+
+(* `code`: the text for Cranelift. `here`: changes the words, for another runtime. *)
+let link_text ?(here = Fun.id) code target =
   let backend = Lazy.force backend in
   write_file (target ^ ".clif") code;
-  List.iter (fun (what, program, words) -> must what program words) (commands ~backend target);
+  let start (what, program, words) = must what program (List.map here words @ if Filename.basename program = object_writer then kept_code () else []) in
+  List.iter start (commands ~backend target);
   Sys.remove (target ^ ".clif");
   Sys.remove (target ^ ".o")
 

@@ -10,6 +10,8 @@
 #                                with TESSERA_COPIES=1 none may copy an array more or need more memory because small results travel as words
 #   ./check affected SEED COUNT  does tessera test leave out a test whose result has changed? 20,000 changes take 15 minutes.
 #   ./check kept SEED COUNT      does check say the same with what it has kept as without? 20,000 changes take four minutes.
+#   ./check code SEED COUNT      is each object the same to the byte with and without the machine code that is kept (backend/object/src/kept.rs)? All programs here,
+#                                random ones, and COUNT changes. TESSERA_KEEP_CODE=0 in front of ./check or tessera: nothing is kept or used
 #   ./check tokens SEED COUNT    the lexer in Tessera against the one in OCaml: all .tes files, and COUNT damaged pieces of them
 #   ./check tree SEED COUNT      the same for the parser; ./check library SEED COUNT: as files of the library
 #   ./check fmt SEED COUNT       does tessera fmt keep every program and every comment, and give the same twice? All .tes files, COUNT of them with other
@@ -142,6 +144,9 @@ case "$1" in
   disks)
     compiler; limit 600
     cd test && TESSERA_BACKEND="$here/backend/target/release" exec ../_build/default/test/disks_say.exe "$2" "$3" ;;
+  code)
+    opam exec -- dune build --root . --no-print-directory @code || exit 1; limit 600
+    cd _build/default/test && TESSERA_BACKEND="$here/backend/target/release" exec ./code_says.exe "$2" "$3" ;;
   links) compiler; limit 30; sh test/links_say.sh && exec sh test/links.sh ;;
   land) exec python3 test/landing.py ;;
   ends) compiler; limit 600; exec ./_build/default/test/always_ends.exe "$2" "$3" ;;
@@ -156,5 +161,5 @@ case "$1" in
   cycles) shift; exec opam exec -- python3 test/cycles.py "$@" ;;
   written) shift; compiler; limit 60; exec python3 test/written.py "$@" ;;
   tessera) shift; compiler; limit 60; cd "$TESSERA_FROM" && exec "$here/_build/default/bin/main.exe" "$@" ;;
-  *) sed -n '2,38s/^# \{0,1\}//p' check; exit 2 ;;
+  *) sed -n '2,40s/^# \{0,1\}//p' check; exit 2 ;;
 esac

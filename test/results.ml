@@ -176,6 +176,12 @@ let failed ~setup answer =
   write (setup ^ ".failed") ~time:now "";
   Option.iter (fun (key, outcomes) -> write (key ^ ".answer") ~time:now (to_text outcomes)) answer
 
+(* The programs that failed in one process. More than ten say that the compiler is broken, or this run, and not that one of them answers differently now and then. On
+   2026-12-30 such a run marked 104 good ones, and for a day they ran each time, in all workspaces (bn-3lq4). *)
+let failed_together ~setup answers =
+  failed ~setup None;
+  if List.length answers <= 10 then List.iter (fun answer -> failed ~setup (Some answer)) answers
+
 (* For a program that failed within the last day: does it answer differently now? Says it once for each change. *)
 let note_change name key outcomes =
   let answer = key ^ ".answer" in

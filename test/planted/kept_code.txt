@@ -1,0 +1,128 @@
+== kept machine code: the object writer does not count
+backend/object/src/kept.rs
+--     digest.write(build);
+++     let _ = build;
+
+== kept machine code: the text of the function counts only in front
+backend/object/src/kept.rs
+--     digest.write(&plain);
+++     digest.write(&plain[..plain.len() / 2]);
+
+== kept machine code: what a function calls and how does not count
+backend/object/src/kept.rs
+--     plain.extend(&bytes[from..]);
+--     let mut digest
+++     plain.extend(&bytes[from..]);
+++     let plain = String::from_utf8_lossy(&plain).lines().filter(|line| !line.starts_with("    sig")).collect::<String>().into_bytes();
+++     let mut digest
+
+== kept machine code: which names are the same does not count
+backend/object/src/kept.rs
+--         plain.extend(place.to_le_bytes());
+++         let _ = place;
+
+== kept machine code: function 1 and data 1 are one name
+backend/object/src/kept.rs
+--         let name = (space, text[at..at + digits].parse().ok()?);
+++         let name = (space * 0, text[at..at + digits].parse().ok()?);
+
+== kept machine code: numbers count, so one function more in front makes all anew
+backend/object/src/kept.rs
+--         plain.extend(place.to_le_bytes());
+++         plain.extend(place.to_le_bytes());
+++         plain.extend(name.1.to_le_bytes());
+
+== kept machine code: half of the key is enough for an entry
+backend/object/src/kept.rs
+--  || [word(8)?, word(16)?] != key {
+++  || word(8)? == key[0] && word(16)? != key[1] {
+
+== kept machine code: nobody looks whether an entry is damaged
+backend/object/src/kept.rs
+--         if word(0)? != digest_of(bytes.get(8..)?) || [
+++         if [
+
+== kept machine code: any file is one of ours
+backend/object/src/kept.rs
+--         (magic == *MAGIC && size >= START)
+++         (size >= START)
+
+== kept machine code: a damaged entry is never made again
+backend/object/src/kept.rs
+-- self.find(*key).0.is_none() && let
+++ self.number(24) == 0 && let
+
+== kept machine code: the files grow without end
+backend/object/src/kept.rs
+--         self.size - START > most_bytes || self.number(24) >= MOST_FUNCTIONS ||
+++         self.size - START > most_bytes * 1000 || self.number(24) >= MOST_FUNCTIONS ||
+
+== kept machine code: what is old stays for ever
+backend/object/src/kept.rs
+--  || now().abs_diff(self.number(16)) > WEEK
+++  || self.number(16) > now() + WEEK
+
+== kept machine code: what is used goes away with the old file
+backend/object/src/kept.rs
+--                 self.fresh.insert(key, (kept.clone(), true));
+++                 let _ = (key, kept);
+
+== kept machine code: an address goes to the first name
+backend/object/src/kept.rs
+--             let name = names.iter().position(|name| *name == (namespace, index))?;
+++             let name = names.iter().position(|name| *name == (namespace, index)).map(|_| 0)?;
+
+== kept machine code: what is added to an address is lost
+backend/object/src/kept.rs
+--             Some((reloc.offset, kind as u32, name as u32, reloc.addend))
+++             Some((reloc.offset, kind as u32, name as u32, reloc.addend.min(0) * 0))
+
+== kept machine code: TESSERA_KEEP_CODE=0 does nothing
+src/build.ml
+-- let kept_code () = if Sys.getenv_opt "TESSERA_KEEP_CODE" = Some "0" then
+++ let kept_code () = if Sys.getenv_opt "TESSERA_KEEP_CODE" = Some "00" then
+
+== kept machine code: the way through Build keeps nothing
+src/build.ml
+-- if Filename.basename program = object_writer then kept_code () else []
+++ if Filename.basename program = "" then kept_code () else []
+
+== a test run in which everything fails marks each program as one that failed
+test/results.ml
+--   if List.length answers <= 10 then
+++   if List.length answers <= 1000 then
+
+== kept machine code: what only Cranelift's own reader can read is kept, too
+backend/object/src/main.rs
+--         let key = key.filter(|_| found.is_some());
+++         let key = key.filter(|_| found.is_some() || true);
+
+== kept machine code: a function in another space of names has a key
+backend/object/src/kept.rs
+--         text.starts_with("function u0:").then(
+++         text.starts_with("function u").then(
+
+== kept machine code: a file that may not be so large ends the build
+backend/object/src/kept.rs
+--         unsafe { signal(25, 1) };
+++         unsafe { signal(25, 0) };
+
+== kept machine code: nobody asks for the lock
+backend/object/src/kept.rs
+--         while lock.try_lock().is_err() {
+++         while tries > 1000 && lock.try_lock().is_err() {
+
+== kept machine code: whoever does not get the lock waits without end
+backend/object/src/kept.rs
+--             if tries > 20 {
+++             if tries > 20_000_000 {
+
+== kept machine code: somebody may put a pipe there, and all wait
+backend/object/src/kept.rs
+-- const NO_WAITING: i32 = 0o4000;
+++ const NO_WAITING: i32 = 0;
+
+== kept machine code: any number of functions, until no slot is free
+backend/object/src/kept.rs
+--  || self.number(24) >= MOST_FUNCTIONS ||
+++  || self.number(24) >= MOST_FUNCTIONS * 1000 ||

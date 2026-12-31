@@ -22,7 +22,8 @@ let usage =
   \                              Such a run is several times slower\n\
    tessera core FILE             show it in the small language between the program and the machine code\n\
    tessera clif FILE             show what Cranelift gets\n\n\
-   TESSERA_CACHE_LIMIT=10GB      how much check may keep in ~/.cache/tessera/checked, for all projects; 4GB without it\n"
+   TESSERA_CACHE_LIMIT=10GB      how much check may keep in ~/.cache/tessera/checked, for all projects; 4GB without it\n\
+  \ TESSERA_KEEP_CODE=0          make all machine code anew, and keep none in ~/.cache/tessera/code\n"
 
 (* Of each mistake the line, and a mark below the place. The lines of a file are looked for once, however many mistakes it has. *)
 let report texts mistakes =

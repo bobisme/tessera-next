@@ -15,10 +15,11 @@ use cranelift_codegen::ir::{Function, Signature, UserFuncName};
 use cranelift_codegen::isa::CallConv;
 use cranelift_codegen::settings::{self, Configurable};
 use cranelift_codegen::{Context, isa};
-use cranelift_module::{DataDescription, FuncId, Linkage, Module};
+use cranelift_module::{DataDescription, FuncId, Linkage, Module, ModuleReloc};
 use cranelift_object::{ObjectBuilder, ObjectModule};
 use std::error::Error;
 
+mod kept;
 mod memory;
 mod reader;
 
@@ -29,9 +30,10 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let result = match &args[..] {
         [_, compare, input] if compare == "--compare" => compare_readers(input),
-        [_, input, output] => translate(input, output),
+        [_, input, output] => translate(input, output, None),
+        [_, input, output, folder] => translate(input, output, kept::Store::open(folder)),
         _ => {
-            eprintln!("usage: tessera-object INPUT OUTPUT, or tessera-object --compare INPUT");
+            eprintln!("usage: tessera-object INPUT OUTPUT [FOLDER], or tessera-object --compare INPUT");
             std::process::exit(2);
         }
     };
@@ -78,7 +80,22 @@ fn compare_readers(input: &str) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn translate(input: &str, output: &str) -> Result<(), Box<dyn Error>> {
+/// The text of each function. Names stand in front of them, and empty lines.
+fn functions(code: &str) -> impl Iterator<Item = &str> {
+    let mut rest = code;
+    std::iter::from_fn(move || {
+        while rest.starts_with([';', '\n']) {
+            rest = rest.split_once('\n').map_or("", |(_, rest)| rest);
+        }
+        let end = rest.find("\n}\n").map_or(rest.len(), |end| end + 3);
+        let (one, others) = rest.split_at(end);
+        rest = others;
+        (!one.is_empty()).then_some(one)
+    })
+}
+
+/// `store`: where machine code is kept for the next time. The object is the same with and without it.
+fn translate(input: &str, output: &str, mut store: Option<kept::Store>) -> Result<(), Box<dyn Error>> {
     let text = std::fs::read_to_string(input)?;
     let (list, code) = text.split_once("\ncode\n").ok_or("the line 'code' is missing")?;
 
@@ -147,20 +164,46 @@ fn translate(input: &str, output: &str) -> Result<(), Box<dyn Error>> {
     }
 
     let mut context = Context::new();
-    let mut reader = reader::Reader::new(code);
-    let functions = std::iter::from_fn(|| reader.next().map(|(text, found)| read(text, found)));
-    for function in functions.collect::<Result<Vec<_>, _>>()?.into_iter().flatten() {
-        let UserFuncName::User(name) = &function.name else {
-            return Err(format!("a function needs a number: {}", function.name).into());
-        };
-        let id = FuncId::from_u32(name.index);
-        context.func = function;
-        cranelift_codegen::verify_function(&context.func, module.isa()).map_err(|error| format!("{error:?}\n{}", context.func.display()))?;
-        if let Err(error) = module.define_function(id, &mut context) {
-            return Err(format!("{error:?}\n{}", context.func.display()).into());
+    let mut count = 0;
+    for text in functions(code) {
+        count += 1;
+        let key = store.as_ref().and_then(|store| store.key(text));
+        // The first name in the text is that of the function itself.
+        if let (Some(store), Some((key, names))) = (&mut store, &key)
+            && let Some(kept) = store.find(*key)
+            && let Some(relocs) = kept.relocs(names)
+        {
+            module.define_function_bytes(FuncId::from_u32(names[0].1), kept.align, &kept.code, &relocs)?;
+            continue;
         }
-        module.clear_context(&mut context);
+        let found = reader::Reader::new(text).next().and_then(|(_, found)| found);
+        // The tests have to hear of what only Cranelift can read, also the next time.
+        let key = key.filter(|_| found.is_some());
+        for function in read(text, found)? {
+            let UserFuncName::User(name) = &function.name else {
+                return Err(format!("a function needs a number: {}", function.name).into());
+            };
+            let id = FuncId::from_u32(name.index);
+            context.func = function;
+            cranelift_codegen::verify_function(&context.func, module.isa()).map_err(|error| format!("{error:?}\n{}", context.func.display()))?;
+            if let Err(error) = module.define_function(id, &mut context) {
+                return Err(format!("{error:?}\n{}", context.func.display()).into());
+            }
+            if let (Some(store), Some((key, names)), Some(made)) = (&mut store, &key, context.compiled_code()) {
+                let relocs: Vec<_> = made.buffer.relocs().iter().map(|reloc| ModuleReloc::from_mach_reloc(reloc, &context.func, id)).collect();
+                if let Some(kept) = kept::Kept::new(made.buffer.min_alignment.into(), made.buffer.data(), &relocs, names) {
+                    store.add(*key, kept);
+                }
+            }
+            module.clear_context(&mut context);
+        }
     }
     std::fs::write(output, module.finish().emit()?)?;
+    if let Some(store) = store {
+        if std::env::var_os("TESSERA_KEPT_CODE_SAYS").is_some() {
+            eprintln!("{} of {count} functions were kept", store.found);
+        }
+        store.save();
+    }
     Ok(())
 }

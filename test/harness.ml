@@ -206,6 +206,7 @@ let native name program (made, functions) inputs compare =
     compare
 
 let collect () =
+  let marks = ref [] in
   List.iter
     (fun job ->
       let before = !failures in
@@ -221,10 +222,11 @@ let collect () =
           if keys <> [] then (
             Option.iter (fun name -> ignore (Results.note_change name (List.hd keys) outcomes)) job.name;
             if !failures = before then List.iter (fun key -> Results.passed key outcomes) keys
-            else if job.name <> None then Results.failed ~setup (Some (List.hd keys, outcomes)))
+            else if job.name <> None then marks := (List.hd keys, outcomes) :: !marks)
       | _ -> job.compare (failure "ended: too much memory or time").outcomes);
       if job.name <> None && !failures > before then Results.failed ~setup None)
     (List.rev !jobs);
+  if !marks <> [] then Results.failed_together ~setup !marks;
   jobs := []
 
 type side = { name : string; pid : int; file : string }

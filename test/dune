@@ -1,6 +1,6 @@
 (executables
- (names dump_items random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls count_dropped proven_says steady_says one_value_says always_ends count_made made_same explained measured formatted disks_say brackets_say)
- (modules dump_items random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls count_dropped proven_says steady_says one_value_says always_ends count_made made_same explained measured formatted disks_say brackets_say)
+ (names dump_items random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls count_dropped proven_says steady_says one_value_says always_ends count_made made_same explained measured formatted disks_say brackets_say code_says)
+ (modules dump_items random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls count_dropped proven_says steady_says one_value_says always_ends count_made made_same explained measured formatted disks_say brackets_say code_says)
  (libraries tessera tools unix str))
 
 (executable
@@ -12,7 +12,7 @@
 (library
  (name tools)
  (wrapped false)
- (modules :standard \ suite dump_items random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls count_dropped proven_says steady_says one_value_says always_ends count_made made_same explained measured formatted disks_say brackets_say)
+ (modules :standard \ suite dump_items random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls count_dropped proven_says steady_says one_value_says always_ends count_made made_same explained measured formatted disks_say brackets_say code_says)
  (libraries tessera unix str)
  (foreign_stubs
   (language c)
@@ -101,6 +101,26 @@
    TESSERA_BACKEND
    ../backend/target/release
    (system "[ \"$TESSERA_PLANTED\" = files ] || { ulimit -v 2097152 && ulimit -t 5 && exec ./random_programs.exe 1 60; }"))))
+
+; What ./check code reads beside its program.
+(rule
+ (alias code)
+ (deps
+  code_says.exe
+  random_programs.exe
+  modules.txt
+  harness.ml
+  machine_text.ml
+  ../bin/library_snapshot.ml
+  ../src/dune
+  (glob_files ../src/*.ml)
+  (glob_files ../src/*.c)
+  (source_tree good)
+  (source_tree files)
+  (glob_files_rec ../programs/**.tes)
+  (glob_files_rec ../programs/**.toml))
+ (action
+  (progn)))
 
 ; What programs make: ./check made, and in ./check all. Not in runtest, since it needs another runtime (backend/runtime/src/count.rs).
 (rule

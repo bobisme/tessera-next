@@ -236,7 +236,8 @@ def tests(copy, part=None, same_random=False):
     # TESSERA_PLANTED: no limit of CPU time for all tests together, since many copies on a busy machine would exceed it. Each program keeps its own.
     lines = [f"(export TESSERA_PLANTED={shlex.quote(value)}; {command}); echo \"EXIT {name} $?\"" for name, (command, value) in programs(part, same_random).items()]
     script = "\n".join(f"{{ {line}; }} &" for line in lines) + "\nwait\n"
-    env = dict(os.environ, XDG_CACHE_HOME=f"{own}/cache", TMPDIR=f"{own}/tmp", TESSERA_BACKEND="../backend/target/release")
+    # No machine code that was kept: this is the run that would find a mistake there which hides another one (notes/kept-code.md).
+    env = dict(os.environ, XDG_CACHE_HOME=f"{own}/cache", TMPDIR=f"{own}/tmp", TESSERA_BACKEND="../backend/target/release", TESSERA_KEEP_CODE="0")
     env.pop("TESSERA_TEST_ALL", None)
     memory.take(size)
     try:

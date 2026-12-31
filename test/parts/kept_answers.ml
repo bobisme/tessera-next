@@ -88,6 +88,12 @@ let results () =
   Results.write two ~time:(Unix.gettimeofday () +. 0.5) (Results.to_text outcomes);
   Results.write one ~time:(Unix.gettimeofday () +. 0.5) (Results.to_text outcomes);
   check "what started later is, but not the program that failed" ~got:(found two ^ found one) ~wanted:(if everything then "nono" else "yesno");
+  let marked count =
+    let keys = List.init count (Printf.sprintf "%d of %d together" count) in
+    Results.failed_together ~setup:"together" (List.map (fun key -> (key, other)) keys);
+    List.length (List.filter Results.has_failed keys)
+  in
+  check "ten that fail are marked, of eleven none" ~got:(Printf.sprintf "%d %d" (marked 10) (marked 11)) ~wanted:"10 0";
   (* 8 s where every program has to run again, and only there. *)
   let limits = Buffer.create 100 in
   let limit ?(setup = "new") ?(by = "a") ?(programs = 9) unchanged = Printf.bprintf limits "%.0f " (fst (Results.limit ~setup ~by:(lazy by) ~programs ~unchanged)) in

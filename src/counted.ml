@@ -52,12 +52,7 @@ let link code target =
   let of_ folder = Build.try_read (Filename.concat folder "of") in
   let of_another = match (of_ (Filename.concat (Filename.dirname backend) runtime_folder), of_ backend) with Ok counting, Ok normal -> counting <> normal | _ -> true in
   if of_another then raise (Build.Failed (own "tessera-runtime.o" ^ " does not belong to the runtime beside it; backend/build makes both"));
-  Build.write_file (target ^ ".clif") code;
-  List.iter
-    (fun (what, program, words) -> Build.must what program (List.map here words))
-    (Build.commands ~backend target);
-  Sys.remove (target ^ ".clif");
-  Sys.remove (target ^ ".o")
+  Build.link_text ~here code target
 
 (* `show`, a lambda, or `what is owed to f` belong to the function in whose name they stand. What is derived from a type belongs to nobody. *)
 let is_library (program : Typed.program) name =
