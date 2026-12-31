@@ -2356,7 +2356,8 @@ sizeOfPart(size: I64, parts: I64) → I64 ←
 # ---------------------------------------------------------------- modules: a program writes use std.fs for fs.readText
 
 ## What can go wrong with files, input and output. Failed says in the words of the system what has no case of its own.
-pub type IOError ← NotFound | Denied | Exists | DiskFull | LimitExceeded | InvalidText | Closed | Failed(String)
+## LimitExceeded comes only from fs.readText.
+pub type IOError ← NotFound | Denied | Exists | DiskFull | LimitExceeded as "LimitExceeded: the file has more than 8 MiB" | InvalidText | Closed | Failed(String)
 
 # The runtime says with a number how it went; 0 is good.
 io.error(number: I64) → IOError ← match number

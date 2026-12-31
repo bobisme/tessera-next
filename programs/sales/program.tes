@@ -3,7 +3,7 @@
 #     tessera build program.tes -o sales
 #     ./sales orders.csv 2026-03
 #
-# The amounts are added up as they stand in the table. The column `currency` is not looked at.
+# A table with more than one currency is refused, since its amounts cannot be added up.
 
 use std.cli
 use std.date (Date)
@@ -84,40 +84,49 @@ readRows(text: String) → Result (Array Row) String ←
 
 # What the table contains
 
-## The cells that the report needs. All other columns are ignored.
-type Order ← ⟨day: Date, city: String, amount: Cents, rep: String, returned: Option Date⟩
+## The cells that the report needs. All other columns are ignored. line: where it starts in the file.
+type Order ← ⟨line: I64, day: Date, city: String, amount: Cents, currency: String, rep: String, returned: Option Date⟩
 
 ## The places of their columns.
-type Columns ← ⟨day: I64, city: I64, amount: I64, rep: I64, returned: I64⟩
+type Columns ← ⟨day: I64, city: I64, amount: I64, currency: I64, rep: I64, returned: I64⟩
 
 columnsOf(header: Array String) → Result Columns String ←
   place(name: String) → Result I64 String ←
     guard count(header, one ↦ one = name) ≤ 1 else Err(f"there are two columns {name}")
     okOr(indexOf(header, name), f"there is no column {name}")
-  Ok(⟨day: place("day")?, city: place("city")?, amount: place("amount")?, rep: place("rep")?, returned: place("returned")?⟩)
+  Ok(⟨day: place("day")?, city: place("city")?, amount: place("amount")?, currency: place("currency")?, rep: place("rep")?, returned: place("returned")?⟩)
 
 orderOf(row: Row, columns: Columns) → Result Order String ←
   at(place: I64) → String ← trim(row.cells[place])
   day ← context(Date.parse(at(columns.day)), "day")?
   city ← notBlank(at(columns.city), "city")?
   amount ← context(Cents.parse(at(columns.amount)), "amount")?
+  currency ← notBlank(at(columns.currency), "currency")?
   rep ← notBlank(at(columns.rep), "rep")?
   returned ← match at(columns.returned)
     "" → None
     text → Some(context(Date.parse(text), "returned")?)
-  Ok(⟨day, city, amount, rep, returned⟩)
+  Ok(⟨line: row.line, day, city, amount, currency, rep, returned⟩)
 
 notBlank(text: String, name: String) → Result String String ← if text = "" then Err(f"{name}: is empty") else Ok(text)
 
-## A broken cell is an error in every line, also of another month or an order that was sent back.
+## The orders, if all have the currency of the first one.
+sameCurrency(orders: Array Order) → Result (Array Order) String ← match orders
+  [] → Ok([])
+  [first, ..rest] → match find(rest, order ↦ order.currency ≠ first.currency)
+    Some(other) → Err(f"line {other.line}: currency: {other.currency}, but {first.currency} in line {first.line}; amounts in two currencies cannot be added up")
+    None → Ok(orders)
+
+## A broken cell, or another currency, is an error in every line, also of another month or an order that was sent back.
 parseTable(text: String) → Result (Array Order) String ← match readRows(text)?
   [] → Err("the table is empty")
   [header, ..rows] →
     columns ← columnsOf(map(header.cells, trim))?
     width ← length(header.cells)
-    tryMap(rows, row ↦
+    orders ← tryMap(rows, row ↦
       guard length(row.cells) = width else Err(f"line {row.line}: {length(row.cells)} cells, but {width} columns")
-      context(orderOf(row, columns), f"line {row.line}"))
+      context(orderOf(row, columns), f"line {row.line}"))?
+    sameCurrency(orders)
 
 # The orders of a month
 
@@ -235,11 +244,11 @@ test "a month in which everything was sent back has no orders"
   assert report(orders, "2026-03") = "no orders in 2026-03"
 
 test "columns may move, and new ones do not matter"
-  orders ← must(parseTable("rep,color,returned,amount,city,day\nida,red,,12.30,Voss,2026-03-31"))
+  orders ← must(parseTable("rep,color,returned,amount,city,currency,day\nida,red,,12.30,Voss,EUR,2026-03-31"))
   assert salesOf(orders, "2026-03") = [sold("other", 1230, "ida")]
 
 test "blanks around a cell do not count"
-  orders ← must(parseTable("day, city ,amount,rep,returned\n 2026-03-31 , Oslo , 80 , ida , "))
+  orders ← must(parseTable("day, city ,amount,currency,rep,returned\n 2026-03-31 , Oslo , 80 , EUR , ida , "))
   assert salesOf(orders, "2026-03") = [sold("Oslo", 8000, "ida")]
 
 test "a month whose total is below zero"
@@ -328,6 +337,10 @@ test said
   "1002,2026-03-02,Oslo,8O,EUR,tom,," ⇒ "line 3: amount: \"8O\" is no amount with at most two decimals"
   "1002,2026-03-02,,80,EUR,tom,," ⇒ "line 3: city: is empty"
   "1002,2026-03-02,Oslo,80,EUR,,," ⇒ "line 3: rep: is empty"
+  "1002,2026-03-02,Oslo,80,,tom,," ⇒ "line 3: currency: is empty"
+  "1002,2026-03-02,Oslo,80,NOK,tom,," ⇒ "line 3: currency: NOK, but EUR in line 2; amounts in two currencies cannot be added up"
+  "\n1002,2026-04-02,Oslo,80,NOK,tom,2026-04-03," ⇒ "line 4: currency: NOK, but EUR in line 2; amounts in two currencies cannot be added up"
+  "1002,2026-03-02,Oslo,80, EUR ,tom,," ⇒ "good"
   "1002,2026-03-02,Oslo" ⇒ "line 3: 3 cells, but 8 columns"
   "1002,2026-03-02,Oslo,80,EUR,tom,,,," ⇒ "line 3: 10 cells, but 8 columns"
 
@@ -336,8 +349,11 @@ test "days that do not exist, in the third line"
   assert startsWith(said("1002,2026-03-02,Oslo,80,EUR,tom,yes,"), "line 3: returned: ")
 
 test parseTable
-  "no column": "day,city,amount,rep\n2026-03-02,Oslo,80,tom" ⇒ Err("there is no column returned")
-  "a column twice": "day,city,amount,rep,returned,amount\n" ⇒ Err("there are two columns amount")
+  "no column": "day,city,amount,currency,rep\n2026-03-02,Oslo,80,EUR,tom" ⇒ Err("there is no column returned")
+  "no currency": "day,city,amount,rep,returned\n2026-03-02,Oslo,80,tom," ⇒ Err("there is no column currency")
+  "the first order further down": "day,city,amount,currency,rep,returned\n\n\n2026-03-02,Oslo,80,EUR,tom,\n2026-03-02,Oslo,80,NOK,tom,"
+    ⇒ Err("line 5: currency: NOK, but EUR in line 4; amounts in two currencies cannot be added up")
+  "a column twice": "day,city,amount,currency,rep,returned,amount\n" ⇒ Err("there are two columns amount")
   "nothing": "" ⇒ Err("the table is empty")
 
 places ← [..shops, elsewhere]

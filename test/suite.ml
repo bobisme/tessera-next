@@ -635,7 +635,7 @@ let words_cases =
     ([ "one" ], "1 lines\nTooFew\n(code 1)");
     ([ "empty" ], "0 lines\nTooFew\n(code 1)");
     ([ "read"; "largest" ], "empty: false\n(code 0)");
-    ([ "over" ], "LimitExceeded\n(code 1)");
+    ([ "over" ], "LimitExceeded: the file has more than 8 MiB\n(code 1)");
     ([ "bad" ], "InvalidText\n(code 1)");
     ([ "locked" ], "Denied\n(code 1)");
     ([ "nothing there" ], "NotFound\n(code 1)");
@@ -816,8 +816,9 @@ let sales_files =
     ("amount.csv", table [ first; "1002,2026-03-02,Oslo,8O,EUR,tom,," ]);
     ("day.csv", table [ "1001,2026-03-02,Bergen,120.50,EUR,ida,,\"two\r\nlines\""; ""; "1002,2026-02-30,Oslo,80,EUR,tom,," ]);
     ("halves.csv", table [ "1,2026-03-31,Oslo,2.67,EUR,tom,,"; "2,2026-03-01,Oslo,2.68,EUR,tom,," ]);
-    ("old.csv", "\xEF\xBB\xBFday,city,amount,rep,returned\r  \r2026-03-02,Oslo,80,tom,\r");
-    ("columns.csv", "day,city,amount,rep\n2026-03-02,Oslo,80,tom\n");
+    ("old.csv", "\xEF\xBB\xBFday,city,amount,currency,rep,returned\r  \r2026-03-02,Oslo,80,NOK,tom,\r");
+    ("currencies.csv", table [ first; "1002,2026-03-02,Oslo,80,EUR,tom,,"; "1003,2026-03-02,Oslo,80,NOK,tom,,"; "1004,2026-03-02,Oslo,80,SEK,tom,," ]);
+    ("columns.csv", "day,city,amount,currency,rep\n2026-03-02,Oslo,80,EUR,tom\n");
   ]
 
 let sales_cases =
@@ -826,6 +827,7 @@ let sales_cases =
       "Bergen   2 orders   220.00   average 110.00   73.3%\nOslo     1 orders    80.00   average  80.00   26.7%\nmost orders: ida (2)\n(code 0)" );
     ([ "halves.csv"; "2026-03" ], "Oslo   2 orders   5.35   average 2.68   100.0%\nmost orders: tom (2)\n(code 0)");
     ([ "old.csv"; "2026-03" ], "Oslo   1 orders   80.00   average 80.00   100.0%\nmost orders: tom (1)\n(code 0)");
+    ([ "currencies.csv"; "2026-03" ], "currencies.csv: line 4: currency: NOK, but EUR in line 2; amounts in two currencies cannot be added up\n(code 1)");
     ([ "orders.csv"; "2026-02" ], "no orders in 2026-02\n(code 0)");
     ([ "amount.csv"; "2026-03" ], "amount.csv: line 3: amount: \"8O\" is no amount with at most two decimals\n(code 1)");
     ([ "day.csv"; "2026-03" ], "day.csv: line 5: day: there is no day 2026-02-30\n(code 1)");
