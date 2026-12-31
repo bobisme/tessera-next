@@ -24,7 +24,10 @@ let definitions text =
   let add found line = match found with last :: others when line = "" || line.[0] = ' ' -> (last ^ line ^ "\n") :: others | _ -> (line ^ "\n") :: found in
   List.rev (List.fold_left add [] (String.split_on_char '\n' (String.trim text)))
 
-let name_of definition = String.sub definition 0 (Option.value ~default:0 (String.index_opt definition '('))
+(* f of f(n: I64) → …, and low0 of low0: I64[0..] ← 3 *)
+let name_of definition =
+  let rec last i = if i < String.length definition && Spelling.is_name definition.[i] then last (i + 1) else i in
+  String.sub definition 0 (last 0)
 
 (* Behind the ← of each function that has a block, as many as `many` says for its name. *)
 let with_lines many text =
