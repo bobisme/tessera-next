@@ -53,7 +53,7 @@ where it matters (`bn-38j`).
 - Each file in `test/parts/` is a part of the suite, for one program or one area, and says so itself in its last line (`part` in `test/harness.ml`, which has
   what they share). There is no list of them: for a new program or area add a file. Those with the same `~side` share a process; the longest process
   decides how long an edit takes, and `TESSERA_TEST_PARTS=1` shows the seconds of each.
-  One more program in `refused/` costs 0.5 M, one in `stops/` 4 M, a file in `good/` 100 M (2026-12-30: after an edit 27 G in all, or 21 G if the evaluator is not made of the changed file; 59 G for `./check all`).
+  One more program in `refused/` costs 0.5 M, one in `stops/` 4 M, a file in `good/` 100 M (2026-12-30: after an edit 27 G in all, or 21 G if the evaluator is not made of the changed file; 42 G for `./check all`, 60 G if no machine code is kept).
 - **Never run a program of a compiler that you are changing without limits.** `./check` sets them for memory and time, also in
   `./check tessera run FILE` and `./check random SEED COUNT`. Outside of it: `(ulimit -v 2097152 -t 10 && ./program)`. A mistake in the compiler once took 81 GB and Bob's desktop down with it.
 - Everything that runs, runs natively, natively with checked memory, and in the evaluator (`src/eval.ml`), with the same result.
@@ -107,6 +107,7 @@ where it matters (`bn-38j`).
 | `definitions.ml`, `declarations.ml` | signatures, bodies, tests; types, all names of a file |
 | `not_in_tessera.ml` | a form that the checker in Tessera does not have. Not needed for new ones now: that checker learns nothing new until the language has settled (Bob, 2026-12-30) |
 | `check.ml` | the library and the files of a program, one after the other; all mistakes |
+| `kept_program.ml`, `backend/object/src/kept.rs` | what the next build uses again: the finished program of `tessera run`, and the machine code of each function. `TESSERA_KEEP_CODE=0` in front of `tessera` or `./check` works without both, see [notes/kept-code.md](notes/kept-code.md) |
 | `lower.ml`, `core.ml` | to a small language without generic types; see it with `tessera core FILE` |
 | `unchanged.ml` | which tests `tessera test` leaves out: a key over all code that a test reaches, and the cache of what passed |
 | `tried.ml` | what functions promise, tried on random values in `tessera test`: see [notes/promises.md](notes/promises.md). It makes them with `compare.ml` |
