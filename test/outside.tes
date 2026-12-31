@@ -19,8 +19,34 @@ older(a: String, b: String) → Result Bool IOError
     (Some(i), Some(j)) → Ok(i.changed < j.changed)
     _ → Err(IOError.NotFound)
 
+doubled(text: String, times: I64) → String ← if times ≤ 0 then text else doubled(f"{text}{text}", times - 1)
+
+changes() → Result Unit IOError
+  uses fs.read, fs.write, fs.remove, stdout
+  ←
+  io.print("writeText")?
+  for line in named(["a", "to_rights", "nowhere", "written", "", "inner", "a/b", "missing/b", "missing/", "locked/x", "read_only", "circle", "/dev/full", "\0"], path ↦ f"{fs.writeText(path, "whole\n")}")
+    io.print(line)?
+  io.print(f"listed: {fs.writeText("listed", "whole\n")} {fs.writeText("in_listed/unlisted", "whole\n")}")?
+  # 8 MiB, and one byte more.
+  most ← doubled("12345678", 20)
+  io.print(f"{fs.writeText("most", most)} {map(fs.info("most"), found ↦ map(found, i ↦ i.size))} {fs.writeText("a", f"{most}9")} {fs.readText("a")} {fs.writeText("written", "")}")?
+  io.print("rename")?
+  pairs ← [
+    ("plain", "empty"), ("written", "new/moved"), ("to_a", "still_to_a"), ("kept", "kept"), ("missing", "a"), ("a/b", "c"), ("", "a"), ("a\0", "b"), ("a", "missing/b"),
+    ("a", ""), ("a", "a/b"), ("inner", "a"), ("a", "inner"), ("new", "inner"), ("new", "new/x/in"), ("a", "locked/x"), ("a", "b\0")]
+  for (old, new) in pairs
+    io.print(f"{old} to {new}: {fs.rename(old, new)}")?
+  io.print("remove")?
+  for line in named(["most", "to_kept", "inner/x", "inner", "inner/", "missing", "", "a/b", "read_only", "pipe", "locked/x", ".", "a\0"], path ↦ f"{fs.remove(path)}")
+    io.print(line)?
+  io.print("removeAll")?
+  for line in named(["tree", "tree", "new/x//", "also_kept", "also_kept/", "a", "a/b", "locked/x", "fixed/f", "new/.", "missing/.", "inner/..", "", "a\0"], path ↦ f"{fs.removeAll(path)}")
+    io.print(line)?
+  Ok(())
+
 report(names: Array String) → Result Unit IOError
-  uses env, fs.read, fs.write, stdout
+  uses env, fs.read, fs.write, fs.remove, stdout
   ←
   long ← join(map(0..<300, _ ↦ "x"), "")
   io.print("list")?
@@ -40,11 +66,20 @@ report(names: Array String) → Result Unit IOError
   io.print(f"{fs.append("empty", "")} {fs.append("plain", "no newline")}")?
   # More than a pipe holds, and its reader leaves after one byte.
   io.print(f"{fs.append("pipe", join(map(0..<300, _ ↦ long), ""))}")?
+  changes()?
   io.print("env")?
   for name in names
     io.print(f"{name}: {env.get(name)}")?
   Ok(())
 
 main() → Result Unit IOError
-  uses args, env, fs.read, fs.write, stdout
-  ← report(cli.args())
+  uses args, env, fs.read, fs.write, fs.remove, stdout
+  ← match cli.args()
+    # Started so that no file may get larger than some bytes: it goes wrong in the middle of the text.
+    ["too large"] → io.print(f"{fs.writeText("a", doubled("12345678", 12))} {fs.writeText("made", doubled("12345678", 12))} {fs.readText("a")}")
+    ["own output"] →
+      io.print("before")?
+      io.print(f"{fs.writeText("/dev/stdout", "lost")}")?
+      io.print(f"{fs.writeText("printed", "lost")}")?
+      io.print("behind")
+    names → report(names)

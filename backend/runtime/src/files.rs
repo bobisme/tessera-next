@@ -5,7 +5,7 @@ use crate::{Word, bytes, fail, interrupted, refused, stop, tes_array, text_of, w
 use core::ptr;
 
 /// For the system, with a zero at its end; to be freed. Null if there is one inside: no file has such a name, and the system would stop reading there.
-unsafe fn name_of(path: *const Word) -> *mut libc::c_char {
+pub(crate) unsafe fn name_of(path: *const Word) -> *mut libc::c_char {
     unsafe {
         let path = bytes(path);
         if path.contains(&0) {
@@ -22,7 +22,7 @@ unsafe fn name_of(path: *const Word) -> *mut libc::c_char {
 }
 
 /// As if the system had refused with this error.
-unsafe fn refused_as(error: i32) -> Word {
+pub(crate) unsafe fn refused_as(error: i32) -> Word {
     unsafe {
         *libc::__errno_location() = error;
         refused()
@@ -30,7 +30,7 @@ unsafe fn refused_as(error: i32) -> Word {
 }
 
 /// Where something is made, "Not a directory" is not the same as NotFound.
-unsafe fn refused_to_make(error: i32) -> Word {
+pub(crate) unsafe fn refused_to_make(error: i32) -> Word {
     unsafe {
         if error == libc::ENOTDIR {
             REASON = error;
@@ -40,7 +40,7 @@ unsafe fn refused_to_make(error: i32) -> Word {
     }
 }
 
-unsafe fn errno() -> i32 {
+pub(crate) unsafe fn errno() -> i32 {
     unsafe { *libc::__errno_location() }
 }
 
@@ -52,7 +52,7 @@ unsafe fn is_folder(name: *const libc::c_char) -> Option<bool> {
     }
 }
 
-const MOST: usize = 8 << 20;
+pub(crate) const MOST: usize = 8 << 20;
 
 /// What tes_fs_load read, until tes_fs_loaded takes it.
 static mut LOADED: *mut Word = ptr::null_mut();
@@ -64,11 +64,7 @@ pub unsafe extern "C" fn tes_fs_load(path: *const Word) -> Word {
         if name.is_null() {
             return 1;
         }
-        let mut file;
-        loop {
-            file = libc::open(name, libc::O_RDONLY | libc::O_CLOEXEC);
-            if file >= 0 || !interrupted() { break }
-        }
+        let file = open_file(name, libc::O_RDONLY, 0);
         let code = if file < 0 { refused() } else { 0 };
         libc::free(name.cast());
         if code != 0 {
@@ -181,9 +177,9 @@ pub unsafe extern "C" fn tes_fs_enter(path: *const Word) -> Word {
     }
 }
 
-unsafe fn read_folder(folder: *mut libc::DIR) -> Word {
+/// The names in a folder without . and .., one behind the other, each with its zero: where they start (to be freed), how long, and how many.
+pub(crate) unsafe fn names_in(folder: *mut libc::DIR, only_text: bool) -> Result<(*mut u8, usize, Word), Word> {
     unsafe {
-        // One name after the other, each with its zero.
         let mut size = 1 << 12;
         let mut start = libc::malloc(size) as *mut u8;
         let (mut used, mut count) = (0, 0);
@@ -194,13 +190,16 @@ unsafe fn read_folder(folder: *mut libc::DIR) -> Word {
             *libc::__errno_location() = 0;
             let entry = libc::readdir(folder);
             if entry.is_null() {
-                break if errno() == 0 { 0 } else { refused() };
+                if errno() == 0 {
+                    return Ok((start, used, count));
+                }
+                break refused();
             }
             let name = core::ffi::CStr::from_ptr((*entry).d_name.as_ptr());
             if name.to_bytes() == b"." || name.to_bytes() == b".." {
                 continue;
             }
-            if name.to_str().is_err() {
+            if only_text && name.to_str().is_err() {
                 break 5;
             }
             let name = name.to_bytes_with_nul();
@@ -215,18 +214,27 @@ unsafe fn read_folder(folder: *mut libc::DIR) -> Word {
             used += name.len();
             count += 1;
         };
-        if code == 0 {
-            ENTRIES = tes_array(count, 1);
-            let items = *ENTRIES.add(1) as *mut Word;
-            let mut from = 0;
-            for i in 0..count as usize {
-                let name = core::ffi::CStr::from_ptr(start.add(from).cast()).to_bytes();
-                *items.add(i) = text_of(name) as Word;
-                from += name.len() + 1;
-            }
+        libc::free(start.cast());
+        Err(code)
+    }
+}
+
+unsafe fn read_folder(folder: *mut libc::DIR) -> Word {
+    unsafe {
+        let (start, _, count) = match names_in(folder, true) {
+            Ok(found) => found,
+            Err(code) => return code,
+        };
+        ENTRIES = tes_array(count, 1);
+        let items = *ENTRIES.add(1) as *mut Word;
+        let mut from = 0;
+        for i in 0..count as usize {
+            let name = core::ffi::CStr::from_ptr(start.add(from).cast()).to_bytes();
+            *items.add(i) = text_of(name) as Word;
+            from += name.len() + 1;
         }
         libc::free(start.cast());
-        code
+        0
     }
 }
 
@@ -271,6 +279,40 @@ pub unsafe extern "C" fn tes_fs_makeFolder(path: *const Word) -> Word {
     }
 }
 
+/// Below 0 if the system refused.
+pub(crate) unsafe fn open_file(name: *const libc::c_char, how: i32, rights: libc::mode_t) -> i32 {
+    unsafe {
+        loop {
+            let file = libc::open(name, how | libc::O_CLOEXEC, rights as libc::c_uint);
+            if file >= 0 || !interrupted() { return file }
+        }
+    }
+}
+
+pub(crate) unsafe fn write_text(file: i32, mut part: &[u8]) -> Word {
+    unsafe {
+        while !part.is_empty() {
+            let written = libc::write(file, part.as_ptr().cast(), part.len());
+            if written < 0 {
+                if interrupted() || waited(file) { continue }
+                return refused();
+            }
+            part = &part[written as usize..];
+        }
+        0
+    }
+}
+
+/// `code`: how it went so far. Some systems say only here that the disk is full.
+pub(crate) unsafe fn close_file(file: i32, code: Word) -> Word {
+    unsafe { if libc::close(file) != 0 && code == 0 && !interrupted() { refused() } else { code } }
+}
+
+/// Writes all of it and closes the file.
+pub(crate) unsafe fn write_all(file: i32, text: &[u8]) -> Word {
+    unsafe { close_file(file, write_text(file, text)) }
+}
+
 /// The text behind what the file has; a new file if there is none.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tes_fs_addText(path: *const Word, text: *const Word) -> Word {
@@ -279,30 +321,9 @@ pub unsafe extern "C" fn tes_fs_addText(path: *const Word, text: *const Word) ->
         if name.is_null() {
             return refused_as(libc::EINVAL);
         }
-        let mut file;
-        loop {
-            file = libc::open(name, libc::O_WRONLY | libc::O_APPEND | libc::O_CREAT | libc::O_CLOEXEC, 0o666);
-            if file >= 0 || !interrupted() { break }
-        }
-        let mut code = if file < 0 { refused() } else { 0 };
+        let file = open_file(name, libc::O_WRONLY | libc::O_APPEND | libc::O_CREAT, 0o666);
+        let code = if file < 0 { refused() } else { write_all(file, bytes(text)) };
         libc::free(name.cast());
-        if code != 0 {
-            return code;
-        }
-        let mut part = bytes(text);
-        while !part.is_empty() {
-            let written = libc::write(file, part.as_ptr().cast(), part.len());
-            if written < 0 {
-                if interrupted() || waited(file) { continue }
-                code = refused();
-                break;
-            }
-            part = &part[written as usize..];
-        }
-        // Some systems say only here that the disk is full.
-        if libc::close(file) != 0 && code == 0 && !interrupted() {
-            code = refused();
-        }
         code
     }
 }

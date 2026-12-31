@@ -635,7 +635,7 @@ let words_cases =
     ([ "one" ], "1 lines\nTooFew\n(code 1)");
     ([ "empty" ], "0 lines\nTooFew\n(code 1)");
     ([ "read"; "largest" ], "empty: false\n(code 0)");
-    ([ "over" ], "LimitExceeded: the file has more than 8 MiB\n(code 1)");
+    ([ "over" ], "LimitExceeded: a file may have at most 8 MiB\n(code 1)");
     ([ "bad" ], "InvalidText\n(code 1)");
     ([ "locked" ], "Denied\n(code 1)");
     ([ "nothing there" ], "NotFound\n(code 1)");
@@ -886,10 +886,26 @@ let outside_files () =
       native_job path program ~made:"main" Lower.run_lowered ~inputs:contents
         (fun text base ->
           Build.link_text text base;
-          let run check = World.within (base ^ ".world") (fun () -> List.map (Build.execute ~check base) World.runs) in
+          let within work = World.within (base ^ ".world") work in
+          let run check = within (fun () -> List.map (Build.execute ~check base) World.runs) in
           let usual = run false and checked = run true in
-          if usual = checked then usual else checked)
-        (compare ", native")
+          (* The evaluator runs in this process, which has to write larger files itself. *)
+          let limited = within (fun () -> [ Build.execute "/bin/sh" [ "-c"; "ulimit -f 1; exec \"$0\" \"too large\""; base ] ]) in
+          (* To print into a file and to replace it at the same time would lose what is printed. *)
+          let printed = within (fun () -> [ Build.execute "/bin/sh" [ "-c"; "\"$0\" \"own output\" > printed; cat printed; exit 7"; base ] ]) in
+          (if usual = checked then usual else checked) @ limited @ printed)
+        (fun outcomes ->
+          let printed, outcomes = List.partition (fun (o : Eval.outcome) -> o.code = 7) outcomes in
+          check (path ^ ", the file to which it prints") ~got:(all show printed) ~wanted:"before\nErr(Failed(\"Device or resource busy\"))\nErr(Failed(\"Device or resource busy\"))\nbehind\n(code 7)";
+          let limited, usual = List.partition (fun (o : Eval.outcome) -> String.starts_with ~prefix:"Err(Failed(\"File too large" o.out) outcomes in
+          check (path ^ ", a file that can only be written in part") ~got:(all show limited)
+            ~wanted:"Err(Failed(\"File too large\")) Err(Failed(\"File too large\")) Ok(\"text\\n\")\n(code 0)";
+          (* What is left there is as World.make made it, and nothing beside it. *)
+          match List.tl (List.rev usual) with
+          | left :: usual ->
+              check (path ^ ", nothing stays beside it") ~got:(string_of_bool (String.starts_with ~prefix:".hidden \"\"\nZ \"\"\na \"text\\n\"\nalso_kept\n" left.out)) ~wanted:"true";
+              compare ", native" (List.rev usual)
+          | [] -> check (path ^ ", native") ~got:(all show outcomes) ~wanted)
 
 let more_programs_with_words () =
   with_files (stock_files @ tickets_files @ sales_files) @@ fun where ->

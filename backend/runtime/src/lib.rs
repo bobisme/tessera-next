@@ -22,6 +22,7 @@ extern crate alloc;
 
 #[cfg(feature = "count")]
 mod count;
+mod changes;
 mod files;
 mod memory;
 use memory::{ARRAY, COPIES, FOREVER, ITEMS, OBJECT, TEXT, count, dup, header, is_alone, layout, tes_drop, tes_new, tes_release};

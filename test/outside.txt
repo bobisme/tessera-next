@@ -1,13 +1,13 @@
 list
-.: Ok([".hidden", "Z", "a", "bad", "before", "inner", "locked", "many", "nowhere", "pipe", "read_only", "to_a", "to_inner", "é"])
+.: Ok([".hidden", "Z", "a", "also_kept", "bad", "before", "circle", "fixed", "in_listed", "inner", "kept", "listed", "locked", "many", "nowhere", "pipe", "read_only", "rights", "to_a", "to_inner", "to_kept", "to_rights", "tree", "é"])
 : Err(NotFound)
 a: Err(Failed("Not a directory"))
 a/b: Err(NotFound)
 bad: Err(InvalidText)
-inner: Ok([])
+inner: Ok(["to_rights"])
 locked: Err(Denied)
 missing: Err(NotFound)
-to_inner: Ok([])
+to_inner: Ok(["to_rights"])
 a\0: Err(NotFound)
 many: Ok((30, true))
 info
@@ -51,6 +51,70 @@ read_only: Err(Denied)
 \0: Err(Failed("Invalid argument"))
 Ok(()) Ok(())
 Err(Closed)
+writeText
+a: Ok(())
+to_rights: Ok(())
+nowhere: Ok(())
+written: Ok(())
+: Err(NotFound)
+inner: Err(Failed("Is a directory"))
+a/b: Err(NotFound)
+missing/b: Err(NotFound)
+missing/: Err(NotFound)
+locked/x: Err(Denied)
+read_only: Err(Denied)
+circle: Err(Failed("Too many levels of symbolic links"))
+/dev/full: Err(DiskFull)
+\0: Err(Failed("Invalid argument"))
+listed: Ok(()) Ok(())
+Ok(()) Ok(Some(8388608)) Err(LimitExceeded: a file may have at most 8 MiB) Ok("whole\n") Ok(())
+rename
+plain to empty: Ok(())
+written to new/moved: Ok(())
+to_a to still_to_a: Ok(())
+kept to kept: Ok(())
+missing to a: Err(NotFound)
+a/b to c: Err(NotFound)
+ to a: Err(NotFound)
+a\0 to b: Err(NotFound)
+a to missing/b: Err(NotFound)
+a to : Err(NotFound)
+a to a/b: Err(Failed("Not a directory"))
+inner to a: Err(Failed("Not a directory"))
+a to inner: Err(Failed("Is a directory"))
+new to inner: Err(Failed("Directory not empty"))
+new to new/x/in: Err(Failed("Invalid argument"))
+a to locked/x: Err(Denied)
+a to b\0: Err(Failed("Invalid argument"))
+remove
+most: Ok(())
+to_kept: Ok(())
+inner/x: Ok(())
+inner: Err(Failed("Directory not empty"))
+inner/: Err(Failed("Directory not empty"))
+missing: Err(NotFound)
+: Err(NotFound)
+a/b: Err(NotFound)
+read_only: Ok(())
+pipe: Ok(())
+locked/x: Err(Denied)
+.: Err(Failed("Invalid argument"))
+a\0: Err(NotFound)
+removeAll
+tree: Ok(())
+tree: Err(NotFound)
+new/x//: Ok(())
+also_kept: Err(Failed("Not a directory"))
+also_kept/: Err(Failed("Not a directory"))
+a: Err(Failed("Not a directory"))
+a/b: Err(NotFound)
+locked/x: Err(Denied)
+fixed/f: Err(Failed("Not a directory"))
+new/.: Err(Failed("Invalid argument"))
+missing/.: Err(Failed("Invalid argument"))
+inner/..: Err(Failed("Invalid argument"))
+: Err(NotFound)
+a\0: Err(NotFound)
 env
 TESSERA_TEST_SET: Some("a=é\n")
 TESSERA_TEST_EMPTY: Some("")
@@ -63,25 +127,32 @@ stopped: the value of the variable TESSERA_TEST_WRONG is not valid UTF-8
 (code 101)
 .hidden ""
 Z ""
-a "text\n\195\169\n\195\169\n"
+a "whole\n"
+also_kept
 bad/
 bad/x\xff ""
 before ""
-empty ""
+circle
+empty "no newline"
+fixed/
+fixed/f ""
+in_listed/
+in_listed/unlisted "whole\n", user::rw- group::r-- other::r--
 inner/
-inner/x/
+inner/to_rights
+kept/
+kept/k "stays"
+listed "whole\n", user::rw- user:me:r-- group::--- mask::r-- other::---
 locked/
 many/
 new/
 new/file "\195\169\n\195\169\n"
-new/x/
-new/x/y/
-new/x/z/
+new/moved ""
+not there "whole\n"
 nowhere
-pipe
-plain "no newline"
-read_only "as it was"
-to_a
+rights "whole\n", 711
+still_to_a
 to_inner
+to_rights
 é ""
 (code 0)

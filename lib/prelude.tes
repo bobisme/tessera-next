@@ -2356,8 +2356,8 @@ sizeOfPart(size: I64, parts: I64) → I64 ←
 # ---------------------------------------------------------------- modules: a program writes use std.fs for fs.readText
 
 ## What can go wrong with files, input and output. Failed says in the words of the system what has no case of its own.
-## LimitExceeded comes only from fs.readText.
-pub type IOError ← NotFound | Denied | Exists | DiskFull | LimitExceeded as "LimitExceeded: the file has more than 8 MiB" | InvalidText | Closed | Failed(String)
+## LimitExceeded comes only from fs.readText and fs.writeText.
+pub type IOError ← NotFound | Denied | Exists | DiskFull | LimitExceeded as "LimitExceeded: a file may have at most 8 MiB" | InvalidText | Closed | Failed(String)
 
 # The runtime says with a number how it went; 0 is good.
 io.error(number: I64) → IOError ← match number
@@ -2458,6 +2458,54 @@ fs.addText(path: String, text: String) → I64
 pub fs.append(path: String, text: String) → Result Unit IOError
   uses fs.write
   ← match fs.addText(path, text)
+    0 → Ok(())
+    number → Err(io.error(number))
+
+fs.replaceText(path: String, text: String) → I64
+  uses fs.write
+  ← ?
+
+## The whole file, at most 8 MiB, as fs.readText reads it. Makes the file if there is none.
+## The old file stays as it was until the new one is complete: after an Err nothing has changed. The new one has the owner and the permissions of
+## the old one, and a link still leads to it; a second name of the old one (a hard link) keeps the old text. A program that is killed meanwhile can leave a file .tessera-… beside it.
+pub fs.writeText(path: String, text: String) → Result Unit IOError
+  uses fs.write
+  ← match fs.replaceText(path, text)
+    0 → Ok(())
+    number → Err(io.error(number))
+
+fs.move(old: String, new: String) → I64
+  uses fs.write
+  ← ?
+
+## Another name, also in another folder of the same disk. Replaces a file that has the new name. Of a link it is the link itself that moves.
+## If both are already names of one file, nothing happens.
+pub fs.rename(old: String, new: String) → Result Unit IOError
+  uses fs.write
+  ← match fs.move(old, new)
+    0 → Ok(())
+    number → Err(io.error(number))
+
+fs.removeOne(path: String) → I64
+  uses fs.remove
+  ← ?
+
+## One file, link or empty folder. Of a link it removes the link itself.
+pub fs.remove(path: String) → Result Unit IOError
+  uses fs.remove
+  ← match fs.removeOne(path)
+    0 → Ok(())
+    number → Err(io.error(number))
+
+fs.removeTree(path: String) → I64
+  uses fs.remove
+  ← ?
+
+## A folder with all that is in it. Removes links, but nothing behind them; the folder itself must not be a link.
+## After an Err a part of it can be gone.
+pub fs.removeAll(path: String) → Result Unit IOError
+  uses fs.remove
+  ← match fs.removeTree(path)
     0 → Ok(())
     number → Err(io.error(number))
 

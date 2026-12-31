@@ -51,14 +51,13 @@ backend/runtime/src/files.rs
 
 == append begins at the front
 backend/runtime/src/files.rs
---             file = libc::open(name, libc::O_WRONLY | libc::O_APPEND | libc::O_CREAT | libc::O_CLOEXEC, 0o666);
-++             file = libc::open(name, libc::O_WRONLY | libc::O_CREAT | libc::O_CLOEXEC, 0o666);
+--         let file = open_file(name, libc::O_WRONLY | libc::O_APPEND | libc::O_CREAT, 0o666);
+++         let file = open_file(name, libc::O_WRONLY | libc::O_CREAT, 0o666);
 
 == append does not say that the disk is full
 backend/runtime/src/files.rs
---                 code = refused();
---                 break;
-++                 break;
+--                 return refused();
+++                 return 0;
 
 == a variable whose name has a =
 backend/runtime/src/files.rs
@@ -114,7 +113,9 @@ programs/compiler/src/effects.tes
 == a closed pipe ends the evaluator
 src/outside.ml
 --       without_signals @@ fun () ->
+--       to_make path;
 ++       (fun work -> work ()) @@ fun () ->
+++       to_make path;
 
 == what exists already has no case of its own
 backend/runtime/src/lib.rs

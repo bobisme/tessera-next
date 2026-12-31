@@ -959,6 +959,10 @@ and primitive program at id types arguments =
   | "fs.entries", [] -> A (Array.map (fun name -> S name) !Outside.entries)
   | "fs.makeFolder", [ S path ] -> I (Outside.make_folder path)
   | "fs.addText", [ S path; S text ] -> I (Outside.add_text path text)
+  | "fs.replaceText", [ S path; S text ] -> I (Outside.replace_text path text)
+  | "fs.move", [ S before; S after ] -> I (Outside.move before after)
+  | "fs.removeOne", [ S path ] -> I (Outside.remove_one path)
+  | "fs.removeTree", [ S path ] -> I (Outside.remove_tree path)
   | "env.values", [ S name ] -> (
       match Outside.variable name with
       | None -> A [||]

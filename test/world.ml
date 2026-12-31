@@ -25,6 +25,29 @@ let make () =
   Unix.symlink "a" "to_a";
   Unix.symlink "inner" "to_inner";
   Unix.symlink "not there" "nowhere";
+  Unix.symlink "circle" "circle";
+  (* One more person may read this one, but its group may not. Beside the other, new files would get such a list from their folder. The person is
+     the one who runs the tests: ./limited knows nobody else. *)
+  Build.write_file "listed" "old";
+  folder "in_listed";
+  Build.write_file "in_listed/unlisted" "old";
+  Unix.chmod "in_listed/unlisted" 0o644;
+  if Sys.command "chmod 600 listed && setfacl -m u:$(id -u):r listed && setfacl -d -m u:$(id -u):rw in_listed" <> 0 then failwith "setfacl";
+  Build.write_file "rights" "old";
+  Unix.chmod "rights" 0o711;
+  Unix.symlink "../rights" "inner/to_rights";
+  Unix.symlink "to_inner/to_rights" "to_rights";
+  List.iter folder [ "kept"; "tree"; "tree/below"; "tree/below/more"; "tree/empty"; "tree/shut"; "tree/one_more" ];
+  Unix.chmod "tree/shut" 0;
+  folder "fixed";
+  Build.write_file "fixed/f" "";
+  Unix.chmod "fixed" 0o555;
+  Build.write_file "kept/k" "stays";
+  List.iter (fun name -> Build.write_file ("tree/" ^ name) "") [ "a"; "x\xff"; "below/b"; "below/more/c"; "one_more/d"; "z" ];
+  Unix.symlink "../kept" "tree/to_kept";
+  Unix.symlink "../kept/k" "tree/below/to_k";
+  Unix.symlink "kept" "to_kept";
+  Unix.symlink "kept" "also_kept";
   Unix.mkfifo "pipe" 0o600;
   Unix.utimes "a" 5.5 5.5;
   (* 1.5 seconds before 1970, which Unix.utimes does not take. *)
@@ -44,6 +67,11 @@ let left () =
            match (Unix.lstat path).st_kind with
            | S_DIR when name = "many" -> "many/\n"
            | S_DIR -> path ^ "/\n" ^ all path
+           | S_REG when String.ends_with ~suffix:"listed" name ->
+               let list = Build.execute "getfacl" [ "-c"; "-n"; "-p"; path ] in
+               let line text = if text = Printf.sprintf "user:%d:r--" (Unix.getuid ()) then "user:me:r--" else text in
+               Printf.sprintf "%s %S, %s\n" path (Build.read_file path) (String.concat " " (List.map line (List.filter (( <> ) "") (String.split_on_char '\n' list.out))))
+           | S_REG when name = "rights" -> Printf.sprintf "%s %S, %o\n" path (Build.read_file path) (Unix.stat path).st_perm
            | S_REG -> Printf.sprintf "%s %S\n" path (Build.read_file path)
            | _ -> path ^ "\n")
          names)
@@ -65,6 +93,8 @@ let reader () =
       Unix._exit 0
   | pid -> pid
 
+let open_all () = List.iter (fun name -> if Sys.file_exists name then Unix.chmod name 0o755) [ "locked"; "tree/shut"; "fixed" ]
+
 (* The outcomes of `work` in a new folder, and what is in it then. *)
 let within where work =
   let before = Sys.getcwd () in
@@ -72,7 +102,7 @@ let within where work =
   Sys.chdir where;
   Fun.protect
     ~finally:(fun () ->
-      if Sys.file_exists "locked" then Unix.chmod "locked" 0o755;
+      open_all ();
       Sys.chdir before;
       let rec remove path =
         if (Unix.lstat path).st_kind = S_DIR then (
@@ -85,5 +115,5 @@ let within where work =
       make ();
       let pid = reader () in
       let outcomes = Fun.protect ~finally:(fun () -> Unix.kill pid Sys.sigkill; ignore (Unix.waitpid [] pid)) work in
-      Unix.chmod "locked" 0o755;
+      open_all ();
       List.map readable (outcomes @ [ { Eval.out = left (); err = ""; code = 0 } ]))
