@@ -22,7 +22,12 @@
 | patterns for lines: `p"{name: String}"` | `match words(line)`, `split`, `stripPrefix` |
 | `std.random.keys`, and a text as a label in `std.random.derive` | `std.random.split`, and a number as the label |
 | `std.process.show`, `std.process.command`, `std.process.runCommand` | `std.process.run` and `std.process.lines`: the program's standard input is empty |
-| `std.io.lines`, `std.fs.writeLines`, and more for streams: the section about them says what there is | go through the lines of a file, or keep them in an array |
+| `std.io.lines`, `std.io.readText`, `std.io.printAll`, `std.fs.writeLines`, and more for streams: the section about them says what there is | go through the lines of a file, or keep them in an array |
+| `std.fs.chunks`, `std.fs.readAt`: nothing reads a file that is no valid text yet | another program reads it. `words(std.process.run("sha256sum", ["--", path])?)[0]` is the same for two files with the same bytes |
+| `r"[a-z]+"`, a text in which a backslash is an ordinary character | `"\\d"`, with `\` written twice |
+| a main with other parameters than one text, which reads them as JSON | `main(input: String) → String`, and `(Array I64).fromJson(input)` |
+| `std.io.printError`, and the effects `stdin`, `stderr`, `net` and `task` | `main(input: String) → String` takes the input, and `Err(std.cli.exit(1, message))` from `main` prints to stderr |
+| `std.cli.rawArgs`, `std.env.rawGet`, `std.env.secret` | `std.cli.args()`, `std.env.get("HOME")` |
 | `Secret`, `expectFailure`, `std.http`, `std.json`, `std.net`, `std.regex`, `std.stats`, `std.test`, `std.url` | nothing yet |
 | `std.time.sleep`, `std.time.seconds`, `-` between two Timestamps | `std.time.now()`, and `<` between two |
 
@@ -189,7 +194,7 @@ A function of your own may have the name of a built-in one if its first argument
 take another name. The same beside a built-in one that takes any type, as `min(a: Bool, b: Bool)`. For your own types there is no such limit, but
 for `iterate` and `loopFuel`, and for `max`, `min`, `compare` and `descending` of a type that has an order: these exist already. And for F64 beside one
 for I64, as `gcd(x: F64)`, since a 4 can be both. A function with a name of its own inside of another one, as in `lines ← x ↦ …`, takes that name for the rest of the
-block, so there `lines(text)` means yours too. Parameters, and names in the patterns of a `match`, can have any name. If nobody knows yet what `x` is, as in `x ↦ abs(x)`, yours is meant.
+block, so there `lines(text)` means yours too. Parameters, and names in the patterns of a `match`, may be called like a function: `count`, `lines`. If nobody knows yet what `x` is, as in `x ↦ abs(x)`, yours is meant.
 To find out which one is meant, a call or a calculation in the first place is looked at by itself, without the type that yours wants there: beside `trim(xs: Array F64)`
 write `trim([1.0, 2.0] × 2)`, not `trim([1, 2] × 2)`. **A type of your own cannot have the name of a built-in
 one** that stands without `std.`, such as `Dict`, `Step` or `Option`; `Date` and `Exit` are free. A value called `count` or `lines` does not get in the way of the function `count(...)` or `lines(...)`.
@@ -230,6 +235,8 @@ one** that stands without `std.`, such as `Dict`, `Step` or `Option`; `Date` and
   mistake. No value changes by it, so it is also refused inside of a `for` or a lambda for a name from outside: `total ← total + x` there would be forgotten
   after each round. Use `fold` or `sum`.
   A name that got a new value inside of a block, an arm or an `if` is refused behind it, where it would have its old value.
+- A parameter needs a name that has no value yet: no constant of the file, and in a lambda or a local function no name of the function around it. In a function with
+  a `tally` write `fold(xs, tally, (now, x) ↦ add(now, x))`.
 - A local name that nobody uses is refused: of a binding, a pattern, a lambda or a local function. Write `_` for it: `(two, _) ← atom(p)?`, `_ ↦ 0`,
   `Some(_)`, `h: _` for a field of a record, `..` for the rest of an array; or leave the binding out. Parameters of named functions, names of results and the values of a
   property may stand there for nothing.
@@ -319,7 +326,8 @@ area(Group([Circle(1), Box(⟨w: 2, h: 5⟩), Empty])) ⇒ 13
   pattern. Everywhere else its type stands in front: `s ← Shape.Circle(3)`, `f"{Shape.Empty}"`. The same holds for a case as a function, `map(sizes, Circle)`. That
   type alone decides, also for a case of yours called `None`, so a type or case that is added elsewhere never changes what a line means.
 - Only `Some`, `None`, `Ok` and `Err` say their type themselves, and the only case of a type with the same name:
-  after `type Cents ← Cents(I64)` write `Cents(250)`. Give a type with a single case that form. If another type has a case `Cents` too, `f(Cents(250))` is refused
+  after `type Cents ← Cents(I64)` write `Cents(250)`. Give a type with a single case that form. That is so in the file of the type, and for `money.Cents(250)` of a package.
+  In the other files of a package `Cents(250)` too stands alone only where its place says the type; elsewhere write `Cents.Cents(250)`. If another type has a case `Cents` too, `f(Cents(250))` is refused
   where a function `f` for each of the two would take it: then write `Cents.Cents(250)`.
 - `f"{shape}"` is `Circle(3)`. A failed test, a stopped program and `tessera compare` say `Shape.Circle(3)`, so that you can copy it into a test.
 - A type may contain itself where that can end: in an `Option`, an `Array`, a `Dict`, a function, or beside a case without it. `type Node ← ⟨value: I64, next: Node⟩` is
@@ -1248,6 +1256,9 @@ digits("+7") ⇒ false
 meters(1205) ⇒ "12.05"
 f"{1 + 1} of {[1, 2]}, {{x}}" ⇒ "2 of [1, 2], {x}"
 ```
+
+A text ends on the line where it begins. One of several lines is `join(["first", "second"], "\n")`. Behind a `\` stands `n`, `t`, `r`, `0`, `\`, `"` or `'`, and nothing else;
+other signs stand there as they are. Only in an f-string are `{` and `}` written twice: `"{\"a\": 1}"` and `f"{{\"a\": {n}}}"`.
 
 `I64.parse` accepts a sign and leading zeros; test with `digits` if your format does not. Keep decimals exact as an `I64` of
 hundredths, as in `meters` (for 0 or more), or in a type like `Cents`. An f-string has no format after a colon. `check` warns if an `Option` or a `Result` stands in one: `f"{price}"`

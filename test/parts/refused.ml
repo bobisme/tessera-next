@@ -18,7 +18,7 @@ let refused () =
   ends "a ← '" "1:5: a character stands between two ', as in 'a'; a text between \"";
   ends "a ← '\\" "1:7: unknown escape, use \\n \\t \\r \\0 \\\\ \\\" or \\'";
   ends "a ← 'b" "1:5: a character stands between two ', as in 'a'; a text between \"";
-  ends "a ← \"b" "1:5: this text has no closing \"";
+  ends "a ← \"b" "1:5: this text has no closing \" on its line; one of several lines is join([\"first\", \"second\"], \"\\n\")";
   ends "pub" "1:4: expected a definition, found the end";
   ends "type A ←" "1:9: expected the name of a case, found the end"
 

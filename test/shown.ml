@@ -106,6 +106,12 @@ let modules text =
   let rec go i = match Str.search_forward (Str.regexp "std\\.\\([a-z]+\\)") text i with _ -> let name = Str.matched_group 1 text in let next = Str.match_end () in name :: go next | exception Not_found -> [] in
   List.sort_uniq compare (go 0)
 
+(* All full names of values in the library, such as std.fs.chunks. A type in it has a capital letter, and std.fs.Kind.Folder is one of those. *)
+let library_names text =
+  let name = Str.regexp "std\\.[a-z]+\\.[a-z][A-Za-z0-9]*" in
+  let rec go i = match Str.search_forward name text i with _ -> let one = Str.matched_string text in let next = Str.match_end () in one :: go next | exception Not_found -> [] in
+  List.sort_uniq compare (go 0)
+
 (* The forms that need a program. In a point of a list that says something about a length or a limit: all but single words. In the one about what the compiler knows: these too. *)
 let forms shown =
   let about = Str.regexp "I64\\[\\|\\bDay\\b\\|[A-Z][A-Za-z0-9]*\\( [a-z]\\| [A-Z][A-Za-z0-9]*\\)* \\[\\|^\\[[a-z_][a-z_, +0-9]*\\]$" and a_word = Str.regexp "[A-Za-z0-9.]+$" in

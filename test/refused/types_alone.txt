@@ -149,6 +149,26 @@ pub type Cents ← Cents(String)
 -- 2:19: nothing here says the type of this case; write Mark.Cents("a")
 -- 4:3: the type of this value is not known here; write Mark.Cents
 
+== the only case of a type in a file that is used, but this one does not name the type
+f() → I64 ← self.a.whole(P(1))
+g() → I64 ←
+  p ← P(1) - P(2)
+  self.a.whole(p)
+=== a.tes
+pub type P ← P(I64)
+  (P(a): P) - (P(b): P) → P ← P(a - b)
+
+pub whole(P(n): P) → I64 ← n
+-- 3:7: nothing here says the type of this case; write P.P(1)
+
+== the only case of an opaque type in another file
+e() → Unit ←
+  _ ← Op(3)
+  ()
+=== w.tes
+pub opaque type Op ← Op(I64)
+-- 2:7: Op is opaque: only w.tes knows what is in it
+
 == a type in other layouts: spaces behind pub
 f(x: P) → I64 ← 1
 === a.tes

@@ -6,7 +6,7 @@ let ending = ".tes"
 
 (* ---- the types of a package ---- *)
 
-type place = { file : string; pub : bool; only_case : bool (* type Cents ← Cents(I64) *); at : pos }
+type place = { file : string; pub : bool; only_case : bool (* type Cents ← Cents(I64) *); opaque : bool; at : pos }
 
 (* The types that a text declares, found without reading it as a program. Each begins at the left edge, and goes on in
    lines that do not. *)
@@ -45,19 +45,19 @@ let declared file path text =
     let i = if i < n && text.[i] = '(' then closed 0 i else skip i in
     i >= n || text.[i] <> '|'
   in
-  let typ number start pub i =
+  let typ number start pub opaque i =
     let last = name i in
     if last > i && Spelling.is_upper text.[i] then (
       let own = String.sub text i (last - i) in
       let line = ref number and left = ref start in
       for k = start to i - 1 do if text.[k] = '\n' then (incr line; left := k + 1) done;
-      found := (own, { file; pub; only_case = is_only own last; at = { file = path; line = !line; col = i - !left + 1 } }) :: !found)
+      found := (own, { file; pub; opaque; only_case = is_only own last; at = { file = path; line = !line; col = i - !left + 1 } }) :: !found)
   in
   let definition number i =
     let pub, from = match behind "pub" i with Some next -> (true, next) | None -> (false, i) in
     if from < n then
-      let from = if pub then Option.value ~default:from (behind "opaque" from) else from in
-      match if from < n then behind "type" from else None with Some next when next < n -> typ number i pub next | _ -> ()
+      let opaque, from = match if pub then behind "opaque" from else None with Some next -> (true, next) | None -> (false, from) in
+      match if from < n then behind "type" from else None with Some next when next < n -> typ number i pub opaque next | _ -> ()
   in
   let rec go number i =
     if i < n then (
@@ -300,6 +300,9 @@ let program ?helpers ?keep ?disk ?package ?files ?whole ?on_call ?on_dropped ?on
   let with_type (pos, message) =
     let only place = place.pub && place.only_case in
     match String.split_on_char ' ' message with
+    | [ "there"; "is"; "no"; "case"; name ] when List.exists (fun place -> only place && place.opaque) (Hashtbl.find_all (Lazy.force types) name) ->
+        let place = List.find (fun place -> only place && place.opaque) (Hashtbl.find_all (Lazy.force types) name) in
+        (pos, Printf.sprintf "%s is opaque: only %s.tes knows what is in it" name place.file)
     | [ "there"; "is"; "no"; "case"; name ] when List.exists only (Hashtbl.find_all (Lazy.force types) name) -> (pos, Printf.sprintf "nothing here says the type of this case; write %s.%s" name name)
     | _ -> (pos, message)
   in

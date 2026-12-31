@@ -350,9 +350,10 @@ let the_cases table key =
   | last :: others -> Printf.sprintf "its cases are %s and %s" (String.concat ", " (List.rev others)) last
   | [] -> "it has none"
 
-(* Edge.Skip or Side.Skip, but money.Cents if that is the only case of this type. *)
+(* Edge.Skip or Side.Skip, but money.Cents if that is the only case of this type. Of a type in another file of the package it is Cents.Cents, whether this file names the type elsewhere or not. *)
 let ways env own types =
-  let one (typ, key) = match (Hashtbl.find env.world.table key).shape with Cases [ (case, _) ] when case = snd (split_name typ) && not (Hashtbl.mem env.world.alone typ) -> typ | _ -> typ ^ "." ^ own in
+  let is_short typ key = String.contains typ '.' || (Hashtbl.find_opt env.world.program.types typ = Some key && not (Hashtbl.mem env.world.alone typ)) in
+  let one (typ, key) = match (Hashtbl.find env.world.table key).shape with Cases [ (case, _) ] when case = snd (split_name typ) && is_short typ key -> typ | _ -> typ ^ "." ^ own in
   String.concat " or " (List.map one types)
 
 (* How this file makes the case `own` of the type that is wanted, if that has one. *)

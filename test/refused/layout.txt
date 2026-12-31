@@ -23,7 +23,7 @@ a ← 9223372036854775808
 
 == an open text
 a ← "abc
--- 1:5: this text has no closing "
+-- 1:5: this text has no closing " on its line; one of several lines is join(["first", "second"], "\n")
 
 == a tab
 f(n: I64) → I64 ←

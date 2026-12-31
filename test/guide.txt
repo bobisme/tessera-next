@@ -638,6 +638,80 @@ older(time: std.time.Timestamp) → Bool
   ← time < std.time.now()
 -- good
 
+== not built, `std.io.readText`, `std.io.printAll`: the input, and a stream to the screen
+input() → Result String IOError ← std.io.readText()
+show(xs: Array String) → Result Unit IOError ← std.io.printAll(Stream.from(xs))
+-- 1:35: there is no std.io.readText, or it is not built yet
+-- 2:48: there is no std.io.printAll, or it is not built yet
+
+== not built, `std.fs.chunks`, `std.fs.readAt`: a file that is no text
+bytes(path: String) → I64 ← std.fs.chunks(path, 100)
+some(path: String) → I64 ← std.fs.readAt(path, 0, 100)
+-- 1:29: there is no std.fs.chunks, or it is not built yet
+-- 2:28: there is no std.fs.readAt, or it is not built yet
+
+== until then: another program reads it
+sum(path: String) → Result String std.process.Error
+  uses process
+  ← Ok(words(std.process.run("sha256sum", ["--", path])?)[0])
+-- good
+
+== not built, `r"[a-z]+"`: a text for a pattern
+a ← r"[a-z]+"
+-- 1:6: expected the end of the line, found "[a-z]+"
+
+== until then: a \, and numbers as JSON
+main(input: String) → String ←
+  numbers ← must((Array I64).fromJson(input))
+  f"{sum(numbers)}"
+test "a sign"
+  assert length("\\d") = 2
+-- good
+
+== not built, `std.io.printError`, `stdin`, `stderr`, `net`, `task`: effects
+warn(text: String) → Result Unit IOError ← std.io.printError(text)
+a() → I64
+  uses stdin
+  ← 1
+b() → I64
+  uses stderr
+  ← 1
+c() → I64
+  uses net
+  ← 1
+d() → I64
+  uses task
+  ← 1
+-- 1:44: there is no std.io.printError, or it is not built yet
+-- 3:8: the effect stdin is not built yet, only args, env, stdout, fs.read, fs.write, fs.remove, process, random, time
+-- 6:8: the effect stderr is not built yet, only args, env, stdout, fs.read, fs.write, fs.remove, process, random, time
+-- 9:8: the effect net is not built yet, only args, env, stdout, fs.read, fs.write, fs.remove, process, random, time
+-- 12:8: the effect task is not built yet, only args, env, stdout, fs.read, fs.write, fs.remove, process, random, time
+
+== until then: the input
+main(input: String) → String ← input
+-- good
+
+== until then: stderr
+main() → Result Unit std.cli.Exit ←
+  message ← "this goes to stderr"
+  Err(std.cli.exit(1, message))
+-- good
+
+== not built, `std.cli.rawArgs`, `std.env.rawGet`, `std.env.secret`: words that are no text, and a secret
+a() → I64 ← std.cli.rawArgs()
+b() → I64 ← std.env.rawGet("HOME")
+c() → I64 ← std.env.secret("KEY")
+-- 1:13: there is no std.cli.rawArgs, or it is not built yet
+-- 2:13: there is no std.env.rawGet, or it is not built yet
+-- 3:13: there is no std.env.secret, or it is not built yet
+
+== until then: words and variables
+known() → Array String
+  uses args, env
+  ← [..std.cli.args(), getOr(std.env.get("HOME"), "")]
+-- good
+
 == not built, `std.time.sleep`, `std.time.seconds`, `-`: a wait, and how long something took
 wait() → Unit
   uses time

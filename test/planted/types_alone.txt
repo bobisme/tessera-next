@@ -56,8 +56,13 @@ src/scope.ml
 
 == the way to an only case of another file leaves out its type
 src/scope.ml
--- when case = snd (split_name typ) && not (Hashtbl.mem env.world.alone typ) -> typ
-++ when case = snd (split_name typ) -> typ
+-- when case = snd (split_name typ) && is_short typ key -> typ
+++ when case = snd (split_name typ) && (ignore is_short; true) -> typ
+
+== the way to an only case says that the type alone is enough, where this file does not name it
+src/scope.ml
+-- (Hashtbl.find_opt env.world.program.types typ = Some key && not
+++ (ignore key; not
 
 == a type with more cases is named for a case that is nowhere
 src/files.ml

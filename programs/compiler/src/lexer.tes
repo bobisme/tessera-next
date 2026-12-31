@@ -149,7 +149,11 @@ character(line: Line, start: I64) → Result (Token, I64) Mistake ←
   guard peek(line, end) = '\'' else Err(none)
   Ok((Token.Character(value), end + 1))
 
-notClosed(line: Line, start: I64) → Mistake ← mistake(line, start, "this text has no closing \"")
+notClosed(line: Line, start: I64) → Mistake ← mistake(
+  line,
+  start,
+  "this text has no closing \" on its line; one of several lines is join([\"first\", \"second\"], \"\\n\")",
+)
 
 text(line: Line, start: I64) → Result (Token, I64) Mistake ←
   go(i: I64, letters: Array Rune) → Result (Token, I64) Mistake ←

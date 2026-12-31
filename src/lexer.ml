@@ -126,6 +126,9 @@ let number s =
     | Some n when n >= 0L || n = Int64.min_int -> INT n
     | _ -> error at "%s does not fit into an I64" word
 
+(* Most who get here wanted a text of several lines. *)
+let no_end at = error at "this text has no closing \" on its line; one of several lines is join([\"first\", \"second\"], \"\\n\")"
+
 let rec text s =
   let at = here s in
   s.i <- s.i + 1;
@@ -133,7 +136,7 @@ let rec text s =
   let rec go () =
     match peek s with
     | '"' -> s.i <- s.i + 1
-    | '\000' | '\n' -> error at "this text has no closing \""
+    | '\000' | '\n' -> no_end at
     | '\\' ->
         s.i <- s.i + 1;
         Buffer.add_string buffer (utf8 (escape s));
@@ -160,7 +163,7 @@ and format s =
     | '"' ->
         s.i <- s.i + 1;
         List.rev (letters parts)
-    | '\000' | '\n' -> error at "this text has no closing \""
+    | '\000' | '\n' -> no_end at
     | '\\' ->
         s.i <- s.i + 1;
         Buffer.add_string buffer (utf8 (escape s));

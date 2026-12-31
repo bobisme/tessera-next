@@ -55,6 +55,16 @@ let guide () =
   let is_module form = List.exists (fun name -> form = "std." ^ name) not_there in
   List.iter (fun name -> run ("the module " ^ name) (Printf.sprintf "a ← std.%s.b\n" name) ~wanted:(Printf.sprintf "1:5: there is no module std.%s, or it is not built yet" name)) not_there;
   List.iter (fun name -> run ("the module " ^ name) (Printf.sprintf "a ← std.%s.b\n" name) ~wanted:(Printf.sprintf "1:5: there is no std.%s.b, or it is not built yet" name)) there;
+  (* Whoever finds a name on the page takes it for one that there is. Each in a program of its own, since a mistake in how one is written hides the others. *)
+  let names = List.filter (fun name -> not (is_module (String.concat "." (List.filteri (fun i _ -> i < 2) (String.split_on_char '.' name))))) (Shown.library_names text) in
+  let is_there name =
+    match mistakes "p.tes" (Printf.sprintf "f() → I64 ← %s\n" name) with
+    | Ok _ -> true
+    (* It is there, and is no I64. *)
+    | Error said -> not (Shown.contains said "not built yet" || Shown.contains said "there is no" || Shown.contains said "expected a" || Shown.contains said "std stands only in front")
+  in
+  missing "shown as if it were there, but it is not built, and the table does not say so"
+    (List.filter (fun name -> not (List.mem name left || is_there name)) names);
   missing "on the left of the table, but guide.txt has no program that is refused for it" (List.filter (fun form -> not (List.mem form all_items || is_module form)) left);
   missing "not built, but not on the left of the table" (List.filter (fun item -> not (List.mem item left)) all_items);
   missing "not built, but its program has not got it" (List.concat_map (fun (e, program) -> List.filter (fun item -> not (Shown.stands_in program item)) (items e)) entries);
