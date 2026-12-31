@@ -1,0 +1,125 @@
+== known functions: two different ones share a copy
+src/known.ml
+--   | Of_function (_, g, all) -> Printf.sprintf "%d:%s(%s)" (String.length g) g (String.concat "" (List.map key all))
+++   | Of_function (_, _, all) -> Printf.sprintf "(%s)" (String.concat "" (List.map key all))
+
+== known functions: it does not matter in which field of a record one stands
+src/known.ml
+--   | Of_record (_, all) -> "{" ^ String.concat "" (List.map key all) ^ "}"
+++   | Of_record (_, all) -> "{" ^ String.concat "" (List.sort compare (List.map key all)) ^ "}"
+
+== known functions: a new one in each round has copies until the room is used up
+src/known.ml
+-- reaches t f i && not (grows t f i) then
+++ reaches t f i && not (1 > 2 && grows t f i) then
+
+== known functions: the copies may be as large as they want
+src/known.ml
+--       | None when List.length given > most_leaves || size > t.room -> as_it_was
+++       | None when List.length given > most_leaves -> as_it_was
+
+== known functions: a loop knows what the function around it knows
+src/known.ml
+-- let forget t v = Table.remove t.known v; Table.remove t.parents v
+++ let forget t v = Table.remove t.parents v
+
+== known functions: a copy only borrows what the original gave away
+src/memory.ml
+-- ~take:(fun v -> Table.replace t.given v ()) functions in
+++ ~take:ignore functions in
+
+== known functions: whoever is handed what is given away does not give it away
+src/known.ml
+--             List.iter look_at (Hashtbl.find_all (Lazy.force callers) f.name);
+++             ignore (look_at, callers);
+
+== known functions: a call that takes over an object holds the part that it writes to
+src/memory.ml
+--   let one a b again =
+++   let one a b again = if S.cardinal env.own >= 0 then None else
+
+== known functions: a parameter is ignored if it is only handed on
+src/known.ml
+--         | Var v -> Table.replace read v ()
+--         | _ -> ());
+--         List.iter go (Cases.parts e)
+++         | Var v -> Table.replace read v ()
+++         | _ -> ());
+++         List.iter go (match e with Call (_, es, _) -> List.filter (function Var _ -> false | _ -> true) es | _ -> Cases.parts e)
+
+== known functions: one that is not called by a parameter's name counts as not called
+src/known.ml
+--            let found = List.mem (i, part) facts.called || List.exists (fun (mine, next) -> mine = (i, part) && go next) facts.handed in
+++            let found = List.mem (i, part) facts.called || List.exists (fun (mine, next) -> mine = (i, part) && next = one && go next) facts.handed in
+
+== known functions: a function that gives back a lambda is not seen through
+src/known.ml
+--         | Closure (g, _, _) -> not (is_for_the_runtime g)
+--         | Var _ -> is_function e
+++         | Closure _ -> false
+++         | Var _ -> is_function e
+
+== known functions: a kept answer does not know whether there were copies
+test/results.ml
+-- let switches () = Printf.sprintf "joins %b, flat %b, known %b" !Lower.joins !Flat.on !Known.on
+++ let switches () = Printf.sprintf "joins %b, flat %b" !Lower.joins !Flat.on
+
+== known functions: whoever reads of a copy sees its number
+src/core.ml
+--       let is_copy = i > 0 && name.[i - 1] = ' ' && rest > i + 1 in
+++       let is_copy = i > length && name.[i - 1] = ' ' in
+
+== known functions: a function that comes back inside of a new one has copies
+src/known.ml
+--               List.exists (next grown) facts.handed || List.exists (next true) facts.wrapped)
+++               List.exists (next grown) facts.handed || List.exists (next false) facts.wrapped)
+
+== known functions: nobody sees a new one in the tuple that a call gives back
+src/known.ml
+--             List.iter (Table.add inside w) (within x);
+++             List.iter (fun _ -> ()) (within x);
+
+== known functions: nobody sees that a new one comes from a call
+src/known.ml
+--         | Let (w, Call (g, es, _), _) when is_maker t g -> put_into w es
+++         | Let (_, Call (g, _, _), _) when is_maker t g -> ()
+
+== known functions: one that never comes has the kind of a number
+src/known.ml
+--   | _ when Table.mem t.valueless v -> t.changed <- true; a
+++   | _ when 1 > 2 && Table.mem t.valueless v -> t.changed <- true; a
+
+== known functions: what is given away is given away again on each way to it
+src/known.ml
+-- if not (Table.mem t.handed_out v) then (Table.replace
+++ if Table.mem t.handed_out v || true then (Table.replace
+
+== known functions: the size of a function does not matter
+src/known.ml
+--     if size > most_of_function || not
+++     if size > 100 * most_of_function || not
+
+== known functions: a call may know as much as it wants
+src/known.ml
+--     let left = ref most_known in
+++     let left = ref (100 * most_known) in
+
+== known functions: a copy may get as many parameters as it wants
+src/known.ml
+--       | None when List.length given > most_leaves || size
+++       | None when List.length given > 100 * most_leaves || size
+
+== a test that passed counts for a compiler that is set in another way
+src/unchanged.ml
+-- Sys.getenv_opt "TESSERA_CHECK", !Flat.on, !Known.on)
+++ Sys.getenv_opt "TESSERA_CHECK", !Flat.on)
+
+== known functions: a name for what never comes has the kind of a number
+src/memory.ml
+--   | Var v -> if Table.mem t.never v then None else Table.find_opt t.kinds v
+++   | Var v -> Table.find_opt t.kinds v
+
+== known functions: a new record around the same function counts as something deeper
+src/known.ml
+-- Object (false, es, _), _) -> put_into ~record:true w es;
+++ Object (false, es, _), _) -> put_into w es;

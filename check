@@ -12,6 +12,8 @@
 #                                This is programs/planted, in Tessera. ./check planted --python ... starts test/planted.py, which did it until 2026-12-31
 #   ./check random held SEED COUNT    random programs about who holds what: the same names in several alternatives, a value matched twice, and all old names
 #                                looked at behind each change. 300 take ten seconds, and ./land runs them if src/ has changed. See test/holders.ml
+#   ./check random handed SEED COUNT    random programs about functions that are handed on, with and without copies for known functions. ./land runs 100.
+#                                See test/handed.ml and notes/known-functions.md
 #   ./check random SEED COUNT    more random programs. With TESSERA_VALGRIND=1 valgrind looks at each of them too;
 #                                with TESSERA_COPIES=1 none may copy an array more or need more memory because small results travel as words
 #   ./check affected SEED COUNT  does tessera test leave out a test whose result has changed? 20,000 changes take 15 minutes.
@@ -206,7 +208,7 @@ case "$1" in
     cd _build/default/test && TESSERA_BACKEND="$here/backend/target/release" OCAMLRUNPARAM=d=4 exec ./code_says.exe "$2" "$3" ;;
   beside)
     heavy=
-    [ "$2" = heavy ] && heavy="held proven fmt values"
+    [ "$2" = heavy ] && heavy="held handed proven fmt values"
     exec python3 test/once.py links json csv web $heavy ;;
   quick) exec python3 test/once.py quick ;;
   links) compiler; limit 30; sh test/links_say.sh && exec sh test/links.sh ;;

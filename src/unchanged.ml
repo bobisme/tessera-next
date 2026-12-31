@@ -205,8 +205,9 @@ let function_keys functions =
   List.iter (fun (func : func) -> let one = node func.name in if one.index < 0 then visit one) functions;
   keys
 
-(* Everything behind the code: the compiler, the object writer, the runtime, the linker, and the checking mode for memory. *)
-let setup () = digest (Build.compiler (), Build.setup (), Sys.getenv_opt "TESSERA_CHECK")
+(* Everything behind the code: the compiler, the object writer, the runtime, the linker, the checking mode for memory, and what is switched off in the ways from Core to the machine
+   code. Lower.joins changes Core itself, so the keys of the functions say that. *)
+let setup () = digest (Build.compiler (), Build.setup (), Sys.getenv_opt "TESSERA_CHECK", !Flat.on, !Known.on)
 
 (* `setup`: as above. *)
 let keys ~setup functions works : key list =

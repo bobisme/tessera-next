@@ -49,7 +49,7 @@ pays nothing: the same machine code, at most 0.14 % more instructions.
 
 **Is it true?** `./check explained [COUNT]` compares each place in the machine code with what the runtime counts there (`test/explained.ml`), once for `main` and once for each function on its own.
 It is wrong if something was copied or made at a place without a row, and also if a row says always and it was not each time. `test/shared_programs.py` draws programs for this in which
-many hold the same arrays. Seven small programs in `test/explained/` run in `./check all`; `test/planted/explained.txt` has the mistakes that they have to find.
+many hold the same arrays. Eleven small programs in `test/explained/` run in `./check all`; `test/planted/explained.txt` has the mistakes that they have to find.
 
 **What it cannot do yet**
 

@@ -5,8 +5,8 @@ src/memory.ml
 
 == a record keeps an array while a function writes to it
 src/memory.ml
---       drops dead (releases unused (match apart t env after node with Some (x, i, layout) -> open_ t env after node x i layout go | None -> piece t env after node))
-++       drops dead (releases unused (piece t env after node))
+--         | Some (x, i, layout) -> open_ t env after node x i layout go
+++         | Some _ -> ignore (open_, go); piece t env after node
 
 == whoever calls keeps an array while the function writes to it
 src/memory.ml

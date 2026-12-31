@@ -180,11 +180,14 @@ let main_in_evaluator_with program words = in_evaluator program ~inputs:("words"
 let key_of_native digest ~made inputs = Results.key_of_program ~setup:maker ~program:digest ~inputs:(made :: inputs)
 
 (* What a native program said before, if nothing has changed that it is made from; or if only its text for Cranelift is the same. Else `work` runs it. `made`: how
-   `functions` makes them from the program. `inputs`: all that `work` depends on beside the program. *)
-let native_job name program ~made functions ~inputs work compare =
+   `functions` makes them from the program. `inputs`: all that `work` depends on beside the program. `unknown`: without copies for known functions (src/known.ml). Those hide
+   what the machine code of a call through a value does, and of what such a function gives back. *)
+let native_job ?(unknown = false) name program ~made functions ~inputs work compare =
   incr programs;
+  let made, inputs = if unknown then (made ^ ", no function known", "no function known" :: inputs) else (made, inputs) in
   let digest = digest_of program in
   let work base =
+    if unknown then Known.on := false;
     let by_program = key_of_native digest ~made inputs in
     match find_by_program ~setup by_program with
     | Some outcomes -> { outcomes; keys = []; ran = false }
@@ -212,8 +215,8 @@ let tests = ("tests", Lower.tests_lowered)
 
 let main = ("main", Lower.run_lowered)
 
-let native name program (made, functions) inputs compare =
-  native_job name program ~made functions ~inputs
+let native ?unknown name program (made, functions) inputs compare =
+  native_job ?unknown name program ~made functions ~inputs
     (fun text base ->
       let run input =
         let usual = Build.execute ~input base [] and checked = Build.execute ~check:true ~input base [] in
@@ -375,15 +378,16 @@ let natively_now ~slow_native = everything || planted <> None || not slow_native
 
 (* `slow`: not in the evaluator. *)
 (* `checked`: what `mistakes` says of it, if somebody has asked already. *)
-let test_file ?helpers ?checked ?(slow = false) ?(slow_native = false) ?every path ~wanted =
+let test_file ?helpers ?checked ?(slow = false) ?(slow_native = false) ?(also_unknown = false) ?every path ~wanted =
   tested := path :: !tested;
   match match checked with Some known -> known | None -> mistakes ?helpers path (Build.read_file path) with
   | Error found -> check path ~got:found ~wanted:"a good program"
   | Ok program ->
       if not slow then tests_in_evaluator ?every program (fun o -> check (path ^ ", evaluator") ~got:(all show o) ~wanted);
-      if natively_now ~slow_native then
-        native path program tests [ "" ] (fun outcomes ->
-            check (path ^ ", native") ~got:(String.concat "\n" (List.map show outcomes)) ~wanted)
+      if natively_now ~slow_native then (
+        let compare what outcomes = check (path ^ what) ~got:(String.concat "\n" (List.map show outcomes)) ~wanted in
+        native path program tests [ "" ] (compare ", native");
+        if also_unknown then native ~unknown:true (path ^ ", no function known") program tests [ "" ] (compare ", native, no function known"))
 
 (* How many tests a file has, counted without the parser, so that none gets lost unnoticed. *)
 let tests_in text =
@@ -403,9 +407,9 @@ let all_good ?(others = []) path =
 
 (* The evaluator tries only every fourth round of a property, of all sizes: they were most of its work, 2 G. Natively it is each of the hundred, in ./check all always.
    So a mistake that only the evaluator has, and only in the other 75 rounds, is found by the random programs or not at all. *)
-let good_file ?helpers ?checked ?slow ?slow_native ?others path =
+let good_file ?helpers ?checked ?slow ?slow_native ?also_unknown ?others path =
   check (path ^ " has tests") ~got:(string_of_bool (tests_in (Build.read_file path) > 0)) ~wanted:"true";
-  test_file ?helpers ?checked ?slow ?slow_native ~every:4 path ~wanted:(all_good ?others path)
+  test_file ?helpers ?checked ?slow ?slow_native ?also_unknown ~every:4 path ~wanted:(all_good ?others path)
 
 let run_file path cases =
   match mistakes path (Build.read_file path) with

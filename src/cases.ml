@@ -324,21 +324,33 @@ and join t uses v a b =
               let rest = match more with None -> whole | Some (w, more) -> join t (Lazy.from_val uses) w whole more in
               List.fold_right (fun (w, a) e -> Let (w, a, e)) front rest))
 
-(* The first function is where the program starts. Those that nobody calls any more are left out. *)
-let needed ?(keep = []) functions =
-  let all = Hashtbl.create 256 and needed = Hashtbl.create 256 in
-  List.iter (fun (f : func) -> Hashtbl.replace all f.name f) functions;
-  let rec reach name =
-    if not (Hashtbl.mem needed name) then (
-      Hashtbl.replace needed name ();
-      find (Hashtbl.find all name).body)
-  and find e =
-    (match e with Call (name, _, _) | Closure (name, _, _) -> reach name | _ -> ());
-    List.iter find (parts e)
+(* Whom does this function call or hand on? How large is it, and does it make functions that a program calls? Known asks that of all, so it is one walk. *)
+type look = { size : int; calls : string list; makes_functions : bool }
+
+let look (f : func) =
+  let size = ref 0 and calls = ref [] and makes_functions = ref false in
+  let also g = match !calls with last :: _ when last == g -> () | _ -> calls := g :: !calls in
+  let rec go e =
+    incr size;
+    match e with
+    | Let (_, a, b) -> go a; go b
+    | If (a, b, c) -> go a; go b; go c
+    | Call (g, es, _) -> also g; List.iter go es
+    | Closure (g, es, _) -> also g; if not (is_for_the_runtime g) then makes_functions := true; List.iter go es
+    | _ -> List.iter go (parts e)
   in
-  (match functions with first :: _ -> reach first.name | [] -> ());
-  List.iter reach keep;
-  List.filter (fun (f : func) -> Hashtbl.mem needed f.name) functions
+  go f.body;
+  { size = !size; calls = !calls; makes_functions = !makes_functions }
+
+(* The first function is where the program starts. Those that nobody calls any more are left out. *)
+let needed ?(keep = []) ?(calls = fun f -> (look f).calls) functions =
+  let all = Hashtbl.create 256 in
+  let functions = List.map (fun (f : func) -> let one = (f, ref false) in Hashtbl.replace all f.name one; one) functions in
+  let rec reach (f, is_needed) = if not !is_needed then (is_needed := true; List.iter reach_name (calls f))
+  and reach_name name = reach (Hashtbl.find all name) in
+  (match functions with first :: _ -> reach first | [] -> ());
+  List.iter reach_name keep;
+  List.filter_map (fun (f, is_needed) -> if !is_needed then Some f else None) functions
 
 let tables fresh norm functions =
   let t = { fresh; norm; functions = Hashtbl.create 256; finished = Hashtbl.create 256; small = Hashtbl.create 256; makers = Hashtbl.create 256; changed = false } in

@@ -40,8 +40,8 @@ src/memory.ml
 
 == memory that nobody used again is lost
 src/memory.ml
---       drops dead (releases unused (match apart
-++       drops dead (releases (List.filter (fun _ -> false) unused) (match apart
+--       drops dead (releases unused next)
+++       drops dead (releases (List.filter (fun _ -> false) unused) next)
 
 == a borrowed value is given away
 src/memory.ml

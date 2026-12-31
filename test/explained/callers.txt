@@ -5,13 +5,13 @@ bump(xs, i)  explained/callers.tes:3
       snapshot:10  copies: xs is used again in line 11
       twice:15     copies: xs is used again in line 15
       each:17      copies: whoever calls it keeps xs
-      handing:48   unknown: there it is handed to another function
       pick:21      depends on the function handed in: only if somebody else holds what f gives
       process:13   depends on its own caller: only if somebody else holds xs
       generic:23   depends on its own caller: only if somebody else holds xs
       start:25     only once, for this constant
       simulate:5   nobody else holds it
       lambda:7     nobody else holds it
+      again:29     nobody else holds it
       and 2 more: --all
   new memory: none
 twice(xs)  explained/callers.tes:15
@@ -42,12 +42,10 @@ raised(xs, i)  explained/callers.tes:51
       raiser:52    unknown: the call stands in a lambda or a limit that is not run there
       raiseOne:53  unknown: the call stands in a lambda or a limit that is not run there
       limited:55   unknown: the call stands in a lambda or a limit that is not run there
-  new memory
-    line 51  x ↦ x + i  always: a function that holds i
+  new memory: none
 filled(xs, i)  explained/callers.tes:62
   copies
     line 66  update(xs, i, x ↦ x + i)  depends on the caller: only if somebody else holds xs
     called from
       main:71  nobody else holds it
-  new memory
-    line 66  x ↦ x + i  always: a function that holds i
+  new memory: none

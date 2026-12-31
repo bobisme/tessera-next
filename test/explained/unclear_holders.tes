@@ -1,0 +1,13 @@
+# `again` gives back what it got, or something of which nobody can tell who holds it. The more explain looked at it, the more often it said something else: it never ended.
+type Size ← Tiny | Exact(I64, String)
+type Mix ← Bare | Texts(String, Array I64)
+size(x: Size) → Size ← x
+
+again(x: Result Mix Size, n: I64) → Result I64 Size ←
+  y ← x?
+  guard n < 100 else Err(size(((z: Option (Option Size)) ↦ if z is Some(z) ∧ z is Some(z) then size(z) else size(Size.Exact(1, "a")))(None)))
+  if n > 0 then again(Ok(if n = 7 then y else Mix.Texts("b", [])), n - 1) else Ok(n)
+
+main(input: String) → String ← match again(if length(input) > 1 then Err(Size.Tiny) else Ok(Mix.Bare), length(input))
+  Err(_) → "1"
+  Ok(_) → "2"

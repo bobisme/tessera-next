@@ -31,6 +31,7 @@ with own_folder.folder("explained") as folder:
     run("loops over commands", [sys.executable, f"{here}/test/state_loops.py", seed, str(max(1, count // 2)), "--keep", f"{folder}/loops", "--every"], quiet=True)
     run("", [judge, "--loops", f"{folder}/loops"])
     run("random programs", [judge, "--random", f"{here}/_build/default/test/random_programs.exe", seed, str(max(1, count // 10))], cwd=f"{here}/test")
+    run("random programs about functions that are handed on", [judge, "--random", f"{here}/_build/default/test/random_programs.exe", seed, str(max(1, count // 10)), "handed"], cwd=f"{here}/test")
     birds = "".join(f"bird{i * 7 % 50} {'desert' if i % 97 == 0 else 'lake'} {1 + i * 13 % 500}\n" for i in range(500))
     run("programs/birds", [judge, f"{here}/programs/birds/program.tes", "--"], text=birds)
     ticket = '{"id": %d, "title": "Ticket", "priority": "%s", "state": "%s", "labels": ["auth"], "opened": "2026-0%d-11", "url": "https://example.org/", "assignee": "ida"}'

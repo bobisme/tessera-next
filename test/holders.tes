@@ -266,6 +266,31 @@ gridsHeld(grid: Array (Array I64), n: I64) → Array (Array I64) ←
     new ← update(grid, 0, row ↦ update(row, n, x ↦ x + n))
     gridsHeld(if new = grid then grid else new, n - 1)
 
+# Functions that are handed on, and hold what is written to until right before that. In a copy for a known function (src/known.ml) nobody may hold it for longer.
+type How ← ⟨change: (Desk, I64) → Desk, weight: Desk → I64, by: I64⟩
+weight(desk: Desk) → I64 ← desk.n + remainder(length(desk.items) + length(desk.more), 7)
+lambdaHolds(old: Desk, i: I64) → Desk ← ⟨..old, items: update(old.items, i, x ↦ x + weight(old))⟩
+lambdaHoldsPart(table: Table, i: I64) → Table ← ⟨..table, cells: update(table.cells, i, x ↦ x + table.used + remainder(length(table.cells), 7))⟩
+setBy(xs: Array I64, i: I64, desk: Desk, f: Desk → I64) → Array I64 ← must(set(xs, i, f(desk)))
+beside(old: Desk, i: I64) → Desk ← ⟨..old, items: setBy(old.items, i, old, weight)⟩
+through(xs: Array I64, i: I64, desk: Desk, f: Desk → I64, down: I64) → Array I64 ← if down > 0 then through(xs, i, desk, f, down - 1) else setBy(xs, i, desk, f)
+further(old: Desk, i: I64) → Desk ← ⟨..old, items: through(old.items, i, old, d ↦ weight(d) + i, 1)⟩
+# Too large to stand in the place of its call for a function that is known, but not for the look at its case.
+setLong(xs: Array I64, i: I64, desk: Desk, f: Desk → I64) → Option (Array I64) ← set(xs, i, remainder(3 × f(desk) + i, 1000) + remainder(i, 7) × remainder(i, 11) - remainder(i + 1, 5))
+throughTwo(xs: Array I64, i: I64, desk: Desk, f: Desk → I64, down: I64) → Array I64 ← if down > 0 then throughTwo(xs, i, desk, f, down - 1) else getOr(setLong(xs, i, desk, f), xs)
+furtherTwo(old: Desk, i: I64) → Desk ← ⟨..old, items: throughTwo(old.items, i, old, d ↦ weight(d) + i, 1)⟩
+inRecord(old: Desk, i: I64, how: How) → Desk ← ⟨..old, items: must(set(old.items, i, how.weight(old) + how.by))⟩
+newEachRound(old: Desk, i: I64, down: I64, f: I64 → I64) → Desk ←
+  if down = 0 then ⟨..old, n: f(old.n)⟩ else newEachRound(⟨..old, items: update(old.items, i, f)⟩, i, down - 1, x ↦ remainder(f(x) + down, 100))
+# Nobody looks at `before`, and nobody calls `keep`. No record is made because of that: it would hold the items until behind the call.
+type Kept ← ⟨keep: I64 → I64, items: Array I64⟩
+unreadIn(p: Kept, before: Kept, xs: Array I64, n: I64) → Array I64 ← if n ≤ 0 then xs else update(unreadIn(p, p, p.items, n - 1), 0, x ↦ remainder(x + 7, 1000))
+unread(xs: Array I64, i: I64, n: I64) → Array I64 ← if i = n then xs else unread(unreadIn(⟨keep: x ↦ x + i, items: xs⟩, ⟨keep: x ↦ x, items: [i]⟩, [n, i], 1), i + 1, n)
+lambdaCopies(old: Desk, i: I64) → Desk ←
+  f ← (x: I64) ↦ x + weight(old)
+  items ← update(old.items, i, f)
+  ⟨..old, items, n: f(0) - weight(old)⟩
+
 done(state: State) → I64 ← length(state.store.slots) + remainder(sum(state.store.slots), 1000) + state.names + length(state.problems)
 
 result(form: String, n: I64) → I64 ←
@@ -277,7 +302,19 @@ result(form: String, n: I64) → I64 ←
   desk: Desk ← ⟨items: empty, more: [n], shelf: ⟨books: empty, maps: [], m: 0⟩, n: 0, a: "", b: "", c: "", d: "", e: "", f: form⟩
   seen(desk_: Desk) → I64 ← sum(desk_.items) + 3 × sum(desk_.shelf.books) + length(desk_.f)
   all(tables_: Tables) → I64 ← sum(tables_.vars.cells) + tables_.vars.used + tables_.next
+  how: How ← ⟨change: lambdaHolds, weight, by: n⟩
   match form
+    "lambdaHolds" → seen(desks(desk, n, lambdaHolds))
+    "lambdaHoldsPart" → sum(tableOf(table, n, lambdaHoldsPart).cells)
+    "beside" → seen(desks(desk, n, (old, i) ↦ beside(old, i)))
+    "further" → seen(desks(desk, n, further))
+    "furtherTwo" → seen(desks(desk, n, furtherTwo))
+    "inRecord" → seen(desks(desk, n, (old, i) ↦ inRecord(old, i, how)))
+    "changeOfRecord" → seen(desks(desk, n, (old, i) ↦ how.change(old, i)))
+    "insideOfFold" → seen(fold(0..<n, desk, (old, i) ↦ ⟨..old, items: update(old.items, i, x ↦ x + weight(old))⟩))
+    "newEachRound" → seen(desks(desk, n // 3, (old, i) ↦ newEachRound(old, i, 3, x ↦ x + n)))
+    "unread" → sum(unread(empty, 0, n))
+    "lambdaCopies" → seen(desks(desk, n, lambdaCopies))
     "looks" → seen(desks(desk, n, looks))
     "held" → seen(desks(desk, n, held))
     "heldBelow" → seen(desks(desk, n, heldBelow))
@@ -308,7 +345,7 @@ result(form: String, n: I64) → I64 ←
     "folded" → done(steps(start, n // 2, folded))
     "lambda" → done(steps(start, n, lambda))
     "two" → sum(twos(⟨left: empty, right: empty⟩, n).right)
-    "given" → done(steps(start, n, (state, i) ↦ ⟨store: ⟨slots: given(state, i, written)⟩, names: 0, problems: []⟩))
+    "given" → done(steps(start, n, (state, i) ↦ ⟨store: ⟨slots: given(state, i, if i < 0 then ((store, _) ↦ store) else written)⟩, names: 0, problems: []⟩))
     "money" → match accounts(⟨ledger: Ledger(empty), paid: Money.Cents(0), most: Money.Cents(0)⟩, n)
       ⟨ledger: Ledger(items), paid: Cents(paid), most: Cents(most)⟩ → sum(items) + paid - most
     "condition" → done(steps(start, n, condition))

@@ -7,7 +7,7 @@
    1. `norm`: every operation gets a name, so that its operands are variables or numbers. Then `Cases` brings the arms of a match to where the
       case is made. `share`: a part that is read twice has one name.
    2. `annotate`: what each piece uses, what it hands on, and the sizes of the objects that it makes.
-   3. `infer`: which parameters does a function take over? Those that it hands on. It borrows the others.
+   3. `infer`: which parameters does a function take over? Those that it hands on, and those that `Known` says. It borrows the others.
    4. `go`: puts Dup, Drop, Open, Reuse and Release into the code.
 
    An array is written in place only if it has one holder. So a record must not hold an array while a function writes to it, if nobody reads
@@ -27,6 +27,7 @@ type tables = {
   results : (string, kind list) Hashtbl.t;
   by_address : (string, unit) Hashtbl.t; (* functions that are called by their address *)
   modes : (string, bool array) Hashtbl.t; (* which parameters a function takes over *)
+  given : unit Table.t; (* parameters that are taken over although they are only read: see known.ml *)
   writes : (string, bool array) Hashtbl.t; (* and in which it may write to an array *)
   parents : (int option) Table.t; (* a part of what? None: it stands in the program itself, as a text *)
   origins : (int * layout) Table.t; (* which word of its parent, if that is no array *)
@@ -34,6 +35,7 @@ type tables = {
   early : unit Table.t; (* numbers that were read in front of a call: see `early` *)
   mutable gone : int; (* arms that `share` found to be never reached *)
   unsure : unit Table.t; (* words of a case that may be of another one, but not behind their `Sure` *)
+  never : unit Table.t; (* variables whose value never comes: the program stops there *)
   fixed : counted Table.t; (* what is made of constants only, also if it is made anew because of `anew` *)
   mutable times : int Table.t Lazy.t; (* how often each variable stands in the function that is looked at *)
   anew : unit Table.t; (* what goes into something that is written to *)
@@ -396,11 +398,12 @@ let early t e =
    gives a value. *)
 let rec find_kinds t e =
   match e with
-  | Var v -> Table.find_opt t.kinds v
+  | Var v -> if Table.mem t.never v then None else Table.find_opt t.kinds v
   | Str _ | Message _ | Plain _ | Fixed _ | Object _ | Array _ | Join _ -> Some Ref
   | Closure (name, _, _) -> Hashtbl.replace t.by_address name (); Some Ref
   | Let (v, a, b) ->
       let a = find_kinds t a in
+      if a = None then Table.replace t.never v ();
       Table.replace t.kinds v (Option.value a ~default:Raw);
       find_kinds t b
   | Sure (_, a) -> find_kinds t a
@@ -621,7 +624,7 @@ let infer t functions =
     (fun f ->
       let all = Hashtbl.mem by_address f.name in
       Hashtbl.replace t.writes f.name (Array.of_list (List.map (fun _ -> false) f.params));
-      Hashtbl.replace t.modes f.name (Array.of_list (List.map (fun (_, kind) -> all && is_object kind) f.params)))
+      Hashtbl.replace t.modes f.name (Array.of_list (List.map (fun (v, kind) -> is_object kind && (all || Table.mem t.given v)) f.params)))
     functions;
   (* The functions to look at again: what they call, or they themselves, take over more than was known. *)
   let again = Hashtbl.create 64 in
@@ -781,7 +784,15 @@ let rec go t env after ~ask node =
       let dead = S.filter (fun v -> S.mem v env.own && not (needed env node.uses v || is_after after v)) ask in
       let memory, unused = List.partition (fun (_, size) -> S.mem size node.makes) env.memory in
       let env = { env with own = S.fold S.remove dead env.own; memory } in
-      drops dead (releases unused (match apart t env after node with Some (x, i, layout) -> open_ t env after node x i layout go | None -> piece t env after node))
+      let next =
+        match apart t env after node with
+        | Some (x, i, layout) -> open_ t env after node x i layout go
+        | None -> (
+            match with_its_part t env after node with
+            | None -> piece t env after node
+            | Some (x, own, node) -> Let (own, Dup (x, Var x), go t (owns env (S.singleton own)) after ~ask:S.empty node))
+      in
+      drops dead (releases unused next)
 
 (* `v` is a name for the word `own` of an object that was taken apart. What is known of the layout of `v` holds for both. *)
 and same_object t v own =
@@ -899,6 +910,38 @@ and apart t env after node =
         | _ -> first_good refused words)
   in
   if S.is_empty first then None else first_good S.empty (S.to_seq first)
+
+(* A call that takes over an object and besides it a part that it writes to: `update(s.items, i, x ↦ x + total(s))` if the lambda is known. It lets go of `s` before it
+   writes, but if somebody needs the rest of `s` behind that, we would still hold it. So the call gets a holder of its own, and then `apart` can take ours apart in front of
+   it. Gives the object, that holder, and the same piece with it. *)
+and with_its_part t env after node =
+  let one a b again =
+    match a.d with
+    | Act ((Call _ | Apply _) as e) -> (
+        let es, rebuild = operands e in
+        let modes = takes t e and writes = writes_to t e in
+        let as_whole x = function Var v -> name env v = x | _ -> false in
+        let is_good x =
+          S.mem x env.own
+          && List.exists2 (fun e writes -> match e with Var v when writes && is_reference t v -> child_of t env x v <> None | _ -> false) es writes
+          && List.for_all2 (fun e takes -> takes || not (as_whole x e)) es modes
+          && needed env b.uses x
+          && (not (is_after after x))
+          && words_of t env after b x <> None
+        in
+        match List.find_map (function Var v when is_reference t v && is_good (name env v) -> Some (name env v) | _ -> None) es with
+        | None -> None
+        | Some x ->
+            let own = t.fresh () in
+            Table.replace t.kinds own Ref;
+            tell (fun told -> List.iter (Table.add told.names own) (List.rev (Table.find_all told.names x)));
+            let names = List.filter_map (function Var v as e when as_whole x e -> Some v | _ -> None) es in
+            let changed set = if List.exists (fun v -> S.mem (code v whole) set) names then S.add (code own whole) (List.fold_left (fun set v -> S.remove (code v whole) set) set names) else set in
+            let a = { a with d = Act (rebuild (List.map (fun e -> if as_whole x e then Var own else e) es)); uses = changed a.uses; taken = changed a.taken; written = changed a.written } in
+            Some (x, own, { node with d = again a; uses = changed node.uses; taken = changed node.taken; on_the_way = changed node.on_the_way; written = changed node.written }))
+    | _ -> None
+  in
+  match node.d with NLet (v, a, b) -> one a b (fun a -> NLet (v, a, b)) | NMany (vs, a, b) -> one a b (fun a -> NMany (vs, a, b)) | _ -> None
 
 and rename env = function Var v -> Var (name env v) | e -> e
 
@@ -1032,6 +1075,7 @@ let placed ?keep functions fresh =
       results = Hashtbl.create 64;
       by_address = Hashtbl.create 16;
       modes = Hashtbl.create 64;
+      given = Table.create 64;
       writes = Hashtbl.create 64;
       parents = Table.create 1024;
       origins = Table.create 1024;
@@ -1042,22 +1086,28 @@ let placed ?keep functions fresh =
       anew = Table.create 8;
       gone = 0;
       unsure = Table.create 64;
+      never = Table.create 8;
       fresh;
     }
   in
-  let functions = Cases.program ?keep fresh (norm t M.empty) (List.map (fun f -> { f with body = not_made t (norm t M.empty f.body) }) functions) in
+  (* A loop that `Lower` made a function of its own may have a variable of the function around it as a parameter. There it comes. *)
+  let note_kinds f = List.iter (fun (v, kind) -> Table.remove t.never v; Table.replace t.kinds v kind) f.params; ignore (find_kinds t f.body) in
+  let note_results functions = List.iter (fun f -> Hashtbl.replace t.results f.name f.results) functions in
+  let functions = List.map (fun f -> { f with body = not_made t (norm t M.empty f.body) }) functions in
+  note_results functions;
+  let functions = Known.program ?keep ~fresh ~kinds:t.kinds ~never:t.never ~note_kinds ~give_results:(Hashtbl.replace t.results) ~not_made:(not_made t) ~take:(fun v -> Table.replace t.given v ()) functions in
+  (* Some of them are not called by their address any more. *)
+  Hashtbl.reset t.by_address;
+  let functions = Cases.program ?keep fresh (norm t M.empty) functions in
   let functions = List.map (fun f -> { f with body = fst (reached f.body) }) (Late.program ?keep fresh (norm t M.empty) functions) in
-  let known functions =
-    List.iter (fun f -> Hashtbl.replace t.results f.name f.results) functions;
-    List.iter (fun f -> List.iter (fun (v, kind) -> Table.replace t.kinds v kind) f.params; ignore (find_kinds t f.body)) functions
-  in
-  known functions;
-  let functions = Flat.program fresh t.kinds t.by_address functions in
+  note_results functions;
+  List.iter note_kinds functions;
+  let functions = Flat.program fresh t.kinds t.by_address ~given:t.given functions in
   List.iter (fun f -> Hashtbl.replace t.results f.name f.results) functions;
   let functions =
     List.map
       (fun f ->
-        List.iter (fun (v, kind) -> Table.replace t.kinds v kind) f.params;
+        List.iter (fun (v, kind) -> Table.remove t.never v; Table.replace t.kinds v kind) f.params;
         (* Once more for each level of records in records. *)
         let rec shared e = match in_front t e with e, true -> shared (share t M.empty M.empty M.empty e) | e, false -> e in
         (* `share` first: `early` has to see that it is the same record. *)

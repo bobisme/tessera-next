@@ -1032,11 +1032,15 @@ let program size =
   let main = one ^ "\nmain(input: String) → String ← join(map(words(input), one), \"\\n\")" in
   with_parts head ^ String.concat "\n" lines ^ "\n" ^ main ^ "\n"
 
-let held = Sys.argv.(1) = "held"
-let words = if held then Array.append [| Sys.argv.(0) |] (Array.sub Sys.argv 2 (Array.length Sys.argv - 2)) else Sys.argv
-let program size = if held then Holders.program size else program size
+let own, title, program =
+  match Sys.argv.(1) with
+  | "held" -> ("held-", " about who holds what", Holders.program)
+  | "handed" -> ("handed-", " about functions that are handed on", Handed.program)
+  | _ -> ("", "", program)
 
-let functions = if held then 28 else 32
+let words = if own = "" then Sys.argv else Array.append [| Sys.argv.(0) |] (Array.sub Sys.argv 2 (Array.length Sys.argv - 2))
+
+let functions = if own = "held-" then 28 else 32
 
 let folder = Leftovers.folder "random"
 
@@ -1046,9 +1050,14 @@ let setup = Results.setup ()
 let with_valgrind = Sys.getenv_opt "TESSERA_VALGRIND" <> None
 let unchanged = 3
 
+(* The machine code without one of the ways to make a program fast. *)
+let text_without switch program =
+  switch := false;
+  Fun.protect ~finally:(fun () -> switch := true) (fun () -> Clif.program (Lower.run program))
+
 let more_copies program base inputs =
   let made = base ^ "-made" in
-  Build.link_text (Flat.on := false; Fun.protect ~finally:(fun () -> Flat.on := true) (fun () -> Clif.program (Lower.run program))) made;
+  Build.link_text (text_without Flat.on program) made;
   let count base input =
     let said = (Build.execute ~input "/usr/bin/env" [ "TESSERA_CHECK=copies"; base ]).err in
     List.fold_left (fun n line -> match Scanf.sscanf_opt line "%d arrays copied%!" Fun.id with Some n -> n | None -> n) (-1) (String.split_on_char '\n' said)
@@ -1083,7 +1092,7 @@ let one ~quick seed size =
   let base = Filename.concat folder (string_of_int seed) in
   let bad why =
     (* Beside this program in _build, so that it goes away with it. *)
-    let kept = Filename.concat (Sys.getcwd ()) (Printf.sprintf "random-%s%d.tes" (if held then "held-" else "") seed) in
+    let kept = Filename.concat (Sys.getcwd ()) (Printf.sprintf "random-%s%d.tes" own seed) in
     Build.write_file kept text;
     Printf.printf "seed %d: %s\n  the program is in %s\n%!" seed why kept;
     1
@@ -1123,9 +1132,7 @@ let one ~quick seed size =
                  (notes/joined-loops.md). Then the same program without joined loops has to name that of the evaluator. *)
               let apart = base ^ "-apart" in
               let without_joining =
-                lazy
-                  (Lower.joins := false;
-                   Build.link_text (Fun.protect ~finally:(fun () -> Lower.joins := true) (fun () -> Clif.program (Lower.run program))) apart)
+                lazy (Build.link_text (text_without Lower.joins program) apart)
               in
               let names_another input (wanted : Eval.outcome) (usual : Eval.outcome) =
                 wanted.code = 101 && usual.code = 101 && wanted.out = usual.out
@@ -1161,7 +1168,18 @@ let one ~quick seed size =
                   Sys.remove (base ^ ".said");
                   if code = 0 then None else Some (Printf.sprintf "valgrind, input %s, code %d\n%s" input code (String.sub said 0 (min 1500 (String.length said))))
               in
-              let found = if found <> None || not with_copies then found else more_copies program base (List.map fst well) in
+              (* Not for functions that are handed on: a function that gives back a field of a record may copy it with one and not with the other (bn-ncb5). *)
+              let found = if found <> None || not with_copies || own = "handed-" then found else more_copies program base (List.map fst well) in
+              (* The same answers, stops and messages without copies for known functions. *)
+              let without_copies () =
+                let plain = base ^ "-plain" in
+                Build.link_text (text_without Known.on program) plain;
+                let differs (input, _) = if Build.execute ~input plain [] = Hashtbl.find native input then None else Some (Printf.sprintf "input %s: something else without copies for known functions" input) in
+                let found = List.find_map differs runs in
+                Sys.remove plain;
+                found
+              in
+              let found = if found <> None || own <> "handed-" then found else without_copies () in
               Sys.remove base;
               if Lazy.is_val without_joining then Sys.remove apart;
               let outcomes = List.filter_map (fun (input, _) -> Hashtbl.find_opt native input) runs in
@@ -1178,7 +1196,7 @@ let one ~quick seed size =
 let one ~quick seed size =
   try one ~quick seed size
   with e ->
-    let kept = Filename.concat (Sys.getcwd ()) (Printf.sprintf "random-%s%d.tes" (if held then "held-" else "") seed) in
+    let kept = Filename.concat (Sys.getcwd ()) (Printf.sprintf "random-%s%d.tes" own seed) in
     Random.init seed;
     Build.write_file kept (program size);
     Printf.printf "seed %d: the compiler ends with %s\n  the program is in %s\n%!" seed (Printexc.to_string e) kept;
@@ -1205,7 +1223,7 @@ let () =
   for _ = 1 to min count at_once do wait () done;
   Array.iter (fun name -> Sys.remove (Filename.concat folder name)) (Sys.readdir folder);
   Sys.rmdir folder;
-  Printf.printf "random programs%s: %d of %d agree, %d functions each; %d unchanged, not run again\n" (if held then " about who holds what" else "") (count - !failed) count size !same;
+  Printf.printf "random programs%s: %d of %d agree, %d functions each; %d unchanged, not run again\n" title (count - !failed) count size !same;
   let quick = Cost.within_limit "random programs" (float_of_int count /. 5.0) in
   let busy () =
     let t = Unix.times () in

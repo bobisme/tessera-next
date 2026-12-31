@@ -1,0 +1,124 @@
+# A function that is called with a function has a copy in which that one is known (src/known.ml). These are the ways in which two could be taken for one, or for none.
+
+over(n: I64, x: I64, f: I64 → I64) → I64 ← if n = 0 then x else over(n - 1, f(x), f)
+
+# Two that take along the same.
+twoOf(k: I64) → (I64, I64) ← (over(3, 1, x ↦ x + k), over(3, 1, x ↦ x × k))
+test twoOf
+  "each is another one": 5 ⇒ (16, 125)
+
+# One, each time with something else.
+plus(k: I64) → (I64 → I64) ← x ↦ x + k
+oneWith(k: I64) → (I64, I64, I64) ← (over(3, 1, plus(k)), over(3, 1, plus(10)), over(3, 1, plus(over(2, k, plus(1)))))
+test oneWith
+  "with other values": 5 ⇒ (16, 31, 22)
+
+# The same functions in other fields, and below.
+type Pair ← ⟨one: I64 → I64, other: I64 → I64⟩
+type Outer ← ⟨pair: Pair, last: I64 → I64, by: I64⟩
+both(pair: Pair, x: I64, down: I64) → I64 ← if down > 0 then both(pair, x, down - 1) else pair.one(pair.other(x))
+below(outer: Outer, x: I64, down: I64) → I64 ← if down > 0 then below(outer, x, down - 1) else outer.last(both(outer.pair, x, 1)) + outer.by
+fields(k: I64) → Array I64 ←
+  add(x: I64) → I64 ← x + k
+  double(x: I64) → I64 ← 2 × x
+  [both(⟨one: add, other: double⟩, 10, 1), both(⟨one: double, other: add⟩, 10, 1), below(⟨pair: ⟨one: add, other: double⟩, last: double, by: 1⟩, 10, 1), below(⟨pair: ⟨one: double, other: double⟩, last: add, by: 2⟩, 10, 1)]
+test fields
+  "in this order": 3 ⇒ [23, 26, 47, 45]
+
+# With a new one in each round, which would never end: from some place on it is unknown again.
+deeper(n: I64, f: I64 → I64) → I64 ← if n = 0 then f(0) else deeper(n - 1, x ↦ 2 × f(x) + n)
+deepest(n: I64) → I64 ← deeper(n, x ↦ x + 1)
+test deepest
+  "none": 0 ⇒ 1
+  "some": 3 ⇒ 25
+  "many": 20 ⇒ 20971521
+
+# It takes itself, and one that takes it.
+type Own ← ⟨step: (Own, I64) → I64⟩
+itself(n: I64) → I64 ← over(2, n, x ↦ over(2, x, y ↦ over(2, y, z ↦ z + n)))
+counting(own: Own, n: I64) → I64 ← if n = 0 then 0 else own.step(own, n - 1) + 2
+counted(n: I64) → I64 ← counting(⟨step: counting⟩, n)
+test itself
+  "eight times": 3 ⇒ 27
+test counted
+  "round and round": 5 ⇒ 10
+
+# It is called, and needed as a value besides: in an array, by somebody whom nobody knows, and as what comes back.
+kept(f: I64 → I64, x: I64) → Array I64 ← map([f, f, y ↦ f(y) + 1], g ↦ g(x))
+handedBack(f: I64 → I64, x: I64, down: I64) → (I64, I64 → I64) ← if down > 0 then handedBack(f, x, down - 1) else (f(x), f)
+values(k: I64) → (Array I64, I64) ←
+  (first, again) ← handedBack(x ↦ x + k, 1, 1)
+  (kept(x ↦ x × k, 3), again(first))
+test values
+  "both": 4 ⇒ ([12, 12, 13], 9)
+
+# Nobody knows which one it is, and whoever gets it does not ask.
+chosen(k: I64) → I64 ←
+  f ← if k > 3 then (x: I64) ↦ x + k else (x: I64) ↦ x - k
+  over(2, 1, f)
+ignoring(f: I64 → I64, n: I64) → I64 ← if n > 0 then ignoring(f, n - 1) else n
+test chosen
+  "the first": 4 ⇒ 9
+  "the second": 3 ⇒ -5
+ignored(k: I64) → I64 ← ignoring(x ↦ x + k, 2) + k
+test ignored
+  "nothing happens": 7 ⇒ 7
+
+# `never` has the same function in a call with something that never comes. Its copy must not be the one for the arrays that do come.
+joined(k: Array I64) → (Array I64 → Array I64) ← xs ↦ if length(xs) > 9 then k else [..xs, 7]
+rounds(n: I64, xs: Array I64, f: Array I64 → Array I64) → Array I64 ← if n = 0 then xs else rounds(n - 1, f(xs), f)
+never(n: I64) → Array I64 ←
+  k: Array I64 ← impossible("not written yet")
+  rounds(n, [n], joined(k))
+now(n: I64) → Array I64 ←
+  k ← map(0..<n, i ↦ i)
+  if n = 99 then never(n) else [..rounds(12, k, joined(k)), ..rounds(8, k, joined(k)), ..k]
+test now
+  3 ⇒ [0, 1, 2, 7, 7, 7, 7, 0, 1, 2, 0, 1, 2]
+# The same if there is only a name for it on one way.
+perhaps(n: I64) → Array I64 ←
+  k: Array I64 ←
+    if n > 90 then
+      v: Array I64 ← impossible("too many")
+      v
+    else map(0..<n, i ↦ i)
+  rounds(12, k, xs ↦ if length(xs) > 9 then k else [..xs, 5])
+test perhaps
+  3 ⇒ [0, 1, 2, 5, 5, 5, 5]
+fromPair(p: (I64, Array I64), n: I64, f: I64 → I64) → I64 ← if n = 0 then p.0 else fromPair((p.0 + f(n), p.1), n - 1, f)
+neverPair(k: I64) → I64 ←
+  if k ≠ 99 then k
+  else
+    start: (I64, Array I64) ← impossible("not written yet")
+    fromPair(start, k, x ↦ x + 1)
+test neverPair
+  "nobody asks for it": 3 ⇒ 3
+
+# A record that is built anew in each round, with the same function in it.
+type Items ← ⟨state: I64, next: I64 → Option (I64, I64)⟩
+consume(items: Items, now: I64) → I64 ← match items.next(items.state)
+  Some((item, rest)) → consume(⟨state: rest, next: items.next⟩, remainder(now × 3 + item, 1009))
+  None → now
+test consume
+  ⟨state: 0, next: i ↦ if i ≥ 9 then None else Some((i, i + 1))⟩, 1 ⇒ 383
+
+# A stream is a record with a function in it, and each stage takes along the one in front of it.
+streamed(k: I64) → Result I64 String ←
+  numbers: Stream I64 String ← Stream.unfold(0, i ↦ Ok(if i = 5 then None else Some((i + k, i + 1))))
+  fold(map(tryMap(map(numbers, x ↦ x × 2), x ↦ if x > 100 then Err(f"{x}") else Ok(x + k)), x ↦ x - 1), 0, (all, x) ↦ all + x)
+test streamed
+  "all": 1 ⇒ Ok(30)
+  "until one stops": 48 ⇒ Err("102")
+
+# The loop would need 26 more parameters, more than a copy gets, so it is called as it is. In it nobody knows what `one` and `other` take along.
+drawn(f: I64 → I64) → I64 ← if f(0) > 100 then 2 else 1
+shifted(xs: Array I64, k: Array I64) → Array I64
+  requires length(k) = 13
+  ←
+  (a, b, c, d, e, f, g) ← (k[0], k[1], k[2], k[3], k[4], k[5], k[6])
+  (h, i, j, l, m, n) ← (k[7], k[8], k[9], k[10], k[11], k[12])
+  one ← (x: I64) ↦ x + a + b + c + d + e + f + g + h + i + j + l + m + n
+  other ← (x: I64) ↦ x × a - b × c - d × e - f × g - h × i - j × l - m × n
+  map(xs, x ↦ one(x) + other(x) + length(take([x, 1], drawn(y ↦ y + x))))
+test shifted
+  "each of them": [1, 200], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] ⇒ [-312, 87]

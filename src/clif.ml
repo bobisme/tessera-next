@@ -326,7 +326,9 @@ let comparison = function
 
 (* ---- for counted.ml ---- *)
 
+(* Copies for known functions count as the function that they are copies of. *)
 let function_index counting name =
+  let name = original name in
   match Hashtbl.find_opt counting.counted name with
   | Some i -> i
   | None ->
@@ -347,7 +349,7 @@ let from_line s (mark : mark) =
         | None -> ()
         | Some owner ->
             let number all key = match Hashtbl.find_opt all key with Some i -> i | None -> let i = 1 + Hashtbl.length all in Hashtbl.replace all key i; i in
-            note s "from" [ literal s (number counting.places (if counting.by_line then { pos with col = 0 } else pos)); literal s ((2 * number counting.owners owner) + if owner = s.self then 1 else 0) ]
+            note s "from" [ literal s (number counting.places (if counting.by_line then { pos with col = 0 } else pos)); literal s ((2 * number counting.owners owner) + if owner = original s.self then 1 else 0) ]
       in
       let both around =
         note s "back" [ s.round ];
@@ -362,7 +364,7 @@ let at_site s op mark words =
   counted s (fun counting ->
       let i = counting.site_count in
       counting.site_count <- i + 1;
-      counting.sites <- { func = s.self; op; mark; words } :: counting.sites;
+      counting.sites <- { func = original s.self; op; mark; words } :: counting.sites;
       note s "site" [ literal s i; s.round ])
 
 let is_ref_var s = function Var v -> is_object (Table.find s.n.kinds v) | _ -> false

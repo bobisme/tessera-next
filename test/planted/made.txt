@@ -171,3 +171,18 @@ src/late.ml
 src/late.ml
 --       if n = 0 || not (List.for_all2 is_needed (Hashtbl.find t.cases.functions f).params es) then None
 ++       if n = 0 || not (List.for_all2 (fun a b -> ignore a; ignore b; ignore is_needed; true) (Hashtbl.find t.cases.functions f).params es) then None
+
+== known functions: one that nobody looks at is made all the same
+src/known.ml
+--       else if List.nth (facts_of t f).ignored i then Ignored (tree t left e)
+++       else if 1 > 2 && List.nth (facts_of t f).ignored i then Ignored (tree t left e)
+
+== known functions: a copy puts together again and again what the original only handed on
+src/known.ml
+--       copy.whole <- needs copy.body
+++       ignore needs; copy.whole <- false
+
+== known functions: only the copy itself knows that it needs a value whole
+src/known.ml
+--     List.iter (fun copy -> if copy.whole then spread copy) t.all;
+++     ignore spread;

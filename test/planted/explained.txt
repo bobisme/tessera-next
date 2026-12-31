@@ -222,3 +222,8 @@ src/memory.ml
 src/explain.ml
 -- sure && not (one_of_many at || one_of_many path || is_maybe shape at)) ])
 ++ sure && not (one_of_many at || one_of_many path)) ])
+
+== if it is unclear who holds a value, what else holds its parts is forgotten, but only if it has some
+src/explain.ml
+--     | _ :: _ as unclear -> { i; parts = []; below = (let all = all_below shape in { all with h = few (add_h unclear all.h) }) }
+++     | _ :: _ as unclear -> { i; parts = []; below = (let all = all_below shape in { all with h = unclear }) }

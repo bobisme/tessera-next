@@ -57,7 +57,7 @@ let link code target =
 (* `show`, a lambda, or `what is owed to f` belong to the function in whose name they stand. What is derived from a type belongs to nobody. *)
 let is_library (program : Typed.program) name =
   let without prefix name = if String.starts_with ~prefix name then String.sub name (String.length prefix) (String.length name - String.length prefix) else name in
-  let name = without "the body of " (without "what is owed to " name) in
+  let name = without "the body of " (without "what is owed to " (Core.original name)) in
   let cut = List.filter_map (String.index_opt name) [ '<'; ',' ] in
   let id = String.sub name 0 (List.fold_left min (String.length name) cut) in
   let id = if String.ends_with ~suffix:" as a value" id then String.sub id 0 (String.length id - 11) else id in

@@ -3,6 +3,10 @@
 open Tessera
 open Harness
 
+let switches () =
+  let without switch = switch := false; Fun.protect ~finally:(fun () -> switch := true) Results.switches in
+  check "each switch counts for a kept answer" ~got:(string_of_int (List.length (List.sort_uniq compare (Results.switches () :: List.map without [ Lower.joins; Flat.on; Known.on ])))) ~wanted:"4"
+
 let results () =
   let digest = Results.digest in
   let key ?(setup = "s") ?(text = "t") ?(inputs = [ "i"; "" ]) () = Results.key ~setup ~text ~inputs in
@@ -25,7 +29,7 @@ let results () =
   check "the files of the evaluator" ~got:(String.concat " " (List.filter (( <> ) "not_in_tessera") (Results.evaluator_files (Build.read_file "modules.txt"))))
     ~wanted:"child common csv derived disk drawn eval file_names hashtbl json letter_tables letters outside place process ranges rules sha256 spelling typed types";
   check "the files that make the machine code" ~got:(String.concat " " (List.filter (( <> ) "not_in_tessera") (Results.maker_files (Build.read_file "modules.txt"))))
-    ~wanted:"asked below cases clif common core cover csv derived drawn flat hashtbl impossible joined json late lower machine_text memory numbered out place ranges rules scope spelling syntax typed types";
+    ~wanted:"asked below cases clif common core cover csv derived drawn flat hashtbl impossible joined json known late lower machine_text memory numbered out place ranges rules scope spelling syntax typed types";
   let setups = List.map (fun changed -> Results.evaluator_setup ~read:(fun name -> if name = changed then "changed" else name) (Build.read_file "modules.txt")) [ ""; "eval"; "json"; "derived"; "spelling"; "hashtbl_stubs.c"; "rights_stubs.c" ] in
   check "another file of the evaluator" ~got:(string_of_int (List.length (List.sort_uniq compare setups))) ~wanted:"7";
   check "each file in C belongs to one that calls it" ~got:(String.concat " " (List.sort compare (List.map snd Results.stubs)))
@@ -39,7 +43,7 @@ let results () =
   let is_ours name = Sys.file_exists (Printf.sprintf "../src/%s.ml" (String.uncapitalize_ascii name)) in
   (* Of eval.ml it has only the type of an outcome, and digest.ml makes the keys themselves. *)
   check "what build.ml uses" ~got:(String.concat " " (List.filter is_ours (List.tl (String.split_on_char ' ' uses_of_build)))) ~wanted:"Child Clif Digest Eval";
-  check "the files behind the lowered program" ~got:(String.concat " " (Results.counted_files (Build.read_file "modules.txt"))) ~wanted:"cases clif core flat hashtbl late machine_text memory numbered out place";
+  check "the files behind the lowered program" ~got:(String.concat " " (Results.counted_files (Build.read_file "modules.txt"))) ~wanted:"cases clif core flat hashtbl known late machine_text memory numbered out place";
   let counted ?(setup = "s") changed = Results.counted_setup ~setup ~read:(fun name -> if name = changed then "changed" else name) (Build.read_file "modules.txt") in
   check "another file behind the lowered program" ~got:(string_of_int (List.length (List.sort_uniq compare (counted ~setup:"r" "" :: List.map counted [ ""; "clif"; "memory"; "flat"; "types"; "hashtbl_stubs.c" ])))) ~wanted:"6";
   let lowered ?(setup = "s") ?(inputs = [ "i" ]) ?(last = 1) name = Results.key_of_lowered ~setup ~lowered:{ code = [ { name; params = []; results = []; body = Core.Int 0L } ]; last } ~inputs in
@@ -118,4 +122,4 @@ let results () =
   remove !Results.folder;
   Results.folder := real
 
-let () = part __FILE__ ~side:"small ones" results
+let () = part __FILE__ ~side:"small ones" (fun () -> switches (); results ())

@@ -51,4 +51,4 @@ let large_frames () =
       check (Printf.sprintf "too deep with a frame of %d bytes" size) ~got:(show (Build.execute ~check:true base [])) ~wanted:"stopped: calls are nested too deeply\n(code 101)")
     [ 16000; 30000; 3000000 ]
 
-let () = part __FILE__ ~side:"small ones" (fun () -> refused_text (); large_frames (); good_file ~slow:true "files/last_place.tes")
+let () = part __FILE__ ~side:"small ones" (fun () -> refused_text (); large_frames (); good_file ~slow:true ~also_unknown:true "files/last_place.tes")

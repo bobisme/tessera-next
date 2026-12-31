@@ -39,6 +39,7 @@ let by_hand folder =
     let name = List.hd lines in
     (* Most of them are about the counting itself, so their tuples have to be made. *)
     Flat.on := String.starts_with ~prefix:"in words: " name;
+    Known.on := String.starts_with ~prefix:"in copies: " name;
     let wanted, program = List.partition (String.starts_with ~prefix:"-- ") (List.tl lines) in
     let path = Filename.concat folder "hand.tes" and program = String.concat "\n" program in
     let without = Made.without_lengths program in
@@ -59,7 +60,7 @@ let by_hand folder =
     if without <> program then one (name ^ ", without lengths in the types") without
   in
   let blocks = List.tl (Str.split_delim (Str.regexp "^== ") (Build.read_file (Filename.concat folder "hand.txt"))) in
-  Fun.protect ~finally:(fun () -> Flat.on := true) (fun () -> List.iter one blocks);
+  Fun.protect ~finally:(fun () -> Flat.on := true; Known.on := true) (fun () -> List.iter one blocks);
   List.length blocks
 
 (* ---- as written down ---- *)
@@ -105,11 +106,15 @@ let fixed folder =
   (* Always the same name: the program holds it as a text, so its length counts. *)
   let tickets_file = "made_tickets.json" in
   Build.write_file tickets_file tickets;
+  let unknown = "states, no function known" in
   let all =
     List.map
-      (fun ((name, _, _, _) as one) -> (name, of_program one))
+      (fun ((name, _, _, _) as one) ->
+        Known.on := name <> unknown;
+        (name, Fun.protect ~finally:(fun () -> Known.on := true) (fun () -> of_program one)))
       [
         ("states", Filename.concat folder "states.tes", "", []);
+        (unknown, Filename.concat folder "states.tes", "", []);
         ("birds", "../programs/birds/program.tes", birds, []);
         ("tickets", "../programs/tickets/program.tes", "", [ tickets_file; "--today"; "2026-12-27" ]);
       ]

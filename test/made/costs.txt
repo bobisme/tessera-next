@@ -1,4 +1,25 @@
 == states
+    2419  new in all
+   66188  bytes
+     896  dup
+    1504  drop
+    1786  taken apart
+       0  arrays copied
+       6  arrays that moved to grow
+    1500  Expr in deep
+     600  text in deep
+     293  Array_exchange in Dict.change
+       7  DictEntry in Dict.change
+       6  items in check
+       4  text in main
+       2  array in Dict.slotsFor
+       2  items in Dict.change
+       2  items in Dict.slotsFor
+       1  array in Dict.change
+       1  array in main
+       1  text in the entry
+
+== states, no function known
     3319  new in all
    89588  bytes
     1203  dup
@@ -23,11 +44,11 @@
        1  text in the entry
 
 == birds
-   19323  new in all
-  645521  bytes
-   16237  dup
-   14626  drop
-    5937  taken apart
+   17344  new in all
+  598025  bytes
+   12177  dup
+   10566  drop
+    3958  taken apart
        0  arrays copied
      219  arrays that moved to grow
     6000  text in String.wordsFrom
@@ -35,31 +56,26 @@
     2000  items in String.wordsFrom
     2000  text in String.linesFrom
     1979  Sighting in parseLine
-    1979  function in Array.foldFrom, joined
     1929  Array_exchange in Dict.change
      300  text in String.filled
-     250  items in main, function in line 911
+     255  items in Dict.change
      150  array in String.filled
      150  text in birdRow
      126  items in String.filled
      100  text in String.padStart
+      51  array in Dict.change
       50  DictEntry in Dict.change
-      50  array in main, function in line 911
       50  text in String.padEnd
       50  tuple in Array.foldFrom, joined
-      50  tuple in main, function in line 37
+      50  tuple in Array.mapFrom
       42  text in readLine
       21  text in parseLine
       10  items in readLine
        6  items in String.linesFrom
        5  array in Dict.slotsFor
-       5  items in Dict.change
+       5  array in main
        5  items in Dict.slotsFor
-       3  array in main
-       3  items in main
-       2  array in Array.map
-       2  items in Array.map
-       1  array in Dict.change
+       5  items in main
        1  array in Dict.entries
        1  array in String.lines
        1  items in Dict.entries
@@ -67,11 +83,11 @@
        1  text in the entry
 
 == tickets
-    6932  new in all
-  265341  bytes
-   11050  dup
-   13623  drop
-    1635  taken apart
+    6933  new in all
+  265365  bytes
+   10947  dup
+   13520  drop
+    1636  taken apart
        0  arrays copied
       10  arrays that moved to grow
     1700  JsonMember in Json.member
@@ -92,17 +108,16 @@
      200  text in Json.member
      100  JsonStep in Json.readOption
      100  Option in Json.readOption
-     100  tuple in pick, function in line 86
+     100  tuple in Array.mapFrom
        6  items in Array.foldFrom, joined
-       3  text in main
+       4  text in main
        2  Option in readFlags
+       2  array in pick
        2  array in readFlags
        1  Request in readRequest
-       1  array in Array.map
+       1  Result in main
        1  array in main
-       1  array in pick
        1  array in report
-       1  items in Array.map
        1  items in main
+       1  items in pick
        1  items in report
-       1  text in readRequest

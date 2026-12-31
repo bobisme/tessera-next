@@ -7,16 +7,20 @@ open Harness
    somebody time because it was seen only at the landing, put the file here that finds it. *)
 let natively =
   [
-    "alternatives"; "bytes"; "constant_texts"; "fields_with_arrays"; "kinds"; "known_case"; "large_arrays"; "letters"; "memory"; "operators"; "options"; "set_place"; "show_any"; "sorting";
+    "alternatives"; "bytes"; "constant_texts"; "fields_with_arrays"; "kinds"; "known_case"; "known_functions"; "large_arrays"; "letters"; "memory"; "operators"; "options"; "set_place"; "show_any"; "sorting";
     "wide"; "words_of_a_case";
   ]
 
-let slow_native path = not (List.mem (Filename.remove_extension (Filename.basename path)) natively)
+let is_in names path = List.mem (Filename.remove_extension (Filename.basename path)) names
+let slow_native path = not (is_in natively path)
+
+(* These also with calls through values: that is what they are about. *)
+let unknown = [ "known_case"; "stream_states" ]
 
 (* harness.ml looks whether all files were in one. *)
 let shares = [ 1; 2; 3; 4 ]
 
-let one nth () = List.iter (fun path -> good_file path ~slow_native:(slow_native path)) (List.nth (spread (List.length shares) (files "good" ".tes")) (nth - 1))
+let one nth () = List.iter (fun path -> good_file path ~slow_native:(slow_native path) ~also_unknown:(is_in unknown path)) (List.nth (spread (List.length shares) (files "good" ".tes")) (nth - 1))
 
 let () = List.iter (fun nth -> part __FILE__ ~nth (one nth)) shares
 

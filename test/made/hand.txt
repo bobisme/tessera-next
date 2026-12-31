@@ -492,3 +492,49 @@ main(input: String) → String ← f"{go(10, length(input), [f"a{input}", "b", "
 -- line 4 items: new 3, moved 3
 -- line 6 array: new 1
 -- line 6 items: new 1
+
+== in copies: a lambda that is handed on is not made, nor the tuple that it gives, and what it takes along is a parameter
+over(n: I64, a: I64, f: I64 → (I64, I64)) → I64 ← if n = 0 then a else over(n - 1, f(a).0, f)
+main(input: String) → String ←
+  k ← length(input)
+  f"{over(10, 1, x ↦ (x + k, x))}"
+
+== in copies: a record of functions is not made, but what only the run can choose is
+type Two ← ⟨one: I64 → I64, other: I64 → I64⟩
+over(n: I64, a: I64, two: Two) → I64 ← if n = 0 then a else over(n - 1, two.other(two.one(a)), two)
+main(input: String) → String ←
+  k ← length(input)
+  chosen ← if k = 0 then x ↦ x - k else x ↦ x + 1
+  f"{over(10, 1, ⟨one: x ↦ x + k, other: x ↦ 2 × x⟩)} {over(10, 1, ⟨one: x ↦ x + k, other: chosen⟩)}"
+-- line 5 function: new 1, of bytes 24, shared 1, dup 10, drop 11
+
+== in copies: one that is only handed to a check is not made, nor one that nobody asks
+main(input: String) → String ←
+  k ← length(input)
+  xs ← map(0..<5, i ↦ i × k)
+  f"{sum(update(xs, 1, x ↦ x + k))}"
+
+== in copies: one that nobody looks at is not made for it
+rounds(n: I64, sum: I64, f: I64 → I64, unread: I64 → I64) → I64 ← if n = 0 then sum else rounds(n - 1, sum + f(n), f, f)
+main(input: String) → String ←
+  k ← length(input)
+  f"{rounds(10, 0, x ↦ x + k, x ↦ x × k)}"
+
+== in copies: one that goes into an array is made once, and not again in each round
+kept(n: I64, f: I64 → I64, all: Array (I64 → I64)) → Array (I64 → I64) ← if n = 0 then all else kept(n - 1, f, if f(n) > 3 then [..all, f] else all)
+main(input: String) → String ←
+  k ← length(input)
+  f"{length(kept(10, x ↦ x + k, []))}"
+-- line 1 items: new 2, moved 1
+-- line 4 array: new 1
+-- line 4 function: new 1, of bytes 24, kept 1, dup 17, drop 11
+
+== in copies: the same if somebody further down puts it there
+one(f: I64 → I64, n: I64, down: I64) → Array (I64 → I64) ← if down > 0 then one(f, n, down - 1) else if f(n) > 100 then [] else [f]
+rounds(n: I64, f: I64 → I64, sum: I64) → I64 ← if n = 0 then sum else rounds(n - 1, f, sum + f(n) + length(one(f, n, 1)))
+main(input: String) → String ←
+  k ← length(input)
+  f"{rounds(10, x ↦ x + k, 0)}"
+-- line 1 array: new 10
+-- line 1 items: new 10
+-- line 5 function: new 1, of bytes 24, kept 1, dup 30, drop 21

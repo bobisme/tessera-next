@@ -43,6 +43,7 @@ PIECES = {
     "links": (["links"], None),
     # The suite has only 8 random programs for what check proves about calls, and only a few where each value is compared with what the prover takes it for.
     "held": (["random", "held", "1", "300"], PROGRAMS),
+    "handed": (["random", "handed", "1", "100"], PROGRAMS),
     "proven": (["proven", "1", "200"], PROGRAMS),
     "fmt": (["fmt", "1", "200"], NOTES),
     "values": (["values"], NOBODY),

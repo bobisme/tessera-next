@@ -151,6 +151,18 @@ let entry = "the entry"
 let for_the_runtime = "the order in the runtime"
 let is_for_the_runtime name = String.starts_with ~prefix:for_the_runtime name
 
+(* A copy of a function (known.ml), and the function that it is a copy of: whoever reads about it knows only that one. Also for names that are made of its name. *)
+let copy_name name number = Printf.sprintf "%s ~%d" name number
+let rec original name =
+  match String.index_opt name '~' with
+  | None -> name
+  | Some i ->
+      let length = String.length name in
+      let rec behind j = if j < length && name.[j] >= '0' && name.[j] <= '9' then behind (j + 1) else j in
+      let rest = behind (i + 1) in
+      let is_copy = i > 0 && name.[i - 1] = ' ' && rest > i + 1 in
+      String.sub name 0 (if is_copy then i - 1 else rest) ^ original (String.sub name rest (length - rest))
+
 (* Stands where a test would be, but the checker has proven that the pattern fits. *)
 let no_test = "this pattern is known to fit"
 

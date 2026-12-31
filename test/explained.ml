@@ -2,7 +2,7 @@
 
      explained FILE [INPUT…]       this program, with these inputs, one after the other
      explained FILE -- WORDS       once, with these words, and what this program gets as input
-     explained --random FIRST COUNT   programs of random_programs, given as texts by its `text SEED`
+     explained --random GENERATOR FIRST COUNT [handed]   programs of random_programs, given as texts by its `text SEED`, or those about functions that are handed on
      explained --loops FOLDER      all .tes files there; and does it say what stands in forms.txt and callers.txt, if they are there?
 
    A fault is: at a place that explain does not name, something was copied or made; or where it says always, not each time. Once for `main`, with all that
@@ -24,16 +24,23 @@ let said = Hashtbl.create 8 (* how many rows have which word *)
 let fail name format = Printf.ksprintf (fun text -> incr failed; if !failed <= 12 || Sys.getenv_opt "ALL" <> None then Printf.printf "FAILED %s: %s\n%!" name text) format
 let without_numbers name = Str.global_replace (Str.regexp " #[0-9]+") "" name
 
-(* Added up by function, operation and place: how often it ran, what was copied, what was made. *)
-let counted runs =
+(* Added up by function, operation and place: how often it ran, what was copied, what was made. `counts`: only these places. *)
+let counted ?(counts = fun _ -> true) runs =
   let all = Hashtbl.create 256 in
   let add (site : Made.site) =
     let key = (without_numbers site.site.func, site.site.op, site.site.mark.pos) in
     let runs, copies, made, appended = Option.value (Hashtbl.find_opt all key) ~default:(0, 0, 0, 0) in
     Hashtbl.replace all key (runs + site.runs, copies + site.copies, made + Array.fold_left ( + ) 0 site.made, appended + site.appended)
   in
-  List.iter (fun (found : Made.counts) -> List.iter add found.sites) runs;
+  List.iter (fun (found : Made.counts) -> List.iter (fun (site : Made.site) -> if counts site then add site) found.sites) runs;
   all
+
+(* In a copy for a known function (src/known.ml) stands what the caller has handed in. That is its own affair: whoever asks for this function alone does not hear of it. *)
+let is_own (answer : Explain.answer) id (site : Made.site) =
+  let calls_what_it_gets = lazy (List.exists (fun (found : Explain.found) -> found.site.why = "called" && found.said <> None) answer.all) in
+  let mark = site.site.mark in
+  let at = if Explain.is_library mark.pos then mark.by else mark.pos in
+  Explain.is_library at || at.line = 0 || answer.t.told.around at = Some id || not (Lazy.force calls_what_it_gets)
 
 (* What explain says of the same key, from all ways to it. *)
 let told (answer : Explain.answer) =
@@ -55,7 +62,13 @@ let compare_one name counts (answer : Explain.answer) ~only =
     if only func && runs > 0 && func <> Core.entry then (
       incr places;
       if copies > 0 then incr copying;
-      let here = Option.value (Hashtbl.find_opt told key) ~default:[] in
+      let here =
+        match Hashtbl.find_opt told key with
+        | Some here -> here
+        (* In a copy of this function `map` stands in the place of its call, and in the function itself it does not. Then explain finds the place in `map`. *)
+        | None when Explain.is_library pos -> Hashtbl.fold (fun (_, other, at) said all -> if other = op && at = pos then said @ all else all) told []
+        | None -> []
+      in
       let of_ about = List.filter (fun (other, _, _) -> other = about) here in
       (* `No_items` says that nothing is copied. *)
       let is_said about = List.exists (fun (_, said, _) -> said <> None && not (about = Explain.Copies && said = Some Explain.No_items)) (of_ about) in
@@ -85,7 +98,13 @@ let compare_lines name (runs : Made.counts list) (answer : Explain.answer) =
   let is_called line = List.exists (fun (found : Explain.found) -> found.row_line = line && found.site.why = "called" && found.said <> None) answer.all in
   let one ((func, op, (pos : Syntax.pos), (line : Syntax.pos)) as key) (runs, copies, made, appended) =
     incr lines;
-    let of_ about = List.filter (fun (found : Explain.found) -> found.site.about = about) (Hashtbl.find_all told key) in
+    let here =
+      match Hashtbl.find_all told key with
+      (* As in compare_one: there it stands in the place of a call, and here it does not. *)
+      | [] when Explain.is_library pos -> Hashtbl.fold (fun (_, other, at, row) found all -> if other = op && at = pos && row = line then found :: all else all) told []
+      | here -> here
+    in
+    let of_ about = List.filter (fun (found : Explain.found) -> found.site.about = about) here in
     let is_said about = is_called line || List.exists (fun (found : Explain.found) -> found.said <> None && not (about = Explain.Copies && found.said = Some No_items)) (of_ about) in
     let always about = of_ about <> [] && List.for_all (fun (found : Explain.found) -> found.said = Some Explain.Always && found.site.why <> "first") (of_ about) in
     let where = Printf.sprintf "%s, asked for %s, line %d:%d: %s in %s, line %d:%d" name answer.id line.line line.col op func pos.line pos.col in
@@ -164,8 +183,25 @@ let compare_callers name counts (program : Typed.program) (asked : Explain.answe
         Hashtbl.iter look counts
   | exception problem -> fail name "who calls %s: %s" asked.id (Printexc.to_string problem)
 
-let judge ?(words = []) name text inputs =
-  match Files.program ~read:Build.try_read name text with
+(* What explain says of this function. The small programs take hundredths of a second of CPU, and the largest one here less than one: whoever needs so much more does not come to
+   an end. *)
+exception Endless
+
+let memory program id =
+  let time seconds = ignore (Unix.setitimer Unix.ITIMER_VIRTUAL { it_interval = 0.0; it_value = seconds }) in
+  Sys.set_signal Sys.sigvtalrm (Signal_handle (fun _ -> raise Endless));
+  time (if !all_ways then 1.0 else 10.0);
+  Fun.protect ~finally:(fun () -> time 0.0) (fun () -> Explain.memory program id)
+
+(* Has this function copies in the program, for functions that are known (src/known.ml)? Explain says what the function itself does, and a copy may save an object, or hold what a
+   caller handed in. Of the programs that are all about this, only `main` is compared then: that takes in the copies. The others stay as they are: there nothing differs. *)
+let only_without_copies = ref false
+let left_out = ref 0
+let has_copies (answer : Explain.answer) = Hashtbl.fold (fun name _ found -> found || (Core.original name = answer.func.name && name <> answer.func.name)) answer.t.functions false
+
+let judge ?(words = []) ?title path text inputs =
+  let name = Option.value title ~default:path in
+  match Files.program ~read:Build.try_read path text with
   | Error ((pos, why) :: _), _ | (exception Syntax.Mistake (pos, why)) -> fail name "line %d: %s" pos.line why
   | Error [], _ -> assert false
   | Ok program, _ -> (
@@ -182,19 +218,20 @@ let judge ?(words = []) name text inputs =
       let counts = counted runs in
       let ran = Hashtbl.create 64 in
       Hashtbl.iter (fun (func, _, _) (runs, _, _, _) -> if runs > 0 then Hashtbl.replace ran func ()) counts;
-      match Explain.memory program "main" with
+      match memory program "main" with
       | exception problem -> fail name "%s" (Printexc.to_string problem)
       | answer ->
           known answer.rows;
           compare_one name counts answer ~only:(fun _ -> true);
           compare_lines name runs answer;
           let own id (f : Typed.func) = if not (Explain.is_library f.at || f.body = None || id = "main" || f.types <> []) && Hashtbl.mem ran id then
-            match Explain.memory program id with
+            match memory program id with
             | exception problem -> fail name "%s: %s" id (Printexc.to_string problem)
+            | answer when !only_without_copies && has_copies answer -> incr left_out
             | answer ->
                 known answer.rows;
                 let inside = answer.func.name in
-                compare_one name counts answer ~only:(fun func -> func = inside);
+                compare_one name (counted ~counts:(is_own answer id) runs) answer ~only:(fun func -> func = inside);
                 compare_lines name (ran_for (Made.Of id)) answer;
                 compare_callers name counts program answer
           in
@@ -204,6 +241,9 @@ let forms = [ "whole"; "guard"; "row"; "failing"; "fromStart"; "steps"; "swapped
 
 (* Its very words, for the forms in which programs copy. Not in the usual suite, which has no room for it: 200 M instructions. And what it says of the library. *)
 let words folder (file, names) =
+  (* `loop` in ways.tes would get a copy for each of its thirteen functions. A function that is too large for that has none. *)
+  if file = "ways" then Known.on := false;
+  Fun.protect ~finally:(fun () -> Known.on := true) @@ fun () ->
   let path = Filename.concat folder (file ^ ".tes") and wanted = Filename.concat folder (file ^ ".txt") in
   if Sys.file_exists wanted then
     let text = Build.read_file path in
@@ -230,6 +270,9 @@ let words folder (file, names) =
 
 (* In a program with more than a thousand functions only three ways are told apart. *)
 let large () =
+  (* The copies for known functions would tell them apart. *)
+  Known.on := false;
+  Fun.protect ~finally:(fun () -> Known.on := true) @@ fun () ->
   let functions = List.init 1100 (fun i -> Printf.sprintf "f%d(n: I64) → I64 ← if n < 1 then %d else f%d(n - 1)\n" i i i) in
   let sums = List.init 11 (fun i -> Printf.sprintf "  s%d ← %s\n" i (String.concat " + " (List.init 100 (fun j -> Printf.sprintf "f%d(n)" ((100 * i) + j))))) in
   let text =
@@ -263,6 +306,7 @@ let result () =
             [ (Explain.Always, "always"); (Caller, "caller"); (Handed_function, "function handed in"); (Length_of, "length"); (Unknown, "unknown"); (No_items, "without items") ]))
   in
   Printf.printf "explained: %d programs, %d places compared, %d of them copy, %d with their lines, %d for every line, %d callers, %d faults\n" !programs !places !copying !lines !every !called !failed;
+  if !left_out > 0 then Printf.printf "  %d functions have copies, so they count only for main\n" !left_out;
   if !places = 0 then fail "nothing" "was compared";
   line Copies "copies";
   line Again "all items again";
@@ -272,21 +316,27 @@ let result () =
 let () =
   Fun.protect ~finally:(fun () -> ()) (fun () ->
       match List.tl (Array.to_list Sys.argv) with
-      | "--random" :: generator :: first :: count :: _ ->
+      | "--random" :: generator :: first :: count :: kind ->
+          only_without_copies := kind <> [];
           (* As in random_programs: nobody asks for these again. *)
           if Sys.getenv_opt "TESSERA_KEEP_CODE" = None then Unix.putenv "TESSERA_KEEP_CODE" "old";
           let first = int_of_string first in
           for seed = first to first + int_of_string count - 1 do
-            let from = Unix.open_process_in (Printf.sprintf "%s text %d" (Filename.quote generator) seed) in
+            let from = Unix.open_process_in (String.concat " " (Filename.quote generator :: kind @ [ "text"; string_of_int seed ])) in
             let text = In_channel.input_all from in
             ignore (Unix.close_process_in from);
-            judge (Printf.sprintf "random %d" seed) text (List.init 32 string_of_int)
+            judge (String.concat " " ("random" :: kind @ [ string_of_int seed ])) text (List.init 32 string_of_int)
           done
       | [ "--loops"; folder ] ->
           all_ways := Filename.basename folder = "explained";
           List.iter (words folder) [ ("forms", forms); ("callers", [ "bump"; "twice"; "process"; "marked"; "raised"; "filled" ]); ("ways", [ "main"; "again" ]) ];
           if !all_ways then large ();
-          Array.iter (fun file -> if Filename.check_suffix file ".tes" then let path = Filename.concat folder file in judge path (Build.read_file path) [ "0"; "7"; "40" ]) (Sys.readdir folder)
+          Array.iter (fun file -> if Filename.check_suffix file ".tes" then let path = Filename.concat folder file in judge path (Build.read_file path) [ "0"; "7"; "40" ]) (Sys.readdir folder);
+          (* The drawn ones once more with calls through values: a copy knows the function, so what is said of one that nobody knows would be seen by nobody. *)
+          if !all_ways then (
+            Known.on := false;
+            List.iter (fun file -> let path = Filename.concat folder file in judge ~title:(path ^ ", no function known") path (Build.read_file path) [ "0"; "7"; "40" ]) [ "drawn1.tes"; "drawn2.tes"; "drawn3.tes" ];
+            Known.on := true)
       | file :: "--" :: words -> judge ~words file (Build.read_file file) [ (if Unix.isatty Unix.stdin then "" else In_channel.input_all stdin) ]
       | file :: inputs -> all_ways := Filename.basename file = "holders.tes"; judge file (Build.read_file file) (if inputs = [] then [ "" ] else inputs)
       | [] -> prerr_endline "explained FILE [INPUT…]"; exit 2);

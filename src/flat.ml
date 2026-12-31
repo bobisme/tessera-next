@@ -472,7 +472,8 @@ let analyze fresh kinds by_address functions =
   List.iter (fun (n, f) -> if (not (find n).whole) && (not (find n).renewed) && got f n then renewed n) t.makers;
   (t, functions)
 
-let program fresh kinds by_address functions =
+(* `given`: parameters with a mark, which their words get too. *)
+let program fresh kinds by_address ~given functions =
   let t, functions = analyze fresh kinds by_address functions in
   decide t.all;
   let w = { t; values = Table.create 64; names = Table.create 64; decided = 0 } in
@@ -489,6 +490,7 @@ let program fresh kinds by_address functions =
         | Some n ->
             let own = List.map (fun kind -> (named w kind, kind)) (kinds_of n) in
             Table.replace w.values v (List.map (fun (v, _) -> Var v) own);
+            if Table.mem given v then List.iter (fun (v, _) -> Table.replace given v ()) own;
             tell_words w v;
             own
       in

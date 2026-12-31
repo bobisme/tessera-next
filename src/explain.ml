@@ -159,8 +159,9 @@ let rec at_most depth shape =
   if shape.parts = [] then { shape with i; below }
   else
     match List.filter (function Unclear _, _ -> true | _ -> false) i.h with
-    (* Whatever is in it stays held too, so nobody has to tell its parts apart. *)
-    | _ :: _ as unclear -> { i; parts = []; below = { h = unclear; code = (all_below shape).code; text = false; maybe = false } }
+    (* Whatever is in it stays held too, so nobody has to tell its parts apart. What else was known of them stays: a value without parts keeps it too, and if the two
+       differed there, a function that calls itself would be looked at for ever. *)
+    | _ :: _ as unclear -> { i; parts = []; below = (let all = all_below shape in { all with h = few (add_h unclear all.h) }) }
     | [] when depth = 0 -> { i; parts = []; below = (let all = all_below shape in { all with h = few all.h }) }
     | [] ->
         let part (k, part) =
@@ -1123,7 +1124,7 @@ let rows ?asker t (top : node) id =
           Some (Unknown, [ too_many_ways place ])
       | said -> said
     in
-    all := { inside = node.func.name; site; row_line = line; said = Option.map fst said } :: !all;
+    all := { inside = Core.original node.func.name; site; row_line = line; said = Option.map fst said } :: !all;
     match said with
     | None -> ()
     | Some (known, reasons) ->
@@ -1277,7 +1278,7 @@ let callers ?(most = most_looks) (program : Typed.program) asked =
       match answer ~left program told made one with
       | exception Too_large -> List.map (fun (at, _) -> { by = id; at; says = Too_large_to_say }) places
       | { t; func; calls; rows = in_caller; all; _ } ->
-          let is_it (_, (node : node), _, _) = node.func.name = asked.id || String.starts_with ~prefix:(asked.id ^ "<") node.func.name in
+          let is_it (_, (node : node), _, _) = let name = Core.original node.func.name in name = asked.id || String.starts_with ~prefix:(asked.id ^ "<") name in
           let calls = List.filter is_it calls in
           let one (at, node, given, mixed) =
             if mixed then { by = id; at; says = Copied (Unknown, [ too_many_ways None ]) } else

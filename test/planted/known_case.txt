@@ -18,11 +18,6 @@ src/memory.ml
 -- { f with body = fst (reached f.body) }
 ++ { f with body = (ignore reached; f.body) }
 
-== known case: what is never reached stays in the middle of a value in words
-src/memory.ml
---   | Sure (vs, a) -> let a, gives = reached a in if gives then (Sure (vs, a), true) else (a, false)
-++   | Sure _ when true -> (e, true)
-
 == known case: another name behind reads that go away
 src/memory.ml
 --         | Let (w, x, y) -> Option.map (fun e -> Let (w, x, e)) (unfold y)
@@ -32,11 +27,6 @@ src/memory.ml
 src/memory.ml
 --           | _ when case <> None && case <> Some (Int64.of_int layout.case) -> t.gone
 ++           | _ when false && case <> Some (Int64.of_int layout.case) -> t.gone
-
-== known case: what is never reached stays behind many words
-src/memory.ml
---       | a, true -> let b, gives = reached b in (Many (vs, a, b), gives))
-++       | a, _ -> (Many (vs, a, b), true))
 
 == known case: a group of two types gives the words of the other one
 src/flat.ml
