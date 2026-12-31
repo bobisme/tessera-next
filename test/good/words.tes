@@ -124,3 +124,20 @@ dead(n: I64, ts: Array Kind, k: I64) → String ← if n ≤ 0 then f"end{k}" el
 
 test "an arm that is never reached, with a number where the other case has an object"
   assert dead(3, [Kind.Digit(4)], 5) = "end5"
+
+digit(k: Kind, n: I64) → I64 ← if n > 1000 then digit(k, n - 1000) else match k
+  Digit(x) → x
+  _ → 0
+
+# What `a` is follows from a case that is known only once `k` is in words. The loop is a function of its own, and takes `a` along.
+follows(xs: Array I64, texts: Array String) → (I64, I64) ←
+  first ← xs[0]
+  k ← Kind.Digit(first)
+  a ← match k
+    Digit(x) → x
+    Letters(t) → length(t)
+    _ → 2
+  fold(texts, (digit(k, 1), 0), ((s, n), t) ↦ (s + more(a), n + length(t)))
+
+test "another name for a word, in a loop with two values that takes it along"
+  assert follows([3], ["a", "bc"]) = (11, 3) ∧ follows([5], []) = (5, 0)
