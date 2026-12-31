@@ -26,11 +26,12 @@ test said
   "never closed": "a,b\n1,2\n\"3\n\",\"\"\"\n5,6\n" ⇒ "line 4: the quote that begins here is never closed"
   "a quote in a cell": "a,b\n5\" pipe,1" ⇒ "line 2: a quote in the middle of a cell; put the whole cell in quotes, and each quote in it twice"
 
+# ./check csv has 100,000 of them, natively.
 test "a header with many names, and all of them wanted, in another order"
-  names ← map(0..<3000, i ↦ f"c{i}")
+  names ← map(0..<300, i ↦ f"c{i}")
   text ← f"{join(names, ",")}\n{join(names, ",")}"
   assert must(std.csv.read(text, reverse(names)))[].cells = [reverse(names)]
-  assert must(std.csv.read(text, ["c2999", "c0", " c2999 "]))[].cells = [["c2999", "c0", "c2999"]]
+  assert must(std.csv.read(text, ["c299", "c0", " c299 "]))[].cells = [["c299", "c0", "c299"]]
 
 test "the first wanted column that is wrong counts"
   assert mapErr(
