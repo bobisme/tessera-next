@@ -177,3 +177,6 @@ partBehindComment(p: ((I64, (I64, I64)), I64)) → I64 ← p.0 .
 partOfNumber(n: I64) → I64 ← 1 .0 + 0.5 .1
 
 functionAsCondition() → I64 ← if(a, b) ↦  length(f"{[97, 98, 99]}") ≥ length(f"{[a, b]}") then need(length(f"{['a']}")) + need(length(f"{['b']}")) else 0
+
+signs(a: Bool, n: I64) → String ← f"é {a and not (n<=3)} {{a or b}}"
+more(a: Bool, n: I64) → String ← f"{f"{n != 3 or a}"} {n not in [1]} {"a and b"} {n is not 3}"

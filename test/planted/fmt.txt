@@ -112,3 +112,18 @@ src/fmt.ml
 src/fmt.ml
 -- (fun () -> lay ~tight:(ends_in_lambda test) e
 ++ (fun () -> lay e
+
+== fmt leaves the signs in the braces of a text
+src/fmt.ml
+-- | _ -> with_signs_inside lexeme (String.sub text from (until - from)) in
+++ | _ -> ignore with_signs_inside; String.sub text from (until - from) in
+
+== fmt does not look into a text in the braces of a text
+src/fmt.ml
+--     | { token = FORMAT parts; _ } :: rest -> of_code (List.fold_left of_part all parts) rest
+++     | { token = FORMAT _; _ } :: rest -> of_code all rest
+
+== is not becomes is ¬ in a text
+src/fmt.ml
+--     | { token = WORD "is"; _ } :: { token = WORD "not"; _ } :: rest -> of_code all rest
+++ 

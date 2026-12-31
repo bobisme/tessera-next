@@ -5,7 +5,7 @@
      commas and ?.
    - What has no brackets goes below its ←, → or ↦ if it fits there. Pipelines, ∧, ∨ and the cases of a type get a line for each part, with the sign in front.
    - The body of a function begins below ← if it is a match or if the signature takes several lines.
-   - As it was written: comments, texts, the order of the definitions, and blank lines, of which several become one.
+   - As it was written: comments, texts (but {a and b} in f"…" becomes {a ∧ b}), the order of the definitions, and blank lines, of which several become one.
 
    The lines come only from the tokens and the comments, never from the lines that were there. So twice gives the same as once. The tokens are read by the rules of
    layout of parser.ml, with its functions. *)
@@ -58,13 +58,46 @@ let between ~starts text from until =
   let above, blank = go [] false lines in
   (behind, above, blank)
 
+(* The code in the braces of a text gets the signs that it would have outside. All else in there stays: a text is one word, on one line. *)
+let with_signs_inside (lexeme : lexeme) text =
+  (* From a column to a place in `text`. *)
+  let place col =
+    let rec go i left = if left = 0 then i else go (i + Uchar.utf_decode_length (String.get_utf_8_uchar text i)) (left - 1) in
+    go 0 (col - lexeme.at.col)
+  in
+  (* Each with where it begins and ends, the first one first. *)
+  let rec of_part all = function PLetters _ -> all | PCode code -> of_code all (Array.to_list code)
+  and of_code all = function
+    | { token = WORD "is"; _ } :: { token = WORD "not"; _ } :: rest -> of_code all rest
+    | { token = WORD "not"; at; _ } :: { token = WORD "in"; at = last; _ } :: rest -> of_code ((place at.col, place (last.col + 2), "∉") :: all) rest
+    | { token = WORD "not"; at; _ } :: (next :: _ as rest) -> of_code ((place at.col, place next.at.col, "¬") :: all) rest
+    | { token = WORD (("and" | "or" | "in") as word); at; _ } :: rest ->
+        let from = place at.col in
+        of_code ((from, from + String.length word, match word with "and" -> "∧" | "or" -> "∨" | _ -> "∈") :: all) rest
+    | { token = SIGN sign; at; _ } :: rest ->
+        let from = place at.col in
+        let stands (written, _) = from + String.length written <= String.length text && String.sub text from (String.length written) = written in
+        of_code ((from, from + String.length (fst (List.find stands Lexer.signs)), sign) :: all) rest
+    | { token = FORMAT parts; _ } :: rest -> of_code (List.fold_left of_part all parts) rest
+    | _ :: rest -> of_code all rest
+    | [] -> all
+  in
+  match lexeme.token with
+  | FORMAT parts ->
+      let out = Buffer.create (String.length text) in
+      let one from (start, till, sign) = Buffer.add_string out (String.sub text from (start - from)); Buffer.add_string out sign; till in
+      let last = List.fold_left one 0 (List.rev (List.fold_left of_part [] parts)) in
+      Buffer.add_string out (String.sub text last (String.length text - last));
+      Buffer.contents out
+  | _ -> text
+
 let words_of_file file text =
   let places = ref [] in
   let tokens = Lexer.read ~note:(fun ~from ~until -> places := (from, until) :: !places) file text in
   let places = Array.of_list (List.rev !places) in
   let word i lexeme =
     let from, until = places.(i) in
-    let text' = match lexeme.token with SIGN sign -> sign | _ -> String.sub text from (until - from) in
+    let text' = match lexeme.token with SIGN sign -> sign | _ -> with_signs_inside lexeme (String.sub text from (until - from)) in
     let _, above, blank = between ~starts:(i = 0) text (if i = 0 then 0 else snd places.(i - 1)) from in
     let behind = if i + 1 < Array.length places then (let behind, _, _ = between ~starts:false text until (fst places.(i + 1)) in behind) else None in
     { lexeme; text = text'; above; behind; blank; apart = false; sticks = false }

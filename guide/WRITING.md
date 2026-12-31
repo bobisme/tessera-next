@@ -312,7 +312,7 @@ one** that stands without `std.`, such as `Dict`, `Step` or `Option`; `Date` and
   choose `round`, `floor`, `ceiling` or `truncate`.
 - `[1, ..xs, ..(if long then [2] else [])]` puts the items of other arrays in.
 - `tessera fmt FILE...` lays programs out, always in the same way: what fits on a line stands on one, or else each argument, field or item gets its own.
-  Comments and blank lines stay. `tessera fmt --check FILE...` only says which files would change.
+  Comments, blank lines and texts stay; of a text only the signs in `{…}` change, as in `f"{a ∧ b}"`. `tessera fmt --check FILE...` only says which files would change.
 - Inside brackets of any kind a line may end anywhere, and a function, `match` or `if` may take several lines:
 
 ```tessera
