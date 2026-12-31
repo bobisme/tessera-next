@@ -113,6 +113,7 @@ where it matters (`bn-38j`).
 | `kept_program.ml`, `backend/object/src/kept.rs` | what the next build uses again: the finished program of `tessera run`, and the machine code of each function. `TESSERA_KEEP_CODE=0` in front of `tessera` or `./check` works without both, see [notes/kept-code.md](notes/kept-code.md) |
 | `lower.ml`, `core.ml` | to a small language without generic types; see it with `tessera core FILE` |
 | `unchanged.ml` | which tests `tessera test` leaves out: a key over all code that a test reaches, and the cache of what passed |
+| `first_step.ml` | the first step at which the old and the new function differ, for `tessera compare`; it runs them as `way.ml` does |
 | `way.ml` | how the wrong value of the first failed test came about, in at most 12 lines, and `tessera explain values` |
 | `tried.ml` | what functions promise, tried on random values in `tessera test`: see [notes/promises.md](notes/promises.md). It makes them with `compare.ml` |
 | `places.ml` | what compiles, but takes no notice of a new case or field since the last commit: see [notes/places.md](notes/places.md) |

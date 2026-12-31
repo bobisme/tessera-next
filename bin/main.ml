@@ -218,7 +218,7 @@ let explain_values path name arguments =
   in
   match Way.page program ~texts (if arguments = None then name else own) with Ok text -> print_string text | Error why -> fail why
 
-let show_compared ?since (program, texts) = print_string (Compare.after_change ?since ~keep:large program ~texts)
+let show_compared ?since (program, texts) = print_string (Compare.after_change ?since ~step:(First_step.lines ()) ~keep:large program ~texts)
 
 let run_tests ~all path =
   let versions = Build.versions () in

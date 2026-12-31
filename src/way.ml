@@ -27,7 +27,7 @@ exception Too_much
 (* ---- the run ---- *)
 
 (* All that has no parent: the two sides of a row, and what stands in the lines of a block. *)
-let noted ~nodes program test =
+let noted ~nodes program work =
   let roots = ref [] and now = ref None and count = ref 0 in
   let called = ref None and home = ref None in
   let around (e : expr) vars =
@@ -57,12 +57,11 @@ let noted ~nodes program test =
   Eval.constants := Eval.Known.create 16;
   Eval.around := Some around;
   Eval.called := (fun id arguments -> if is_own id then called := Some (id, arguments));
-  let reasons =
-    Fun.protect
-      (fun () -> List.concat_map snd (Eval.test_results { program with tests = [ test ] }))
+  let found =
+    Fun.protect work
       ~finally:(fun () -> Eval.around := None; Eval.known := known; Eval.constants := constants; Eval.called := fun _ _ -> ())
   in
-  (reasons, List.rev !roots)
+  (found, List.rev !roots)
 
 (* ---- what is wrong in it ---- *)
 
@@ -142,6 +141,11 @@ let rec rounds_of node =
   if node.frame <> None then []
   else match (node.home, node.parent) with Some home, _ -> (node.e, node) :: rounds_of home | None, Some above -> rounds_of above | None, None -> []
 
+let by_line all =
+  let found = Hashtbl.create 64 in
+  List.iter (fun (e : expr) -> Hashtbl.add found (e.pos.file, e.pos.line) e) all;
+  found
+
 (* The expressions of a function itself, by line. What a call asks of its arguments stands in the function that is called, and a constant somewhere else. *)
 let code_of program =
   let all = Hashtbl.create 16 in
@@ -149,8 +153,7 @@ let code_of program =
     match Hashtbl.find_opt all id with
     | Some found -> found
     | None ->
-        let found = Hashtbl.create 64 in
-        List.iter (fun (e : expr) -> Hashtbl.add found (e.pos.file, e.pos.line) e) (List.concat_map Places.all_of (Compare.code_in program id));
+        let found = by_line (List.concat_map Places.all_of (Compare.code_in program id)) in
         Hashtbl.replace all id found;
         found
 
@@ -392,13 +395,9 @@ let chosen ~most steps =
   List.iter take (if most > 12 then way else List.take 8 way);
   (List.filter (fun step -> List.memq step.frame_of !frames && (step.words = `Call || (Hashtbl.mem lines (step.at.file, step.at.line) && not (is_other_round step)))) steps, !left)
 
-(* One call. `gave`: None if the next one gives the same. *)
-type shown = { name : string; given : string; gave : string option; place : string; below : string list }
-
-let lines ~most program ~texts ~pos steps odd =
-  let steps, left = chosen ~most steps in
-  let code = code_of program and from = file_of program pos in
-  (* Inside of a file that hides what is in a type from the one with the test, and in what is called there, no values are shown. *)
+(* Inside of a file that hides what is in a type from the file `from`, and in what is called there, no values are shown: is that so for this call, and for one that led to it? *)
+let hiding program from =
+  let code = code_of program in
   let known = Hashtbl.create 16 in
   let hides node =
     match node.frame with
@@ -417,6 +416,15 @@ let lines ~most program ~texts ~pos steps odd =
         found
   in
   let rec above_hides node = match node.parent with Some above -> hides (frame_of above) || above_hides (frame_of above) | None -> false in
+  (hides, above_hides)
+
+(* One call. `gave`: None if the next one gives the same. *)
+type shown = { name : string; given : string; gave : string option; place : string; below : string list }
+
+let lines ~most program ~texts ~pos steps odd =
+  let steps, left = chosen ~most steps in
+  let code = code_of program and from = file_of program pos in
+  let hides, above_hides = hiding program from in
   let around = match String.split_on_char '\n' odd with one :: _ -> if String.length one > 12 then String.sub one 0 12 else one | [] -> "" in
   (* A Stream has no text. *)
   let show ?(most = 48) ty value = match Eval.show_from program pos ty value with text -> shortened ~most ~around text | exception Failure _ -> "…" in
@@ -508,7 +516,7 @@ let lines ~most program ~texts ~pos steps odd =
 type answer = Shown of string list | Other of string (* what the evaluator says instead *) | Nothing
 
 let of_test ?said ~most ~nodes program ~texts test =
-  let reasons, roots = noted ~nodes program test in
+  let reasons, roots = noted ~nodes program (fun () -> List.concat_map snd (Eval.test_results { program with tests = [ test ] })) in
   (* The program moves the lines of a reason to the right. *)
   let plain reasons = List.map String.trim (List.concat_map (String.split_on_char '\n') reasons) in
   let same = match said with None -> true | Some said -> plain said = plain reasons in

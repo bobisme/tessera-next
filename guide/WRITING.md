@@ -147,6 +147,9 @@ commit and to the new one; `tessera compare p.tes main` takes the old one from t
 ```text
 total gives something else for 207 of 728 inputs:
   total([⟨price: 0, count: 1⟩]) was 0, is 1
+    first step that differs:
+    was p.tes:5  costs ← map(items, i ↦ i.price × i.count)   # a part of it = 0
+    is  p.tes:5  costs ← map(items, i ↦ i.price + i.count)   # a part of it = 1
   so do its callers: report
 shorten: the same for 684 inputs; no input reaches p.tes:14
 ```

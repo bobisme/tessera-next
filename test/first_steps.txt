@@ -1,0 +1,198 @@
+== a sum over bindings
+type Item ← ⟨price: I64, count: I64⟩
+total(items: Array Item) → I64 ←
+  costs ← map(items, i ↦ i.price × i.count)
+  all ← sum(costs)
+  if all > 100 then all - 10 else all
+-- i.price × i.count >> i.price × i.count + 1
+total gives something else for 33 of 35 inputs:
+  total([⟨price: 0, count: 0⟩]) was 0, is 1
+    first step that differs:
+    was p.tes:3  costs ← map(items, i ↦ i.price × i.count)   # a part of it = 0
+    is  p.tes:3  costs ← map(items, i ↦ i.price × i.count + 1)   # a part of it = 1
+-- all - 10 >> all - 11
+total gives something else for 17 of 35 inputs:
+  total([⟨price: 1, count: 101⟩]) was 91, is 90
+    first step that differs:
+    was p.tes:5  if all > 100 then all - 10 else all   # a part of it = 91
+    is  p.tes:5  if all > 100 then all - 11 else all   # a part of it = 90
+-- costs) >> costs) + max(length(costs) - 2, 0)
+total gives something else for 19 of 35 inputs:
+  total([⟨price: 0, count: 0⟩, ⟨price: 0, count: 0⟩, ⟨price: 0, count: 0⟩]) was 0, is 1
+    first step that differs:
+    was p.tes:4  all ← sum(costs)   # = 0
+    is  p.tes:4  all ← sum(costs) + max(length(costs) - 2, 0)   # = 1
+
+== on one line there is nothing to add
+price(n: I64) → I64 ← if n > 5 then n else 0
+-- n > 5 >> n > 6
+price gives something else for 1 of 23 inputs:
+  price(6) was 6, is 0
+
+== an arm, and the way into another function
+type Kind ← Small | Large(I64)
+kindOf(n: I64) → Kind ←
+  size ← n + 1
+  if size < 10 then Small else Large(size)
+price(n: I64) → I64 ←
+  kind ← kindOf(n)
+  match kind
+    Small → 1
+    Large(size) if size > 50 → 50
+    Large(size) → size
+-- size < 10 >> size < 11
+kindOf gives something else for 1 of 22 inputs:
+  kindOf(9) was Kind.Large(10), is Kind.Small
+    first step that differs:
+    was p.tes:4  if size < 10 then Small else Large(size)   # the condition = false
+    is  p.tes:4  if size < 11 then Small else Large(size)   # the condition = true
+  so do its callers: price
+-- Small → 1 >> Small → 2
+price gives something else for 11 of 25 inputs:
+  price(0) was 1, is 2
+    first step that differs:
+    was p.tes:8  Small → 1   # = 1
+    is  p.tes:8  Small → 2   # = 2
+-- size > 50 → 50 >> size > 50 → 51
+price gives something else for 9 of 25 inputs:
+  price(50) was 50, is 51
+    first step that differs:
+    was p.tes:9  Large(size) if size > 50 → 50   # a part of it = 50
+    is  p.tes:9  Large(size) if size > 50 → 51   # a part of it = 51
+
+== code that is built in another way
+fee(cents: I64) → I64 ← max(cents // 10, 50)
+bill(cents: I64) → String ←
+  own ← fee(cents)
+  f"{cents} + {own}"
+-- f"{cents} + {own}" >> if cents < 0 then f"{cents}" else f"{own} for {fee(cents + 700)}"
+bill gives something else for 25 of 25 inputs:
+  bill(0) was "0 + 50", is "50 for 70"
+    first step that differs:
+    was p.tes:4  f"{cents} + {own}"   # = "0 + 50"
+    is  p.tes:4  if cents < 0 then f"{cents}" else f"{own} for {fee(cents + 7…   # = "50 for 70"
+
+== the same call in code that is built in another way
+fee(cents: I64) → I64 ← max(cents // 10, 50)
+bill(cents: I64) → I64 ←
+  if cents = 0 then 7 else fee(cents) + 1
+-- if cents = 0 then 7 else fee(cents) + 1 >> 1 + fee(cents + 10)
+bill gives something else for 7 of 25 inputs:
+  bill(0) was 7, is 51
+    first step that differs:
+    was p.tes:3  if cents = 0 then 7 else fee(cents) + 1   # = 7
+    is  p.tes:3  1 + fee(cents + 10)   # = 51
+
+== it stops, and a call of itself
+second(items: Array I64) → I64 ←
+  a ← length(items)
+  sum(drop(items, 1)) + a
+digits(n: I64, found: Array I64) → Array I64 ←
+  if n ≤ 0 then found
+  else digits(n // 10, [..found, remainder(n, 10)])
+-- sum(drop(items, 1)) >> items[1]
+second gives something else for 22 of 30 inputs:
+  second([]) was 0, is stops: line 3: index 1 is out of bounds, the length is 0
+    first step that differs:
+    was p.tes:3  sum(drop(items, 1)) + a   # a part of it = 0
+    is  p.tes:3  items[1] + a   # stops
+-- remainder(n, 10) >> remainder(n, 9)
+digits gives something else for 23 of 29 inputs:
+  digits(9, []) was [9], is [0]
+    first step that differs:
+    was p.tes:6  else digits(n // 10, [..found, remainder(n, 10)])   # a part of it = 9
+    is  p.tes:6  else digits(n // 10, [..found, remainder(n, 9)])   # a part of it = 0
+
+== a long line from where it differs
+type State ← ⟨seen: I64, words: Array String⟩
+step(state: State, word: String) → State ←
+  if startsWith(word, "#") then state
+  else ⟨..state, seen: state.seen + 1, words: [..state.words, upper(word)]⟩
+-- upper(word) >> lower(word)
+step gives something else for 9 of 38 inputs:
+  step(⟨seen: 0, words: []⟩, "A") was ⟨seen: 1, words: ["A"]⟩, is ⟨seen: 1, words: ["a"]⟩
+    first step that differs:
+    was p.tes:4  …ds: [..state.words, upper(word)]⟩   # a part of it = "A"
+    is  p.tes:4  …ds: [..state.words, lower(word)]⟩   # a part of it = "a"
+
+== a long value from where it differs
+squares(n: I64) → Array I64 ←
+  all ← map(1..=30, i ↦ i × i)
+  [..all, n]
+-- [..all, n] >> [..all, n + 1]
+squares gives something else for 24 of 24 inputs:
+  squares(0) was ...529, 576, 625, 676, 729, 784, 841, 900, 0], is ...529, 576, 625, 676, 729, 784, 841, 900, 1]
+    first step that differs:
+    was p.tes:3  [..all, n]   # = …729, 784, 841, 900, 0]
+    is  p.tes:3  [..all, n + 1]   # = …729, 784, 841, 900, 1]
+
+== a constant that a constant uses
+limit ← 5
+rate ← limit × 2
+small ← 3
+table ← map([1, 2, 3], x ↦ x × small)
+most ← 1 + max(4, 2)
+cost(n: I64) → I64 ←
+  a ← n + rate
+  a
+row(n: I64) → I64 ←
+  all ← sum(table)
+  all + n
+top(n: I64) → I64 ←
+  a ← most + n
+  a
+-- max(4, 2) >> max(4, 9)
+top gives something else for 21 of 22 inputs:
+  top(0) was 5, is 10
+    first step that differs:
+    was p.tes:5  most ← 1 + max(4, 2)   # a part of it = 4
+    is  p.tes:5  most ← 1 + max(4, 9)   # a part of it = 9
+-- limit ← 5 >> limit ← 6
+cost gives something else for 21 of 22 inputs:
+  cost(0) was 10, is 12
+    first step that differs:
+    was p.tes:1  limit ← 5   # = 5
+    is  p.tes:1  limit ← 6   # = 6
+-- small ← 3 >> small ← 4
+row gives something else for 21 of 22 inputs:
+  row(0) was 18, is 24
+    first step that differs:
+    was p.tes:3  small ← 3   # = 3
+    is  p.tes:3  small ← 4   # = 4
+-- limit × 2 >> limit + 9
+cost gives something else for 20 of 21 inputs:
+  cost(0) was 10, is 14
+    first step that differs:
+    was p.tes:2  rate ← limit × 2   # = 10
+    is  p.tes:2  rate ← limit + 9   # = 14
+
+== over several lines the one that was taken, not the first
+size(n: I64) → I64 ←
+  if n = 0 then
+    10
+  else n + 1
+checked(n: I64) → Result I64 String ←
+  guard n < 5 else Err("large")
+  Ok(n)
+odd(all: Array I64) → Array I64 ←
+  map(all, x ↦
+    y ← x + 1
+    y × 2)
+-- if n = 0 then\n    10\n  else n + 1 >> match n\n    0 → 11\n    _ → n + 1
+size gives something else for 1 of 23 inputs:
+  size(0) was 10, is 11
+    first step that differs:
+    was p.tes:3  10   # = 10
+    is  p.tes:3  0 → 11   # = 11
+-- guard n < 5 else Err("large")\n  Ok(n) >> if n < 5 then Ok(n + 1) else Err("large")
+checked gives something else for 10 of 23 inputs:
+  checked(0) was Ok(0), is Ok(1)
+    first step that differs:
+    was p.tes:7  Ok(n)   # = Ok(0)
+    is  p.tes:6  if n < 5 then Ok(n + 1) else Err("large")   # a part of it = Ok(1)
+-- map(all, x ↦\n    y ← x + 1\n    y × 2) >> [..all, 1]
+odd gives something else for 30 of 30 inputs:
+  odd([]) was [], is [1]
+    first step that differs:
+    was p.tes:9  map(all, x ↦   # what begins here = []
+    is  p.tes:9  [..all, 1]   # = [1]

@@ -3,7 +3,7 @@
 open Tessera
 
 (* A loop without an end costs all steps that it may take, and 20 of them are tried. So fewer here; `others` tries the real limit once. *)
-let answer ?(rounds = 200) ?(steps = 10_000) ~old now =
+let answer ?(rounds = 200) ?(steps = 10_000) ?step ~old now =
   let one text =
     match Files.program ~read:Build.try_read "p.tes" text with
     | Ok program, _ -> (program, [ (program.file, text) ])
@@ -12,18 +12,37 @@ let answer ?(rounds = 200) ?(steps = 10_000) ~old now =
   in
   Compare.rounds := rounds;
   Compare.most_steps := steps;
-  Compare.answer ~old:(one old) ~now:(one now)
+  let old = one old and now = one now in
+  let step = match step with Some step -> step ~old_texts:(snd old) ~texts:(snd now) | None -> fun _ _ _ _ -> [] in
+  Compare.answer_with ~step ~old ~now
 
 (* differences.txt is written like places.txt. *)
 let entries text = List.map (( ^ ) "== ") (Str.split (Str.regexp "^== ") text)
 
-let changes check entry = Take_notice.changes ~list:(answer ?rounds:None ?steps:None) check entry
+let changes check entry = Take_notice.changes ~list:(answer ?rounds:None ?steps:None ?step:None) check entry
+
+(* first_steps.txt: the same with the first step that differs. *)
+let first_steps check entry = Take_notice.changes ~list:(fun ~old now -> answer ~rounds:40 ~step:(First_step.lines ~apart:(fun work -> Some (work ())) ()) ~old now) check entry
 
 let others check =
   let steps = !Compare.most_steps in
+  (* What the two runs give now is not what was found: then no step of them is shown. *)
+  let step ~old_texts ~texts old now id (d : Compare.difference) = First_step.lines ~apart:(fun work -> Some (work ())) () ~old_texts ~texts old now id { d with is = d.was } in
+  let price n = Printf.sprintf "price(n: I64) → I64 ←\n  more ← n + %d\n  more\n" n in
+  check "no steps of another result" ~got:(answer ~rounds:1 ~step ~old:(price 1) (price 2)) ~wanted:"price gives something else for 1 of 1 inputs:\n  price(0) was 1, is 2\n";
   let apart work = match Compare.apart 5 work with Some n -> string_of_int n | None -> "nothing" in
   let long = "down(n: I64) → I64 ← if n ≤ 0 then 0 else down(n - 1)\nlong(n: I64) → I64 ← down(NUMBER) × n + 1\n" in
   let long number = Str.global_replace (Str.regexp_string "NUMBER") number long in
+  (* The two seconds for all steps begin with the first one, however long the comparison took before it. *)
+  let now = ref 0.0 in
+  let step = First_step.lines ~apart:(fun work -> Some (work ())) ~clock:(fun () -> !now) () in
+  let has_step texts = List.length (String.split_on_char '\n' texts) > 3 in
+  now := 100.0;
+  let one = has_step (answer ~rounds:1 ~step ~old:(price 1) (price 2)) in
+  now := 103.0;
+  let other = "cost(n: I64) → I64 ←\n\n\n  more ← n + 1\n  more\n" in
+  let late = has_step (answer ~rounds:1 ~step ~old:other "cost(n: I64) → I64 ←\n\n\n  more ← n + 2\n  more\n") in
+  check "two seconds from the first step on" ~got:(Printf.sprintf "%b %b" one late) ~wanted:"true false";
   check "a loop of 90,000 steps is not too long" ~got:(answer ~rounds:1 ~steps ~old:(long "10000") (long "10001")) ~wanted:"long: the same for 1 inputs\n";
   check "a loop of 108,000 steps is" ~got:(answer ~rounds:1 ~steps ~old:(long "12000") (long "12001")) ~wanted:"long: not compared, it takes too much for all inputs that were tried\n";
   check "work in a process of its own" ~got:(apart (fun () -> 7)) ~wanted:"7";

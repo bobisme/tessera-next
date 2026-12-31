@@ -1,0 +1,64 @@
+== the first part that differs is the last one
+src/first_step.ml
+--       match first (below arm_a a, below arm_b b) with
+++       match first (List.rev (below arm_a a), List.rev (below arm_b b)) with
+
+== the old line is taken from the new text
+src/first_step.ml
+-- (source one.at old_texts)
+++ (source one.at (ignore old_texts; texts))
+
+== what the second run gave is not compared with what was said
+src/first_step.ml
+-- when is_same old f_old was d.was && is_same now f_now is d.is ->
+++ when is_same old f_old was d.was || is_same now f_now is d.is ->
+
+== bindings with the same name do not belong together
+src/first_step.ml
+-- (List.find_opt (fun (own, _) -> own = names) !left)
+++ (List.find_opt (fun (own, _) -> own <> names) !left)
+
+== a long line always starts at its start
+src/first_step.ml
+--           let from = if apart < 50 ||
+++           let from = if apart >= 0 ||
+
+== a function on one line says its result twice
+src/first_step.ml
+--         if is_all old a one && is_all now b other then None
+++         if is_all old a one && is_all now b other && false then None
+
+== a part of a line stands there as all of it
+src/first_step.ml
+-- let is_all = is_whole code node.e in
+++ let is_all = is_whole code node.e || true in
+
+== the arms of a match are not told apart
+src/first_step.ml
+-- | (Match _ | If _), Some (_, at, body) ->
+++ | If _, Some (_, at, body) ->
+
+== the two seconds for steps begin before the comparison
+src/first_step.ml
+-- until = lazy (clock () +. 2.0) in
+++ until = (let early = clock () +. 2.0 in lazy early) in
+
+== a part of a constant stands there as all of it
+src/first_step.ml
+-- | Some id, _ -> by_line (Places.all_of (Hashtbl.find side.program.constants id))
+++ | Some _, _ -> Hashtbl.create 1
+
+== a step does not go into a constant
+src/first_step.ml
+-- (match a.e.e with Constant _ -> true | _ -> false)
+++ (match a.e.e with Constant _ -> false | _ -> false)
+
+== the value of an if over several lines stands on its first line
+src/first_step.ml
+-- | If _, _ when is_on_one_line node.e -> here
+++ | If _, _ when is_on_one_line node.e || true -> here
+
+== what goes on in the next lines stands there as one line
+src/first_step.ml
+-- if is_on_one_line node.e then if is_all
+++ if is_on_one_line node.e || true then if is_all

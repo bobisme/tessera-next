@@ -1071,7 +1071,8 @@ let call_text ?plain side id input =
 
 let some_of most names = String.concat ", " (List.take most names) ^ if List.length names > most then ", ..." else ""
 
-let show old now answers =
+(* `step`: the lines for the first step that differs with this input, if anybody wants them: first_step.ml. *)
+let show ?(step = fun _ _ _ _ -> []) old now answers =
   let from_of = from_of old and value = value_text and call ?plain = call_text ?plain old in
   let ended ?plain ~from side ty ?other = function
     | Gave v -> value ?plain ~from side ty ?other:(match other with Some (Gave v) -> Some v | _ -> None) v
@@ -1126,7 +1127,7 @@ let show old now answers =
              (if c.homeless > 0 then Printf.sprintf "; the types of today cannot hold %d more" c.homeless else "") (missed c)
          else
            Printf.sprintf "%s gives something else for %d of %d inputs%s%s:\n" (Scope.title c.id) c.differ c.tried (if c.looks = c.differ then ", which are equal but look different" else if c.rounding = c.differ then ", only in the last digits" else "") (missed c)
-           ^ String.concat "" (List.map (example c.id) c.examples)
+           ^ String.concat "" (List.mapi (fun i d -> example c.id d ^ if i > 0 then "" else String.concat "" (List.map (Printf.sprintf "    %s\n") (step old now c.id d))) c.examples)
            ^ of_callers)
         ^ demands "requires more now, which excludes" c.refused
         ^ (if c.differ = 0 && other <> [] then Printf.sprintf "  so its callers give something else: %s\n" (names other) else "")
@@ -1141,7 +1142,7 @@ let show old now answers =
 let nothing = "no function differs that was there before\n"
 
 (* Two programs with the texts of all their files. *)
-let answer ~old:(before, old_files) ~now:(after, new_files) =
+let answer_with ~step ~old:(before, old_files) ~now:(after, new_files) =
   let known text =
     let all = Hashtbl.create 256 in
     List.iter (fun line -> Hashtbl.replace all (String.trim line) ()) (String.split_on_char '\n' text);
@@ -1158,10 +1159,12 @@ let answer ~old:(before, old_files) ~now:(after, new_files) =
   let old = side before and now = side after in
   match find ~is_new old now with
   | [], [] -> nothing
-  | answers, unused -> show old now answers ^ if unused = [] then "" else Printf.sprintf "not compared, since this program does not use them: %s\n" (some_of 6 (List.map (fun id -> Scope.title id) unused))
+  | answers, unused -> show ~step old now answers ^ if unused = [] then "" else Printf.sprintf "not compared, since this program does not use them: %s\n" (some_of 6 (List.map (fun id -> Scope.title id) unused))
+
+let answer = answer_with ~step:(fun _ _ _ _ -> [])
 
 (* `texts`: all files of the program as they are now. "@" is HEAD, but without a commit it is a mistake. *)
-let after_change ?(since = "@") ~keep (program : program) ~texts =
+let after_change ?(since = "@") ?(step = fun ~old_texts:_ ~texts:_ _ _ _ _ -> []) ~keep (program : program) ~texts =
   let changed = Places.old_texts ~since (Filename.dirname program.file) and before = Before.at ~since program.file in
   (* `files`: those of the old program. *)
   let unknown files = match Before.unknown before program.file files with [] -> "" | all -> Printf.sprintf "not in this commit, so taken as they are now: %s\n" (String.concat ", " all) in
@@ -1174,4 +1177,4 @@ let after_change ?(since = "@") ~keep (program : program) ~texts =
       | Ok (Error mistakes, _) ->
           let first = match mistakes with ((pos : Syntax.pos), message) :: _ -> Printf.sprintf ": %s:%d: %s" (Filename.basename pos.file) pos.line message | [] -> "" in
           "nothing is compared, since the old program does not compile" ^ first ^ "\n"
-      | Ok (Ok old, old_files) -> answer ~old:(old, old_files) ~now:(program, texts) ^ unknown old_files)
+      | Ok (Ok old, old_files) -> answer_with ~step:(step ~old_texts:old_files ~texts) ~old:(old, old_files) ~now:(program, texts) ^ unknown old_files)
