@@ -215,5 +215,5 @@ src/explain.ml
 
 == a second name behind a test that is known stays, as one more holder
 src/memory.ml
---       | Sure (vs, Var w) -> Sure (vs, share t is known (M.add v w names) b)
-++       | Sure (vs, Var w) when M.mem (-1) names -> Sure (vs, share t is known (M.add v w names) b)
+--         | Sure (vs, a) -> Option.map (fun e -> Sure (vs, e)) (unfold a)
+++         | Sure (vs, a) when M.mem (-1) names -> Option.map (fun e -> Sure (vs, e)) (unfold a)

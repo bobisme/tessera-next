@@ -186,11 +186,12 @@ run(word: String) → String
           say(must(sh(f"for i in $(seq 300); do kill -0 $(cat {file}) 2>/dev/null || {{ echo gone; break; }}; sleep 0.01; done")))
           n)
       f"{out}"
-    # The first two always have something to read, since they take long for each line, and the third one still gets its turn.
+    # The first two always have something to read, since they take long for each line, and the third one still gets its turn. Long lines, since what is in the pipe at
+    # the end is read too: lines of one letter were 5 of the 60 G instructions of the suite.
     "turns" →
       out ← std.task.mapConcurrent([0, 1, 2], 3, n ↦
-        own ← std.process.lines("sh", ["-c", if n < 2 then f"yes & {waiting("2")}; kill $!" else "echo a"])
-        found ← tryFold(own, 0, (sum, line) ↦ Ok(sum + deep(100 × length(line))))
+        own ← std.process.lines("sh", ["-c", if n < 2 then f"yes {join(map(0..<100, _ ↦ "y"), "")} & {waiting("2")}; kill $!" else "echo a"])
+        found ← tryFold(own, 0, (sum, line) ↦ Ok(sum + deep(20 × length(line))))
         say(if n = 2 then "done 2" else "")
         mark(f"{n}")
         mark(f"sum {getOr(found, 0)}")

@@ -124,3 +124,240 @@ noArm(k: I64) → I64 ←
 
 test "no alternative is for the case that is there"
   assert (none(1), none(2), noPair(1), noArm(4)) = (1, 2, 3, 4)
+
+type W ← A(Array I64, I64) | B(I64, String, Array I64, I64)
+
+# The number of the alternative says which one it is behind the inner match, and not the case.
+again(x: W, i: I64) → W ←
+  if i > 1000 then again(x, i - 1000)
+  else match x
+    A(a, n) →
+      m ← match x
+        A(_, k) | B(_, _, _, k) → k
+      W.A(a, m + n)
+    other → other
+
+# The word of B has the place of the array of A.
+turned(x: W, i: I64) → (Array I64, I64) ←
+  if i > 1000 then turned(x, i - 1000)
+  else match x
+    B(n, _, a, k) →
+      m ← match x
+        A(_, q) | B(q, _, _, _) → q
+      (getOr(set(a, 0, m + n), []), k)
+    A(a, _) →
+      b ← match x
+        A(c, _) | B(_, _, c, _) → c
+      (getOr(set(b, 0, i), []), a[0])
+
+test "a match in an arm of a match of the same value"
+  xs ← [1, 2]
+  assert again(W.A(xs, 5), 1) = W.A([1, 2], 10)
+  assert map(
+    [W.A(xs, 5), W.B(3, f"{length(xs)}", xs, 7)],
+    x ↦ turned(x, 9),
+  ) = [([9, 2], 1), ([6, 2], 7)]
+  assert xs = [1, 2]
+
+type Deep ←
+  | G(Array String, Deep, Option (Array I64), Result I64 (Array I64))
+  | A3((String, Array I64), Deep, Array I64, (String, String))
+  | A1(String, Result I64 String, I64)
+  | C2(I64)
+
+madeDeep(k: I64, ys: Array I64) → Deep ←
+  Deep.G([f"{length(ys)}"], Deep.C2(0), Some([..ys, k]), Ok(1))
+
+# It travels as its words, and the alternatives of A3 are never reached.
+inWords(k: I64, ys: Array I64) → String ←
+  r: Array I64 ← match madeDeep(k, ys)
+    A1("s1" | "a", Err(_), 0 | 2) → [..ys, k]
+    G(
+      _,
+      A3(_, _, p, _),
+      Some([_]),
+      Err([]),
+    ) | A3((_, p), C2(_), [1, ..], _) | A3((_, p), A3(_, _, [_], _), _, (_, _)) → p
+    _ → [..ys, k]
+  w ← getOr(set(r, 0, 99), [])
+  f"{r}{w}"
+
+test "a new array behind alternatives that are never reached"
+  assert map(0..=1, k ↦ inWords(k, [k, 5])) = ["[0, 5, 0][99, 5, 0]", "[1, 5, 1][99, 5, 1]"]
+
+type Kept ← C(Array I64, I64) | D(Array I64, (Option I64, Array I64), I64) | B(I64, String)
+
+makeKept(n: I64, ys: Array I64) → Kept ←
+  if n > 1000 then Kept.C(ys, 1)
+  else if n = 1 then Kept.B(n, "b") else Kept.D([2, n], (None, [n]), 1)
+
+# Of the inner match only `xs` is left, behind reads that nobody needs. `v` is needed as a whole too, so it does not travel as its words.
+onlyName(n: I64) → String ←
+  xs: Array I64 ← [n, 5]
+  v ← makeKept(n, xs)
+  said ← match v
+    D(_, _, p) →
+      m: Array I64 ← match v
+        D(_, (_, _), _) → xs
+        _ → getOr(set(xs, 0, 0), [])
+      f"{p}{m}"
+    _ → "s1"
+  f"{said} {v} {[v, v][0]}"
+
+test "what is left of a match is another name"
+  d ← map([0, 2], n ↦ f"1[{n}, 5] D([2, {n}], (None, [{n}]), 1) D([2, {n}], (None, [{n}]), 1)")
+  assert map(0..=2, onlyName) = [d[0], "s1 B(1, \"b\") B(1, \"b\")", d[1]]
+
+# As words, the one that is a NumberFirst in InNumber is a ListFirst in InList, and both have the number 1.
+type Number ← NumberOnly(I64) | NumberFirst(I64, Array I64)
+
+type List ← ListNone(I64) | ListFirst(Array I64, I64)
+
+type Either ← InNumber(Number) | InList(List) | InNothing
+
+makeEither(n: I64, ys: Array I64) → Either ←
+  if n > 1000 then makeEither(n - 1000, ys)
+  else if n = 0 then Either.InNumber(Number.NumberFirst(n, ys))
+  else if n = 9 then InNothing else Either.InList(List.ListFirst(ys, n + 40))
+
+sameNumber(n: I64) → String ←
+  o ← makeEither(n, [n, 5])
+  match o
+    InList(ListFirst(a, _)) →
+      m ← match o
+        InNumber(NumberFirst(k, _)) | InList(ListFirst(_, k)) → k
+        _ → 0
+      f"{m} {a}"
+    _ → "none"
+
+test "two cases with the same number in the same word"
+  assert f"{map(0..=2, sameNumber)}" = "[\"none\", \"41 [1, 5]\", \"42 [2, 5]\"]"
+
+# The same with records, which have no number of a case. Large, so that they stay whole in a value that travels as its words.
+type BigNumber ← ⟨n: I64, xs: Array I64, a: I64, b: I64, c: I64, d: I64, e: I64, f: I64, g: I64⟩
+
+type BigList ← ⟨ys: Array I64, m: I64, a: I64, b: I64, c: I64, d: I64, e: I64, f: I64, g: I64⟩
+
+type Big ← BigA(BigNumber) | BigB(BigList) | BigNone
+
+makeBig(n: I64, ys: Array I64) → Big ←
+  if n > 1000 then makeBig(n - 1000, ys)
+  else if n = 0 then Big.BigA(BigNumber⟨n: n, xs: ys, a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7⟩)
+  else if n = 9 then BigNone
+  else Big.BigB(BigList⟨ys: ys, m: n + 40, a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7⟩)
+
+noNumber(n: I64) → String ←
+  o ← makeBig(n, [n, 5])
+  match o
+    BigB(⟨ys: a, m: _, a: _, b: _, c: _, d: _, e: _, f: _, g: _⟩) →
+      m ← match o
+        BigA(⟨n: k, xs: _, a: _, b: _, c: _, d: _, e: _, f: _, g: _⟩) | BigB(⟨
+          ys: _,
+          m: k,
+          a: _,
+          b: _,
+          c: _,
+          d: _,
+          e: _,
+          f: _,
+          g: _,
+        ⟩) → k
+        _ → 0
+      f"{m} {a}"
+    _ → "none"
+
+test "two records in the same word"
+  assert f"{map(0..=2, noNumber)}" = "[\"none\", \"41 [1, 5]\", \"42 [2, 5]\"]"
+
+# SameA and SameC have the same shape, but the words in them are not the same ones. From random held 201204.
+type Same ←
+  | SameA(Dict I64 (Array I64), I64, (String, I64))
+  | SameC(Array (Array I64), I64, Array (Array I64))
+  | SameB(Array I64, I64, Option String)
+  | SameD(I64, (String, I64), Dict I64 (Array I64))
+
+makeSame(n: I64, ys: Array I64) → Same ←
+  match set(ys, 0, n)
+    Some(xs857) → Same.SameC(getOr(set([[1]], n, [n]), [[1]]), n + 1, [xs857, xs857])
+    None → Same.SameB(ys, n, Some(f"s"))
+
+lookSame(x865: Same, n: I64) → Same ←
+  if n > 1000 then lookSame(x865, n - 1000)
+  else match x865
+    SameA(_, _, (p866, _)) | SameA(_, 1..=2, (p866, 2)) →
+      m872: Array I64 ← match x865
+        SameC([.., p867], _, [.., p868]) →
+          m871: Dict I64 (Array I64) ← match x865
+            SameA(p870, 0, (p869, _)) | SameA(p870, _, (p869, _)) →
+              if f"{p869}" = "zz" then Dict.from([(n + 1, [..p867, n])]) else p870
+            _ → insert(Dict.from([(n + 1, [n + 1])]), n, [2])
+          if f"{m871}" = "zz" then [1, 0] else sort(p868)
+        _ → [2]
+      if f"{m872}" = "zz" then
+        Same.SameA(insert(Dict.from([(n + 1, [1])]), 1, [0]), 1, (f"s", n + 1))
+      else Same.SameB([0], n, Some(p866))
+    _ → Same.SameC([[n], [n]], n, [[1], [0]])
+
+sameShape(n: I64) → String ←
+  said ← ""
+  v855: Same ← Same.SameB([..[n], n], 1, None)
+  v856: Same ← makeSame(n, [..[2], n])
+  z860: Array Same ← [v855, v855]
+  w859: Array Same ← getOr(set(z860, 0, Same.SameC([[2]], 2, [[n + 1]])), z860)
+  z862: Array Same ← [v856, v856]
+  w861: Array Same ← getOr(set(z862, 0, Same.SameD(n, ("a", 2), Dict.from([(2, [n])]))), [])
+  r873: Same ← lookSame(v856, n)
+  f"{said}|{r873}{w861}{w859}"
+
+test "two cases with the same shape"
+  assert join(
+    map(0..=2, sameShape),
+    "\n",
+  ) = "|SameC([[0], [0]], 0, [[1], [0]])[SameD(0, (\"a\", 2), Dict.from([(2, [0])])), SameC([[0]], 1, [[0, 0], [0, 0]])][SameC([[2]], 2, [[1]]), SameB([0, 0], 1, None)]\n|SameC([[1], [1]], 1, [[1], [0]])[SameD(1, (\"a\", 2), Dict.from([(2, [1])])), SameC([[1]], 2, [[1, 1], [1, 1]])][SameC([[2]], 2, [[2]]), SameB([1, 1], 1, None)]\n|SameC([[2], [2]], 2, [[1], [0]])[SameD(2, (\"a\", 2), Dict.from([(2, [2])])), SameC([[1]], 3, [[2, 2], [2, 2]])][SameC([[2]], 2, [[3]]), SameB([2, 2], 1, None)]"
+
+# Of the innermost match an arm is never reached, and what stands behind it held something that was never freed. From random held 99.
+type Leak ←
+  | LeakB(Array I64, Array I64)
+  | LeakA((Option I64, Array I64), String, Dict I64 (Array I64), Option String)
+  | LeakC(Option String, String, Dict I64 (Array I64), (Option I64, Array I64))
+
+makeLeak(n: I64, ys: Array I64) → Leak ←
+  if n > 0 then Leak.LeakA((Some(n + 1), [1]), f"s", Dict.from([(1, [n + 1])]), Some("s1"))
+  else Leak.LeakB([0, 1], ys)
+
+lookLeak(x366: Leak, n: I64) → Array I64 ←
+  if n > 1000 then lookLeak(x366, n - 1000)
+  else match x366
+    LeakA((_, p367), "s1", _, _) | LeakB(p367, _) if n < 2 →
+      m371: String ← match x366
+        LeakB([_, ..], p368) →
+          m370: Dict I64 (Array I64) ← match x366
+            LeakC(Some("a"), "s1", p369, (_, _)) | LeakA((_, _), "s1", p369, _) → p369
+            _ → remove(Dict.from([(n + 1, [n])]), n)
+          f"{m370}{p368}"
+        _ → "s1"
+      if f"{m371}" = "zz" then [1, n] else p367
+    _ → [..[..[1], 1], 0]
+
+neverFreed(n: I64) → String ←
+  said ← ""
+  xs: Array I64 ← [n, 5]
+  v359: Leak ← makeLeak(n, xs)
+  z362: Array Leak ← [v359, v359]
+  w361: Array Leak ←
+    getOr(set(z362, 0, Leak.LeakC(Some("s1"), "a", Dict.from([(n + 1, [n])]), (Some(0), xs))), z362)
+  w363: Array Leak ← getOr(
+    set(w361, n, Leak.LeakC(Some(f"s"), "s1", Dict.from([(2, [n + 1])]), (Some(n), [n + 1]))),
+    w361,
+  )
+  w364: Array I64 ← getOr(set(xs, n, 1), xs)
+  r372: Array I64 ← lookLeak(v359, n)
+  r378: Leak ← match v359
+    _ → v359
+  f"{said}|{r378}{r372}{w364}{w363}"
+
+test "what is never reached behind many words"
+  assert join(
+    map(0..=2, neverFreed),
+    "\n",
+  ) = "|LeakB([0, 1], [0, 5])[0, 1][1, 5][LeakC(Some(\"s\"), \"s1\", Dict.from([(2, [1])]), (Some(0), [1])), LeakB([0, 1], [0, 5])]\n|LeakA((Some(2), [1]), \"s\", Dict.from([(1, [2])]), Some(\"s1\"))[1, 1, 0][1, 1][LeakC(Some(\"s1\"), \"a\", Dict.from([(2, [1])]), (Some(0), [1, 5])), LeakC(Some(\"s\"), \"s1\", Dict.from([(2, [2])]), (Some(1), [2]))]\n|LeakA((Some(3), [1]), \"s\", Dict.from([(1, [3])]), Some(\"s1\"))[1, 1, 0][2, 5][LeakC(Some(\"s1\"), \"a\", Dict.from([(3, [2])]), (Some(0), [2, 5])), LeakA((Some(3), [1]), \"s\", Dict.from([(1, [3])]), Some(\"s1\"))]"

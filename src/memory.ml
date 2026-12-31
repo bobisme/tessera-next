@@ -204,7 +204,7 @@ let rec facts test =
   | If (a, b, Int 0L) -> facts a @ facts b
   | _ -> []
 
-(* `known`: the parts that have a name at this place. `is`: the cases that are known here. An arm for another case goes away: what is a number in the
+(* `known`: the parts that have a name at this place, and the layout with which one was read. `is`: the cases that are known here. An arm for another case goes away: what is a number in the
    one may be an object in the other, and they would get the same name. *)
 let rec share t is known names e =
   let atom = function Var v -> Var (match M.find_opt v names with Some other -> other | None -> v) | e -> e in
@@ -213,18 +213,33 @@ let rec share t is known names e =
       let x = atom x in
       match x with
       | Var own -> (
-          let word = (layout.case lsl 32) + i in
-          match M.find_opt own known with
-          | Some parts when M.mem word parts -> share t is known (M.add v (M.find word parts) names) b
+          let case = if layout.always then None else M.find_opt (code own tag) is in
+          (* Whoever has read a word of a case knows from there on that it is this one. *)
+          let is = if layout.always then is else M.add (code own tag) (Int64.of_int layout.case) is in
+          let found = M.find_opt own known in
+          let parts = match found with Some (_, parts) -> parts | None -> M.empty in
+          let known = M.add own (layout, parts) known in
+          match found with
+          (* Never reached: `Flat` leaves such a read where the number of an alternative says which one it is, and not the case. Whoever takes `own` apart would
+             look for this word among those of the case that is there. *)
+          | _ when case <> None && case <> Some (Int64.of_int layout.case) -> t.gone <- t.gone + 1; Stop no_test
+          (* And two cases with the same number, of two types: a value that travels as its words has an Option in this word in one case, and something else in another. *)
+          | Some (other, _) when other.size <> layout.size || other.refs <> layout.refs -> t.gone <- t.gone + 1; Stop no_test
+          | _ when M.mem i parts -> share t is known (M.add v (M.find i parts) names) b
           | _ when not (is_ref layout i || Table.mem t.early v) -> Let (v, Part (x, i, layout), share t is known names b)
-          | parts -> Let (v, Part (x, i, layout), share t is (M.add own (M.add word v (Option.value parts ~default:M.empty)) known) names b))
+          | _ -> Let (v, Part (x, i, layout), share t is (M.add own (layout, M.add i v parts) known) names b))
       | _ -> Let (v, share t is known names part, share t is known names b))
-  | Let (v, a, b) -> (
-      match share t is known names a with
-      (* An arm went away, and what is left is a variable. As in `norm`: `v` would be one more holder that nobody counts. *)
-      | Var w -> share t is known (M.add v w names) b
-      | Sure (vs, Var w) -> Sure (vs, share t is known (M.add v w names) b)
-      | a -> Let (v, a, share t is known names b))
+  | Let (v, a, b) ->
+      let a = share t is known names a in
+      (* An arm went away, and what is left is a variable, maybe behind reads that nobody needs any more and that `annotate` leaves out. As in `norm`: `v` would be one
+         more holder that nobody counts. *)
+      let rec unfold = function
+        | Var w -> Some (share t is known (M.add v w names) b)
+        | Sure (vs, a) -> Option.map (fun e -> Sure (vs, e)) (unfold a)
+        | Let (w, x, y) -> Option.map (fun e -> Let (w, x, e)) (unfold y)
+        | _ -> None
+      in
+      (match unfold a with Some e -> e | None -> Let (v, a, share t is known names b))
   | Many (vs, a, b) -> Many (vs, share t is known names a, share t is known names b)
   | Sure (vs, a) -> Sure (vs, share t is known names a)
   | If (a, b, c) -> (
@@ -382,9 +397,7 @@ let rec find_kinds t e =
   | Let (v, a, b) ->
       let a = find_kinds t a in
       Table.replace t.kinds v (Option.value a ~default:Raw);
-      let b = find_kinds t b in
-      (* What stands behind something that never gives a value is never reached, and says nothing about the kind. *)
-      if a = None then None else b
+      find_kinds t b
   | Sure (_, a) -> find_kinds t a
   | Many (_, a, b) ->
       ignore (find_kinds t a);
@@ -415,6 +428,11 @@ let rec reached e =
       match reached a with
       | a, false -> (a, false)
       | a, true -> let b, gives = reached b in (Let (v, a, b), gives))
+  | Many (vs, a, b) -> (
+      match reached a with
+      | a, false -> (a, false)
+      | a, true -> let b, gives = reached b in (Many (vs, a, b), gives))
+  | Sure (vs, a) -> let a, gives = reached a in if gives then (Sure (vs, a), true) else (a, false)
   | If (a, b, c) -> (
       match reached a with
       | a, false -> (a, false)
@@ -967,6 +985,8 @@ and action t env after uses e =
 and bind t env after v first rest =
   let ask = live t env first.uses in
   match first.d with
+  (* `norm` and `share` put `w` in the place of `v`. A second name would be a holder that nobody counts, and the object would go away too early (bn-2k8m). *)
+  | Leaf (Var w) when is_reference t w -> failwith (Printf.sprintf "v%d is only another name for v%d" v w)
   | Leaf e -> Let (v, rename env e, go t env after ~ask rest)
   | Act (Part (Var x, i, layout)) -> (
       let x = name env x in
@@ -1036,7 +1056,7 @@ let placed ?keep functions fresh =
         (* Once more for each level of records in records. *)
         let rec shared e = match in_front t e with e, true -> shared (share t M.empty M.empty M.empty e) | e, false -> e in
         (* `share` first: `early` has to see that it is the same record. *)
-        let f = { f with body = shared (early t (share t M.empty M.empty M.empty f.body)) } in
+        let f = { f with body = fst (reached (shared (early t (share t M.empty M.empty M.empty f.body)))) } in
         ignore (find_kinds t f.body);
         f)
       functions

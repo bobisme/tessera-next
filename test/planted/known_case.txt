@@ -3,11 +3,6 @@ src/memory.ml
 --       | Let (_, Part (Var v, _, layout), _) when Table.mem made v
 ++       | Let (_, Part (Var v, _, layout), _) when false && Table.mem made v
 
-== known case: two cases have the same word
-src/memory.ml
---           let word = (layout.case lsl 32) + i in
-++           let word = i in
-
 == known case: a copy reads a word of another case
 src/cases.ml
 --     | Part (a, _, layout) when (match
@@ -18,12 +13,32 @@ src/flat.ml
 -- when group w x <> None && Cases.is_of_another_case
 ++ when false && Cases.is_of_another_case
 
-== known case: what stands behind something that never gives a value says of which kind it is
-src/memory.ml
---       if a = None then None else b
-++       b
-
 == known case: what is never reached stays, and asks for words that nobody has
 src/memory.ml
 -- { f with body = fst (reached f.body) }
 ++ { f with body = (ignore reached; f.body) }
+
+== known case: what is never reached stays in the middle of a value in words
+src/memory.ml
+--   | Sure (vs, a) -> let a, gives = reached a in if gives then (Sure (vs, a), true) else (a, false)
+++   | Sure _ when true -> (e, true)
+
+== known case: another name behind reads that go away
+src/memory.ml
+--         | Let (w, x, y) -> Option.map (fun e -> Let (w, x, e)) (unfold y)
+++         | Let (w, x, y) when false -> Option.map (fun e -> Let (w, x, e)) (unfold y)
+
+== known case: two shapes of one value on the same way
+src/memory.ml
+--           | Some (other, _) when other.size <> layout.size || other.refs <> layout.refs ->
+++           | Some (other, _) when false && other.size <> layout.size ->
+
+== known case: whoever knows the case still reads a word of another one
+src/memory.ml
+--           | _ when case <> None && case <> Some (Int64.of_int layout.case) -> t.gone
+++           | _ when false && case <> Some (Int64.of_int layout.case) -> t.gone
+
+== known case: what is never reached stays behind many words
+src/memory.ml
+--       | a, true -> let b, gives = reached b in (Many (vs, a, b), gives))
+++       | a, _ -> (Many (vs, a, b), true))

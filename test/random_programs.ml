@@ -2,6 +2,7 @@
    message.
 
    random_programs SEED COUNT. Each program holds 32 functions; the input says which of them run.
+   random_programs held SEED COUNT: those of holders.ml, about who holds what.
 
    Starting a program is dear when several agents test at once (bn-mgr). So one start runs all functions that end well; the
    evaluator says which ones do. If that goes wrong, each runs by itself, to find the one. With more than 60 programs each function
@@ -1031,6 +1032,10 @@ let program size =
   let main = one ^ "\nmain(input: String) → String ← join(map(words(input), one), \"\\n\")" in
   with_parts head ^ String.concat "\n" lines ^ "\n" ^ main ^ "\n"
 
+let held = Sys.argv.(1) = "held"
+let words = if held then Array.append [| Sys.argv.(0) |] (Array.sub Sys.argv 2 (Array.length Sys.argv - 2)) else Sys.argv
+let program size = if held then Holders.program size else program size
+
 let folder = Leftovers.folder "random"
 
 let setup = Results.setup ()
@@ -1076,7 +1081,7 @@ let one ~quick seed size =
   let base = Filename.concat folder (string_of_int seed) in
   let bad why =
     (* Beside this program in _build, so that it goes away with it. *)
-    let kept = Filename.concat (Sys.getcwd ()) (Printf.sprintf "random-%d.tes" seed) in
+    let kept = Filename.concat (Sys.getcwd ()) (Printf.sprintf "random-%s%d.tes" (if held then "held-" else "") seed) in
     Build.write_file kept text;
     Printf.printf "seed %d: %s\n  the program is in %s\n%!" seed why kept;
     1
@@ -1167,10 +1172,20 @@ let one ~quick seed size =
                   if quick then Results.passed key outcomes;
                   0))
 
+(* A crash of the compiler says which program it was. *)
+let one ~quick seed size =
+  try one ~quick seed size
+  with e ->
+    let kept = Filename.concat (Sys.getcwd ()) (Printf.sprintf "random-%s%d.tes" (if held then "held-" else "") seed) in
+    Random.init seed;
+    Build.write_file kept (program size);
+    Printf.printf "seed %d: the compiler ends with %s\n  the program is in %s\n%!" seed (Printexc.to_string e) kept;
+    1
+
 let () =
-  if Sys.argv.(1) = "text" then (Random.init (int_of_string Sys.argv.(2)); print_string (program 32); exit 0);
+  if words.(1) = "text" then (Random.init (int_of_string words.(2)); print_string (program 32); exit 0);
   let before = Build.cores () in
-  let first = int_of_string Sys.argv.(1) and count = int_of_string Sys.argv.(2) in
+  let first = int_of_string words.(1) and count = int_of_string words.(2) in
   let size = 32 in
   let at_once = 16 in
   let failed = ref 0 and same = ref 0 in
@@ -1185,7 +1200,7 @@ let () =
   for _ = 1 to min count at_once do wait () done;
   Array.iter (fun name -> Sys.remove (Filename.concat folder name)) (Sys.readdir folder);
   Sys.rmdir folder;
-  Printf.printf "random programs: %d of %d agree, %d functions each; %d unchanged, not run again\n" (count - !failed) count size !same;
+  Printf.printf "random programs%s: %d of %d agree, %d functions each; %d unchanged, not run again\n" (if held then " about who holds what" else "") (count - !failed) count size !same;
   let quick = Cost.within_limit "random programs" (float_of_int count /. 5.0) in
   let busy () =
     let t = Unix.times () in
