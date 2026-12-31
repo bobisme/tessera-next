@@ -964,6 +964,12 @@ and runtime t env st targets name es mark =
         | _ -> (st, [])
       in
       Some (match target with Some own -> give st own { i = { nothing with h = has_none }; parts = item; below = nothing } | None -> st)
+  | "task_all", _ ->
+      (* It calls the function many times, with others in between. What that one does stands with it. *)
+      let holder = Unclear "what several calls have made" in
+      makes Whatever [];
+      List.iter (fun about -> note t env st about name Held ~why:"called" mark [ (holder, false) ]) [ Copies; Again ];
+      Some (unknown_call st targets given holder Any)
   | "Array_withRoom", _ -> makes Whatever []; finish st (of_holders has_none)
   | ("fs_entries" | "cli_args" | "env_values" | "process_heldBack"), _ -> makes Whatever []; finish st { (of_holders [ (Empty, false) ]) with parts = [ (items, a_text) ] }
   | ( ("Array_join" | "String_byteSlice" | "String_from" | "Rune_text" | "I64_text" | "F64_text" | "F64_formatFixed" | "readInput" | "String_upper" | "String_lower" | "fs_loaded" | "fs_open" | "fs_line"

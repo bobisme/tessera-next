@@ -625,7 +625,7 @@ test "lines are counted"
     comes to its end first. If it stops, it is not called again, and the others still are, with `Err(Failed)`.
   - Whatever stops the program decides how it ends: after a mistake with 101 as always, also if a signal comes during the releases or if a release stops after a signal.
   - A program of `std.process` that began in there and still runs ends too, with what it has started: first SIGTERM, then after at most a second SIGKILL. What stays: a process with a session of
-    its own, as a daemon has, one that a program left behind which had ended before, and what those have started that were more than 256 at once. In a bracket these programs have no terminal, so they cannot ask there for a password.
+    its own, as a daemon has, one that a program left behind which had ended before, and what those have started that were more than 4,096 at once. In a bracket these programs have no terminal, so they cannot ask there for a password.
   - Nothing is released after SIGKILL, after any other signal such as Ctrl-\ (SIGQUIT), or if the power fails. So the next run should cope with what is left behind.
 
 ```tessera
@@ -639,6 +639,22 @@ inFolder(path: String, work: String → a) → a
 test "the folder is gone"
   assert inFolder("copy", path ↦ std.fs.list(path)) = Ok([])
   assert std.fs.info("copy") = Ok(None)
+```
+
+- To wait for several programs at the same time: `std.task.mapConcurrent(items, limit, f)` gives the same array as `map(items, f)`, while at most
+  `limit` of the calls are under way. An `Err` is an answer like any other, and the others go on; `tryMap(answers, one ↦ one)` gives the first one, or all values.
+  - The calls take turns in one thread, so a calculation gets no faster. **One gives way to another only while it waits for a program of `std.process`.
+    That is a promise:** it never does so for a file, for what is printed or in a calculation. So reading a file and then writing it stays together, with nothing in between.
+  - A mistake that stops the program cancels the other calls, and their brackets are released, with `Err(Canceled)`. The message is that of the first item that stops, as with `map`: so the
+    calls for items in front of it still go on to their end, and only those behind it end at once. Ctrl-C cancels all of them.
+  - Each program under way takes two open files, and many systems allow 1,024. With more, `std.process.run` answers with an `Err`: so a `limit` of a few hundred is the most.
+  - A release can wait too, and others go on meanwhile. A call has 64 MB for calls in calls, not 1 GB as `main` has.
+
+```tessera
+## What each of the folders has changed, eight at a time.
+changes(folders: Array String) → Array (Result String std.process.Error)
+  uses process
+  ← std.task.mapConcurrent(folders, 8, folder ↦ std.process.run("git", ["-C", folder, "status", "--short"]))
 ```
 
 ## Arrays of numbers

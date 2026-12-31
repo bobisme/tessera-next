@@ -34,8 +34,8 @@ let at_edge base ~every =
           let o = run kind n in
           let ends = o.code = 101 || (o.code = 0 && kind <> "a stop") || (kind = "a signal" && o.code = 1000 + abs Sys.sigint) in
           if not (ends && count "a" o = 1 && count "b" o = 1 && (count "c" o = 1 || (count "c" o = 0 && not (Shown.contains o.out "body c"))) && not (Shown.contains o.err "mistake in the compiler")) then wrong := Printf.sprintf "%s, %d calls before the last: %s" kind (last - n) (show o) :: !wrong;
-          (* Where it just no longer fits, few calls decide. *)
-          go (n + if n >= last - 4 then 3 else every))
+          (* Where it just no longer fits, few calls decide; whether a bracket still finds room there, a single one. *)
+          go (if n < last - 5 then min (n + every) (last - 5) else n + if kind = "a bracket" && n < last + 3 then 1 else 3))
       in
       go (last - 110))
     edges;

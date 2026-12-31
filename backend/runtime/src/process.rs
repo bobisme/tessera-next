@@ -3,12 +3,12 @@
 //! Whoever lets go of the reader ends the program too. src/process.ml is the same for the evaluator.
 
 use crate::files::{errno, name_of};
-use crate::{WORDS, Word, items, refused, task, tes_array, text_of, write_all};
+use crate::{WORDS, Word, items, refused, task, tasks, tes_array, text_of, write_all};
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::ffi::{CStr, c_char};
 use core::ptr;
-use core::sync::atomic::{AtomicI32, AtomicUsize, Ordering::SeqCst};
+use core::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering::SeqCst};
 
 pub(crate) struct Child {
     /// 0: it has ended, and nobody has to wait for it any more.
@@ -21,62 +21,96 @@ pub(crate) struct Child {
     code: Word,
     /// So many of the names in READ were read before it began.
     read: usize,
-    /// Its place in BOUND, if a bracket was open when it began.
+    /// Its place in BOUND, if it began in a bracket or a task.
     bound: Option<usize>,
 }
 
-/// The programs that began while a bracket was open, each with the number of the brackets around it. Each has a group of its own: so Ctrl-C reaches only us, and we reach what
-/// it has started. A handler reads this at any moment, so it never moves. 0: a free place. If all are taken, the next program is as one without a bracket.
-static BOUND: [(AtomicI32, AtomicUsize); 256] = [const { (AtomicI32::new(0), AtomicUsize::new(0)) }; 256];
+/// A program that has to end if what began it is canceled.
+struct Bound {
+    /// 0: a free place.
+    number: AtomicI32,
+    /// The task that began it, and how many brackets were open there.
+    task: AtomicUsize,
+    depth: AtomicUsize,
+    /// With a bracket open around it, it has a session of its own: so Ctrl-C reaches only us, and we reach what it has started. A bracket of another task does not count: with
+    /// the last bracket we stop to listen, and then nobody would end what is in that session.
+    has_group: AtomicBool,
+}
 
-unsafe fn signal_group(number: i32, signal: i32) {
-    unsafe { libc::kill(-number, signal) };
+/// Those that began in a bracket or in a task. A handler reads this at any moment, so it never moves. If all are taken, the next program is as one without a bracket.
+static BOUND: [Bound; 4096] = [const { Bound { number: AtomicI32::new(0), task: AtomicUsize::new(0), depth: AtomicUsize::new(0), has_group: AtomicBool::new(false) } }; 4096];
+
+/// Behind so many places nobody has ever been.
+static USED: AtomicUsize = AtomicUsize::new(0);
+
+fn bound() -> &'static [Bound] {
+    &BOUND[..USED.load(SeqCst)]
+}
+
+impl Bound {
+    unsafe fn signal(&self, signal: i32) {
+        let number = self.number.load(SeqCst);
+        if number > 0 {
+            unsafe { libc::kill(if self.has_group.load(SeqCst) { -number } else { number }, signal) };
+        }
+    }
 }
 
 /// The program ends at once: called by a handler.
 pub(crate) unsafe fn kill_groups() {
-    for (number, _) in &BOUND {
-        let number = number.load(SeqCst);
-        if number > 0 {
-            unsafe { signal_group(number, libc::SIGKILL) }
-        }
+    for one in bound() {
+        unsafe { one.signal(libc::SIGKILL) }
     }
 }
 
 /// A bracket is over. What began in it and still runs belongs to the ones around it.
 pub(crate) fn move_out(depth: usize) {
-    for (_, own) in &BOUND {
-        own.fetch_min(depth, SeqCst);
+    for one in bound() {
+        if one.task.load(SeqCst) == tasks::current() {
+            one.depth.fetch_min(depth, SeqCst);
+        }
     }
 }
 
-/// Ends all that began with at least so many brackets open. They get a second together to do it by themselves.
-pub(crate) unsafe fn end_all(depth: usize) {
+/// The same for all that this task has begun.
+pub(crate) fn hand_over(task: usize, to: usize, depth: usize) {
+    for one in bound() {
+        if one.number.load(SeqCst) > 0 && one.task.load(SeqCst) == task {
+            one.depth.store(depth, SeqCst);
+            one.task.store(to, SeqCst);
+        }
+    }
+}
+
+/// Ends those of which this is true, by how many brackets were open and the task. They get a second together to do it by themselves.
+pub(crate) unsafe fn end_those(is_meant: impl Fn(usize, usize) -> bool) {
     unsafe {
-        let is_meant = |own: &AtomicUsize| own.load(SeqCst) >= depth;
-        for (number, own) in &BOUND {
-            if number.load(SeqCst) > 0 && is_meant(own) {
-                signal_group(number.load(SeqCst), libc::SIGTERM)
+        let is_meant = |one: &Bound| one.number.load(SeqCst) > 0 && is_meant(one.depth.load(SeqCst), one.task.load(SeqCst));
+        for one in bound() {
+            if is_meant(one) {
+                one.signal(libc::SIGTERM)
             }
         }
         let mut left = 1000;
-        for (place, own) in &BOUND {
-            let number = place.load(SeqCst);
-            if number == 0 || !is_meant(own) {
+        for one in bound() {
+            if !is_meant(one) {
                 continue;
             }
-            let mut has_ended = wait(number, libc::WNOHANG).is_some();
+            let number = one.number.load(SeqCst);
+            let mut has_ended = wait_quietly(number, libc::WNOHANG).is_some();
             while left > 0 && !has_ended {
                 libc::usleep(1000);
                 left -= 1;
-                has_ended = wait(number, libc::WNOHANG).is_some();
+                has_ended = wait_quietly(number, libc::WNOHANG).is_some();
             }
-            // Others in the group may still be there.
-            signal_group(number, libc::SIGKILL);
+            // Others in the group may still be there. Without a group, this number can belong to somebody else by now.
+            if !has_ended || one.has_group.load(SeqCst) {
+                one.signal(libc::SIGKILL);
+            }
             if !has_ended {
-                wait(number, 0);
+                wait_quietly(number, 0);
             }
-            place.store(0, SeqCst);
+            one.number.store(0, SeqCst);
         }
     }
 }
@@ -157,7 +191,7 @@ unsafe fn close(files: &[i32]) {
 }
 
 /// Only what is allowed between fork and execve.
-unsafe fn become_it(words: &[*mut c_char], variables: &[*mut c_char], output: i32, errors: i32, parent: i32, before: Option<&libc::sigset_t>) {
+unsafe fn become_it(words: &[*mut c_char], variables: &[*mut c_char], output: i32, errors: i32, parent: i32, before: Option<&libc::sigset_t>, has_group: bool) {
     unsafe {
         // It ends when we are killed. Whoever ended before this line is not the parent any more.
         libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
@@ -166,7 +200,9 @@ unsafe fn become_it(words: &[*mut c_char], variables: &[*mut c_char], output: i3
         }
         if let Some(before) = before {
             // Also without the terminal: a group in the background that asks there for a password would be halted, and nobody would hear of it.
-            libc::setsid();
+            if has_group {
+                libc::setsid();
+            }
             // Our handlers would swallow what comes before execve.
             for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP, libc::SIGALRM] {
                 let mut action: libc::sigaction = core::mem::zeroed();
@@ -231,7 +267,8 @@ unsafe fn started(words: &[*mut c_char]) -> Result<(i32, Child), Word> {
         // If whoever started this program ignores it, nobody hears how a program ended.
         libc::signal(libc::SIGCHLD, libc::SIG_DFL);
         let parent = libc::getpid();
-        let bound = if task::depth() == 0 { None } else { BOUND.iter().position(|(number, _)| number.load(SeqCst) == 0) };
+        let has_group = tasks::is_in_bracket();
+        let bound = if has_group || tasks::are_several() { BOUND.iter().position(|one| one.number.load(SeqCst) == 0) } else { None };
         // No signal ends this program between the start of the other one and the place where we find it again.
         let (mut all, mut before): (libc::sigset_t, libc::sigset_t) = core::mem::zeroed();
         if bound.is_some() {
@@ -240,7 +277,7 @@ unsafe fn started(words: &[*mut c_char]) -> Result<(i32, Child), Word> {
         }
         let number = libc::fork();
         if number == 0 {
-            become_it(words, &given, output[1], errors[1], parent, bound.map(|_| &before));
+            become_it(words, &given, output[1], errors[1], parent, bound.map(|_| &before), has_group);
             let error = errno();
             libc::write(wrong[1], (&raw const error).cast(), 4);
             libc::_exit(127)
@@ -253,15 +290,19 @@ unsafe fn started(words: &[*mut c_char]) -> Result<(i32, Child), Word> {
         libc::close(wrong[0]);
         if let Some(place) = bound {
             if error == 0 {
-                BOUND[place].1.store(task::depth(), SeqCst);
-                BOUND[place].0.store(number, SeqCst);
+                let one = &BOUND[place];
+                USED.fetch_max(place + 1, SeqCst);
+                one.depth.store(task::open().len(), SeqCst);
+                one.task.store(tasks::current(), SeqCst);
+                one.has_group.store(has_group, SeqCst);
+                one.number.store(number, SeqCst);
             }
             libc::pthread_sigmask(libc::SIG_SETMASK, &before, ptr::null_mut());
         }
         if error != 0 {
             close(&[output[0], errors[0]]);
             if number > 0 {
-                wait(number, 0);
+                wait_quietly(number, 0);
             }
             *libc::__errno_location() = error;
             return Err(refused());
@@ -274,24 +315,39 @@ unsafe fn started(words: &[*mut c_char]) -> Result<(i32, Child), Word> {
 /// No status of a program: how it ended is lost.
 const LOST: i32 = -1;
 
-/// How it ended, or None if it still runs.
-unsafe fn wait(number: i32, how: i32) -> Option<i32> {
+/// How it ended, or None if it still runs. `is_quiet`: nobody may be canceled here, since something is half done.
+unsafe fn wait_as(number: i32, how: i32, is_quiet: bool) -> Option<i32> {
     unsafe {
         let mut status = 0;
         loop {
             let found = libc::waitpid(number, &mut status, how);
+            // Whoever is canceled must not leave a number behind that may be somebody else's: so nobody looks after this.
             if found == number { return Some(status) }
+            if found < 0 && errno() != libc::EINTR { return Some(LOST) }
+            if !is_quiet {
+                task::look();
+            }
             if found == 0 { return None }
-            if errno() != libc::EINTR { return Some(LOST) }
-            task::look();
         }
     }
+}
+
+unsafe fn wait(number: i32, how: i32) -> Option<i32> {
+    unsafe { wait_as(number, how, false) }
+}
+
+unsafe fn wait_quietly(number: i32, how: i32) -> Option<i32> {
+    unsafe { wait_as(number, how, true) }
 }
 
 /// Is one of them ready? The first can be -1. With `most` milliseconds, or -1 for as long as it takes.
 unsafe fn ready(output: i32, errors: i32, most: i32) -> (bool, bool) {
     unsafe {
         let mut both = [output, errors].map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 });
+        if tasks::are_several() {
+            tasks::wait_for(&mut both, most);
+            return (both[0].revents != 0, both[1].revents != 0);
+        }
         while libc::poll(both.as_mut_ptr(), 2, most) < 0 {
             if errno() != libc::EINTR { return (true, false) }
             task::look();
@@ -305,12 +361,17 @@ impl Child {
     fn forget(&mut self) {
         self.number = 0;
         if let Some(place) = self.bound.take() {
-            BOUND[place].0.store(0, SeqCst);
+            BOUND[place].number.store(0, SeqCst);
         }
     }
 
     unsafe fn signal(&self, signal: i32) {
-        unsafe { if self.bound.is_some() { signal_group(self.number, signal) } else { libc::kill(self.number, signal); } }
+        unsafe {
+            match self.bound {
+                Some(place) => BOUND[place].signal(signal),
+                None => _ = libc::kill(self.number, signal),
+            }
+        }
     }
 
     /// Takes what there is, without waiting.
@@ -345,7 +406,7 @@ impl Child {
     pub(crate) unsafe fn read(&mut self, output: i32, to: *mut u8, most: usize) -> isize {
         unsafe {
             loop {
-                let (first, second) = if self.errors < 0 { (true, false) } else { ready(output, self.errors, -1) };
+                let (first, second) = if self.errors < 0 && !tasks::are_several() { (true, false) } else { ready(output, self.errors, -1) };
                 if second {
                     self.hear();
                 }
@@ -360,11 +421,15 @@ impl Child {
     pub(crate) unsafe fn finish(&mut self) -> Word {
         unsafe {
             // Something that it started can go on and keep the pipe open: nobody waits for that.
+            let mut pause = 1;
             let status = loop {
-                if self.errors >= 0 && ready(-1, self.errors, 10).1 {
+                let has_others = tasks::are_several();
+                if let Some(status) = wait(self.number, if self.errors < 0 && !has_others { 0 } else { libc::WNOHANG }) { break status }
+                // Its pipes mostly close right before it ends.
+                if (self.errors >= 0 || has_others) && ready(-1, self.errors, if self.errors < 0 { pause } else { 10 }).1 {
                     self.hear();
                 }
-                if let Some(status) = wait(self.number, if self.errors < 0 { 0 } else { libc::WNOHANG }) { break status }
+                pause = (2 * pause).min(50);
             };
             if self.errors >= 0 {
                 self.hear();
@@ -405,16 +470,16 @@ impl Child {
                 return;
             }
             close(&[core::mem::replace(&mut self.errors, -1)]);
-            if wait(self.number, libc::WNOHANG).is_none() {
+            if wait_quietly(self.number, libc::WNOHANG).is_none() {
                 self.signal(libc::SIGTERM);
                 let mut left = 1000;
-                while left > 0 && wait(self.number, libc::WNOHANG).is_none() {
+                while left > 0 && wait_quietly(self.number, libc::WNOHANG).is_none() {
                     libc::usleep(1000);
                     left -= 1;
                 }
                 if left == 0 {
                     self.signal(libc::SIGKILL);
-                    wait(self.number, 0);
+                    wait_quietly(self.number, 0);
                 }
             }
             self.forget();

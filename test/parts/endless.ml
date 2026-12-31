@@ -53,10 +53,11 @@ let growing () =
   let tuple n x = "(" ^ String.concat ", " (List.init n (fun _ -> x)) ^ ")" in
   let ten x = tuple 10 x in
   let f call = "f(x: a, n: I64) → I64 ← if n = 0 then 0 else " ^ call ^ "\n" in
-  (* 8,191 parts, 12 deep. *)
+  (* 511 parts, 8 deep. With as many as usual, these cases cost sixteen times as much; `without_end` has two with the usual limit. *)
   let twice = "twice(x: a) → (a, a) ← (x, x)\n" in
   let rec v n = if n = 0 then "1" else "twice(" ^ v (n - 1) ^ ")" in
-  let v = v 12 in
+  let v = v 8 in
+  let usual = !Types.most_parts in
   let last = "end(xs: Array a, i: I64) → a ← if i = length(xs) - 1 then xs[i] else end(xs, i + 1)\n" in
   let cases =
     [
@@ -68,7 +69,7 @@ let growing () =
       ("through a function type", "f(g: a → I64, x: a, n: I64) → I64 ← if n = 0 then g(x) else f(p ↦ g(p.0), (x, x), n - 1)\n", "f(k ↦ k, 1, 3)", "f: without end");
       ("through a local function", "f(x: a, n: I64) → I64 ←\n  g(k: I64) → I64 ← f([x], k)\n  if n = 0 then 0 else g(n - 1)\n", "f(1, 3)", "f: without end");
       (* 4 GB, when a type could have a million parts. *)
-      ("two by 30", f ("g(" ^ tuple 30 "x" ^ ", n - 1)") ^ "g(x: a, n: I64) → I64 ← if n = 0 then 1 else f(" ^ tuple 30 "x" ^ ", n - 1)\n", "f(1, 3)", "f: without end");
+      ("two by 23", f ("g(" ^ tuple 23 "x" ^ ", n - 1)") ^ "g(x: a, n: I64) → I64 ← if n = 0 then 1 else f(" ^ tuple 23 "x" ^ ", n - 1)\n", "f(1, 3)", "f: without end");
       ("large, calls itself, six types", last ^ twice, "length([end([1], 0)]) + length(end([[1.5]], 0)) + length([end([true], 0)]) + length(end([\"a\"], 0)) + length(end([[1]], 0)) + length([end([" ^ v ^ "], 0)])", "end: too large");
       (* What gets larger is not what comes back. *)
       ("large, wrapped and dropped", twice ^ "f(x: a, n: I64) → I64 ← if n = 0 then 0 else g([x], n - 1)\ng(y: b, n: I64) → I64 ← if n = 0 then 0 else f(n, n - 1)\n", "f(" ^ v ^ ", 3)", "f: too large");
@@ -82,6 +83,7 @@ let growing () =
   let has what text = match Str.search_forward (Str.regexp_string what) text 0 with _ -> true | exception Not_found -> false in
   List.iter
     (fun (name, code, call, wanted) ->
+      Types.most_parts := if String.starts_with ~prefix:"large" name then 500 else usual;
       let text = code ^ "test \"a\"\n  assert " ^ call ^ " = 0\n" in
       let got =
         match mistakes "p.tes" text with
@@ -94,6 +96,7 @@ let growing () =
                 List.hd (String.split_on_char ' ' why) ^ ": " ^ kind)
       in
       check ("types that grow: " ^ name) ~got ~wanted)
-    cases
+    cases;
+  Types.most_parts := usual
 
 let () = part __FILE__ ~side:"stops" (fun () -> without_end (); growing ())

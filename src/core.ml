@@ -156,6 +156,7 @@ let runtime = function
   | "Array_push" -> ([ true; true ], Ref)
   | "Array_append" -> ([ true; false ], Ref)
   | "task_enter" -> ([ true ], Raw)
+  | "task_all" -> ([ true; false; false ], Ref)
   | "Array_slice" -> ([ true; false; false ], Ref)
   | "Array_sortInPlace" -> ([ true; false ], Ref)
   | "Array_sortByKeys" -> ([ true; false; false ], Ref)

@@ -1,0 +1,152 @@
+== more calls than the limit are under way
+backend/runtime/src/tasks.rs
+--                         if group.stop.is_none() && group.next < group.count && group.running < group.limit {
+++                         if group.stop.is_none() && group.next < group.count && group.running <= group.limit {
+
+== an answer stands with another item
+backend/runtime/src/tasks.rs
+--             *(*group.answers.add(1) as *mut Word).add(item) = answer;
+++             *(*group.answers.add(1) as *mut Word).add(group.count - 1 - item) = answer;
+
+== a function that is called several times is given back after the first call
+backend/runtime/src/tasks.rs
+--             memory::dup(work);
+--             let answer = call(work, item as Word);
+++             let answer = call(work, item as Word);
+
+== the last stop wins, not the first item
+backend/runtime/src/tasks.rs
+--         if group.stop.as_ref().is_none_or(|stop| item < stop.item) {
+++         if group.stop.as_ref().is_none_or(|stop| item > stop.item) {
+
+== a stop cancels those in front of it too
+backend/runtime/src/tasks.rs
+--             if group(parent).stop.as_ref().is_some_and(|stop| stop.item <= item) {
+++             if group(parent).stop.as_ref().is_some_and(|_| true) {
+
+== a stop cancels nobody
+backend/runtime/src/tasks.rs
+--             if group(parent).stop.as_ref().is_some_and(|stop| stop.item <= item) {
+++             if group(parent).stop.as_ref().is_some_and(|stop| stop.item == item) {
+
+== a stop does not reach the groups inside of those that it cancels
+backend/runtime/src/tasks.rs
+--             one = parent;
+--         }
+--         false
+++             one = 0;
+++         }
+++         false
+
+== a stop in a group also cancels a release that has begun
+backend/runtime/src/tasks.rs
+--         while HAS_STOP && one != 0 && !brackets(one).iter().any(|bracket| bracket.releasing) {
+++         while HAS_STOP && one != 0 {
+
+== a signal cancels a task in the middle of a release
+backend/runtime/src/tasks.rs
+--         if SIGNAL.load(SeqCst) != 0 && releasing(task) == 0 {
+++         if SIGNAL.load(SeqCst) != 0 {
+
+== a new task does not know that it stands in a release
+backend/runtime/src/tasks.rs
+--         *task = Task { memory: task.memory, state: State::New, releasing, ..task_of(parent, item) };
+++         *task = Task { memory: task.memory, state: State::New, ..task_of(parent, item) };
+
+== the brackets of the inner tasks are released last
+backend/runtime/src/tasks.rs
+--         *open() = all;
+--         core::mem::forget(core::mem::take(tasks()));
+++         all.reverse();
+++         *open() = all;
+++         core::mem::forget(core::mem::take(tasks()));
+
+== a canceled task says Failed
+backend/runtime/src/tasks.rs
+--                 all.extend(brackets(task).drain(..).map(|bracket| Bracket { is_canceled: is_canceled || bracket.is_canceled, ..bracket }));
+++                 all.extend(brackets(task).drain(..).map(|bracket| Bracket { is_canceled: false, ..bracket }));
+
+== a task that stops says Canceled
+backend/runtime/src/tasks.rs
+--                 let is_canceled = task != 0 && tasks()[task].state != State::Stopped;
+++                 let is_canceled = task != 0;
+
+== the brackets of other tasks are forgotten at the end
+backend/runtime/src/tasks.rs
+--         add(0, &mut all);
+--         process::end_those(|_, task| task != 0);
+++         all.append(brackets(0));
+++         process::end_those(|_, task| task != 0);
+
+== the same task always comes first
+backend/runtime/src/tasks.rs
+--                     TURN = number;
+--                     return number;
+++                     return number;
+
+== the stack of the task before counts as that of the next one
+backend/runtime/src/tasks.rs
+--             STACK = task.stack;
+--             HAS_RESERVE.store(task.has_reserve, SeqCst);
+++             HAS_RESERVE.store(task.has_reserve, SeqCst);
+
+== the brackets stay with the wrong task
+backend/runtime/src/tasks.rs
+--             *open() = core::mem::take(&mut task.brackets);
+--             NOW = next;
+++             NOW = next;
+
+== the programs of a canceled task go on
+backend/runtime/src/tasks.rs
+--     unsafe { process::end_those(|_, task| task != 0 && task < tasks().len() && (tasks()[task].state == State::Stopped || is_canceled(task))) }
+++     unsafe { process::end_those(|_, task| task != 0 && task < tasks().len() && (tasks()[task].state == State::Stopped)) }
+
+== a task that has waited does not look whether it is canceled
+backend/runtime/src/task.rs
+--             if tasks::is_over() {
+--                 tasks::leave()
+--             }
+--             return;
+++             return;
+
+== a full stack in a task without a bracket ends the program
+backend/runtime/src/task.rs
+--         if (depth() == 0 && tasks::current() == 0) || !open_reserve() {
+++         if depth() == 0 || !open_reserve() {
+
+== a signal does not interrupt the wait for a program that has closed its output
+backend/runtime/src/process.rs
+--             if !is_quiet {
+--                 task::look();
+--             }
+--             if found == 0 { return None }
+++             if found == 0 { return None }
+
+== a program that has only closed its errors stops all other tasks
+backend/runtime/src/process.rs
+--                 let (first, second) = if self.errors < 0 && !tasks::are_several() { (true, false) } else { ready(output, self.errors, -1) };
+++                 let (first, second) = if self.errors < 0 { (true, false) } else { ready(output, self.errors, -1) };
+
+== one task that waits for the end of its program stops all others
+backend/runtime/src/process.rs
+--                 if let Some(status) = wait(self.number, if self.errors < 0 && !has_others { 0 } else { libc::WNOHANG }) { break status }
+++                 if let Some(status) = wait(self.number, if self.errors < 0 { 0 } else { libc::WNOHANG }) { break status }
+
+== a line belongs to whoever has read last
+backend/runtime/src/streams.rs
+--                 LINE = line;
+--                 end(reader, last);
+++                 end(reader, last);
+
+== a bracket of another task takes a program out of our session
+backend/runtime/src/process.rs
+--         let has_group = tasks::is_in_bracket();
+++         let has_group = task::depth() > 0;
+
+== a program in a task inside of a bracket stays in our session
+backend/runtime/src/tasks.rs
+--         while one != 0 && brackets(one).is_empty() {
+--             one = tasks()[one].parent;
+--         }
+--         !brackets(one).is_empty()
+++         !brackets(one).is_empty()

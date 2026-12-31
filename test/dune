@@ -1,6 +1,6 @@
 (executables
- (names dump_items random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls count_dropped proven_says steady_says one_value_says always_ends count_made made_same explained measured formatted disks_say brackets_say code_says)
- (modules dump_items random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls count_dropped proven_says steady_says one_value_says always_ends count_made made_same explained measured formatted disks_say brackets_say code_says)
+ (names dump_items random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls count_dropped proven_says steady_says one_value_says always_ends count_made made_same explained measured formatted disks_say brackets_say tasks_say code_says)
+ (modules dump_items random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls count_dropped proven_says steady_says one_value_says always_ends count_made made_same explained measured formatted disks_say brackets_say tasks_say code_says)
  (libraries tessera tools unix str))
 
 (executable
@@ -12,7 +12,7 @@
 (library
  (name tools)
  (wrapped false)
- (modules :standard \ suite dump_items random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls count_dropped proven_says steady_says one_value_says always_ends count_made made_same explained measured formatted disks_say brackets_say code_says)
+ (modules :standard \ suite dump_items random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls count_dropped proven_says steady_says one_value_says always_ends count_made made_same explained measured formatted disks_say brackets_say tasks_say code_says)
  (libraries tessera unix str)
  (foreign_stubs
   (language c)
@@ -56,6 +56,8 @@
   outside.txt
   process.txt
   bracket.txt
+  tasks.tes
+  tasks.txt
   process_dear.txt
   both_disks.txt
   both_disks.ml

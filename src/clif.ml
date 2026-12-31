@@ -537,12 +537,14 @@ let rec emit s env ~last e =
           ignore (runtime s "stop" vs);
           line s [ "trap user1" ];
           None)
-  | Runtime ("task_enter", es, _) ->
+  | Runtime ((("task_enter" | "task_all") as name), es, mark) ->
       all es (fun vs ->
+          note_refs s "kept" es vs;
+          at_site s name mark 0;
           let i = function_number s.n "local" the_release in
           let release = declare s "fn" ("local " ^ the_release) (fun () -> String.concat "" [ "colocated u0:"; string_of_int i; " "; signature s 2 "system_v" ]) in
           let release = compute s [ "func_addr.i64 "; release ] in
-          give (runtime s "task_enter" (vs @ [ the_signal s; release ])))
+          give (runtime s name (vs @ [ the_signal s; release ])))
   | Runtime (name, es, mark) ->
       all es (fun vs ->
           if snd (Core.runtime name) = Ref || fst (Core.runtime name) <> [] then (
@@ -891,7 +893,7 @@ let program ?counting (functions, kinds) =
   in
   Option.iter (fun counting -> List.iter (note_function counting) functions) counting;
   List.iter (fun (f : Core.func) -> Hashtbl.replace n.sizes f.name (List.length f.params, f.results)) functions;
-  n.has_brackets <- List.exists (fun (f : Core.func) -> mentions (function Runtime ("task_enter", _, _) -> true | _ -> false) f.body) functions;
+  n.has_brackets <- List.exists (fun (f : Core.func) -> mentions (function Runtime (("task_enter" | "task_all"), _, _) -> true | _ -> false) f.body) functions;
   let code = Out.create 65536 in
   List.iter (func n code) functions;
   if n.has_brackets then Out.add code (release_code (function_number n "local" the_release));

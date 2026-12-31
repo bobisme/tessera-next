@@ -1,10 +1,10 @@
 # Tasks and cancellation: what the first Tessera worked out
 
-**Built here: `std.task.bracket` with the signals, for a program with one task (2026-12-30, see below). Nothing else.** For the rest start with this page, not from zero: the first compiler
+**Built here: `std.task.bracket` with the signals, and `std.task.mapConcurrent` (2026-12-30, see below). Nothing else.** For the rest start with this page, not from zero: the first compiler
 (`~/src/tessera`) spent a week on it, and its last part never landed. Written on 2026-12-29.
 
 What is marked **Bob** was decided by him, for the first compiler. The rest is a proposal that held up there. The guide promises only
-`task.bracket` so far, and calls `std.task` experimental. What a program can see goes into `guide/WRITING.md` first, and Bob decides it.
+these two so far, and calls `std.task` experimental. What a program can see goes into `guide/WRITING.md` first, and Bob decides it.
 
 ## What has to hold
 
@@ -84,6 +84,25 @@ guarantees were written down, and the rules were checked against them. (In the o
 
 Checked: `./check brackets SEED COUNT [EVERY]` compares random programs with a model in which a stop and a signal are exceptions (`test/bracket_model.ml`), and sends a signal behind each EVERYth
 instruction. Mistakes to plant: `test/planted/brackets.txt`.
+
+## How `std.task.mapConcurrent` is built (2026-12-30)
+
+`backend/runtime/src/tasks.rs`. The evaluator calls one item after the other, which is allowed: only what is printed meanwhile comes in another order.
+
+- **Agreed with Bob, 2026-12-30:** a task gives way where it waits for another program, and never for a file. An `Err` is a value. Only a stop or a signal cancels.
+- **A stack for each running call,** 64 MB of addresses, used again for the next item. Changing from one to the other saves six registers. A program without tasks has the same machine code as before; its
+  runtime asks at each wait whether there are others.
+- **One place gives way:** `wait_for`. It polls the files of all tasks, and begins behind the one that had the last turn, so none starves.
+- **Nobody takes a task apart.** A stop and a signal both end the program, so a canceled task is just not continued. At the end `gather` puts the open brackets of all tasks into one list, those of a
+  task behind those of its caller, and from there it is a program with one task. This differs from the rules above, where a canceled task releases at once: a deadline needs that, and there are none yet.
+  The programs of a canceled task do end at once.
+- **The first stop in the order of the items wins,** as with `map`, whatever the times are. So the items in front of it go on until they end or stop too, and those behind it are canceled. That can take
+  as long as they need: whoever waits for a program that never ends in front of a mistake does not hear of it before Ctrl-C.
+- **What a wait leaves behind for the next call** (the line of a stream, the code and the errors of a program) is one word for all tasks. No task may give way between writing and reading it.
+- **Not built:** `sleep`, deadlines, scopes, messages, tasks with a stack smaller than 64 MB. Closing a stream early waits up to a second for its program, and all others wait too.
+
+Checked: `./check tasks SEED COUNT [MOMENTS]` runs random programs (`test/tasks_model.ml`) several times and compares with the evaluator what they answer, or which stop they report. Each bracket has to be
+released once, the inner ones first, and never more than `limit` calls may be under way. Then a signal comes at MOMENTS places. Mistakes to plant: `test/planted/tasks.txt`.
 
 ## What went wrong there
 

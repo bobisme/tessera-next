@@ -1,0 +1,253 @@
+# std.task.mapConcurrent: what comes when. The first word says which case runs, the second is an empty folder; tasks.txt has the answers. More of them: ./check tasks.
+
+say(text: String) → Unit
+  uses stdout
+  ← must(std.io.print(text))
+
+sh(text: String) → Result String std.process.Error
+  uses process
+  ← std.process.run("sh", ["-c", text])
+
+## For something short.
+wait() → Unit
+  uses process
+  ← must(map(sh("true"), _ ↦ ()))
+
+## A folder of its own for each run. Nothing here depends on how long something takes: what comes later waits for a file there.
+place() → String
+  uses args
+  ← std.cli.args()[1]
+
+mark(name: String) → Unit
+  uses args, fs.write
+  ← must(std.fs.writeText(f"{place()}/{name}", ""))
+
+waiting(name: String) → String
+  uses args
+  ← f"until [ -e '{place()}/{name}' ]; do sleep 0.01; done"
+
+after(name: String) → Unit
+  uses args, process
+  ← must(map(sh(waiting(name)), _ ↦ ()))
+
+## Until somebody cancels it.
+forever() → Unit
+  uses process
+  ← must(map(sh("sleep 20"), _ ↦ ()))
+
+held(name: I64, body: I64 → I64) → I64
+  uses stdout
+  ← std.task.bracket(name, body, (old, outcome) ↦ say(f"release {old}: {outcome}"))
+
+round(n: I64) → I64 ← if n < 0 then n else round(modulo(n + 1, 1000))
+
+deep(n: I64) → I64 ← if n = 0 then 0 else 1 + deep(n - 1)
+
+third(n: I64) → Result I64 String ← if n = 2 then Err("two") else Ok(n × 10)
+
+## The lines of a program, with a wait for another one between them.
+lines(n: I64) → Array String
+  uses process
+  ←
+  own ← std.process.lines("sh", ["-c", f"for i in 1 2 3; do echo {n}.$i; echo wrong {n} >&2; sleep 0.0{n}; done; exit {n}"])
+  seen ← tryFold(own, [], (seen, line) ↦
+    _ ← sh("echo other; echo why >&2")
+    Ok([..seen, line]))
+  match seen
+    Ok(all) → all
+    Err(e) → [f"{e}"]
+
+run(word: String) → String
+  uses args, fs.write, process, stdout
+  ← match word
+    "order" →
+      out ← std.task.mapConcurrent([3, 1, 2], 3, n ↦
+        say(f"begin {n}")
+        if n > 1 then after(f"{n - 1}") else wait()
+        say(f"end {n}")
+        mark(f"{n}")
+        F64.from(n) × 1.5)
+      f"{out}"
+    "limit" →
+      out ← std.task.mapConcurrent(["a", "b", "c"], 1, text ↦
+        say(f"begin {text}")
+        wait()
+        say(f"end {text}")
+        f"{text}{text}")
+      f"{out}"
+    "none" → f"{std.task.mapConcurrent([], 2, third)}"
+    "limit 0" → f"{std.task.mapConcurrent([1], length(std.cli.args()) - 2, third)}"
+    "errors" → f"{std.task.mapConcurrent([1, 2, 3], 2, third)}"
+    "first error" → f"{tryMap(std.task.mapConcurrent([1, 2, 3], 2, third), one ↦ one)}"
+    "codes" →
+      out ← std.task.mapConcurrent([3, 2, 1], 3, n ↦ sh(f"sleep 0.{n}; echo why {n} >&2; exit {n}"))
+      f"{out}"
+    "lines" →
+      out ← std.task.mapConcurrent([1, 2, 3], 3, lines)
+      f"{out}"
+    # 3 stops, 2 ends, 1 stops, 0 ends.
+    "first in order" →
+      out ← std.task.mapConcurrent([0, 1, 2, 3], 4, n ↦ held(n, _ ↦
+        if n < 3 then after(f"{n + 1}") else wait()
+        mark(f"{n}")
+        if n = 1 or n = 3 then [5][n] else n))
+      f"{out}"
+    "inside" →
+      out ← std.task.mapConcurrent([0, 1], 2, n ↦ held(n, _ ↦
+        all ← std.task.mapConcurrent([0, 1], 2, m ↦ held(n × 10 + m, _ ↦
+          if n = 0 and m = 0 then wait() else forever()
+          [5][length(std.cli.args()) + 5]))
+        sum(all)))
+      f"{out}"
+    "in a release" →
+      out ← held(1, _ ↦
+        std.task.bracket(2, _ ↦ [5][length(std.cli.args())], (_, _) ↦
+          out ← std.task.mapConcurrent([2, 1], 2, n ↦
+            if n = 2 then after("1") else wait()
+            say(f"cleans {n}")
+            mark(f"{n}")
+            n)
+          say(f"cleaned {out}")))
+      f"{out}"
+    # The first one goes on behind the stop of the second.
+    "deep" →
+      out ← std.task.mapConcurrent([0, 1, 2], 3, n ↦ held(n, _ ↦
+        match n
+          0 → after("1")
+          1 → wait()
+          _ → forever()
+        mark(f"{n}")
+        deep(if n = 1 then 1_000_000_000 else 10_000)))
+      f"{out}"
+    "deep, without a bracket" →
+      out ← std.task.mapConcurrent([0, 1], 2, n ↦
+        if n = 0 then after("1") else wait()
+        mark(f"{n}")
+        if n = 0 then say("goes on") else ()
+        deep(if n = 1 then 1_000_000_000 else 10_000))
+      f"{out}"
+    # The signal comes while 0 calculates, and nobody waits for its program any more.
+    "a signal in a calculation" →
+      out ← std.task.mapConcurrent([0, 1], 2, n ↦ held(n, _ ↦
+        if n = 1 then forever() else ()
+        _ ← sh(f"me=$PPID; ({waiting("0")}; kill -INT $me) > {place()}/said 2>&1 &")
+        mark("0")
+        round(0)))
+      f"{out}"
+    # 1 stops, 0 goes on, and the release of 2 has begun: that one comes to its end too.
+    "a release goes on" →
+      out ← std.task.mapConcurrent([0, 1, 2], 3, n ↦
+        std.task.bracket(n, _ ↦
+          match n
+            0 → after("released 2")
+            1 → after("release 2")
+            _ → wait()
+          mark(f"{n}")
+          if n = 1 then [5][n] else n, (_, outcome) ↦
+          say(f"release {n}: {outcome}")
+          mark(f"release {n}")
+          if n = 2 then after("1") else wait()
+          say(f"released {n}")
+          mark(f"released {n}")))
+      f"{out}"
+    "a signal in a release" →
+      out ← std.task.mapConcurrent([0, 1], 2, n ↦
+        std.task.bracket(n, _ ↦
+          _ ← if n = 0 then sh(f"{waiting("release 1")}; echo > '{place()}/sent'; kill -INT $PPID; sleep 20") else Ok("")
+          n, (_, outcome) ↦
+          say(f"release {n}: {outcome}")
+          mark(f"release {n}")
+          after("sent")
+          _ ← sh("sleep 0.05")
+          say(f"released {n}")))
+      f"{out}"
+    # Its calls belong to the release, so the signal waits for them.
+    "a signal in calls of a release" →
+      out ← std.task.bracket(1, _ ↦ 2, (_, _) ↦
+        all ← std.task.mapConcurrent([1, 2], 2, n ↦
+          _ ← must(sh(if n = 1 then "kill -INT $PPID" else waiting("1")))
+          wait()
+          say(f"cleaned {n}")
+          mark(f"{n}")
+          n)
+        say(f"{all}"))
+      f"{out}"
+    # 1 stops, and the program of 2 ends at once, though 0 goes on for a while.
+    "at once" →
+      file ← f"'{place()}/2'"
+      out ← std.task.mapConcurrent([0, 1, 2], 3, n ↦
+        match n
+          0 → after("1")
+          1 → after("ready")
+          _ → must(map(sh(f"echo $$ > {file}; echo > '{place()}/ready'; exec sleep 20"), _ ↦ ()))
+        mark("1")
+        if n = 1 then [5][n]
+        else
+          say(must(sh(f"for i in $(seq 300); do kill -0 $(cat {file}) 2>/dev/null || {{ echo gone; break; }}; sleep 0.01; done")))
+          n)
+      f"{out}"
+    # The first two always have something to read, since they take long for each line, and the third one still gets its turn.
+    "turns" →
+      out ← std.task.mapConcurrent([0, 1, 2], 3, n ↦
+        own ← std.process.lines("sh", ["-c", if n < 2 then f"yes & {waiting("2")}; kill $!" else "echo a"])
+        found ← tryFold(own, 0, (sum, line) ↦ Ok(sum + deep(100 × length(line))))
+        say(if n = 2 then "done 2" else "")
+        mark(f"{n}")
+        mark(f"sum {getOr(found, 0)}")
+        n)
+      f"{out}"
+    # Ctrl-C reaches 1 as it reaches this program, since no bracket is open around it. That of 0 does not count.
+    "a bracket elsewhere" →
+      group ← "[ $(cut -d ' ' -f 5 /proc/$$/stat) = $(cut -d ' ' -f 5 /proc/$PPID/stat) ] && echo ours || echo its own"
+      out ← std.task.mapConcurrent([0, 1], 2, n ↦
+        if n = 0 then held(n, _ ↦
+          _ ← map(std.task.mapConcurrent([0], 1, _ ↦ must(sh(group))), text ↦ say(f"inside: {text}"))
+          mark("open")
+          after("1")
+          n)
+        else
+          after("open")
+          say(f"outside: {must(sh(group))}")
+          mark("1")
+          n)
+      f"{out}"
+    # The programs that a canceled one has started have to be gone, also those that these have started: the test looks for them.
+    "signal" →
+      out ← std.task.mapConcurrent([0, 1, 2], 3, n ↦ held(n, _ ↦
+        file ← f"'{place()}/numbers'"
+        _ ← sh(if n = 1 then f"touch {file}; until [ $(wc -l < {file}) = 4 ]; do sleep 0.01; done; kill -INT $PPID; sleep 20"
+          else f"echo $$ >> {file}; sleep 20 & echo $! >> {file}; wait")
+        n))
+      f"{out}"
+    # It has closed its output and goes on. The signal has to interrupt that wait too.
+    "closed" → f"{held(1, _ ↦ length(getOr(sh("exec >&- 2>&-; sleep 0.1; kill -INT $PPID; sleep 20"), "")))}"
+    # Nor may the wait for such a program, or for one that has only closed its errors, stop the others: they have to end first.
+    "closed, and others go on" →
+      out ← std.task.mapConcurrent(["1>&- 2>&-", "2>&-", ""], 3, files ↦
+        if files = "" then
+          _ ← sh("sleep 0.1")
+          mark("others")
+          "others"
+        else f"{sh(f"exec {files}; {waiting("others")}; exit 3")}")
+      f"{out}"
+    # The last line has no end. While the program that wrote it goes on, another task reads a line.
+    "a last line" →
+      out ← std.task.mapConcurrent([0, 1], 2, n ↦
+        if n = 1 then after("0") else ()
+        own ← std.process.lines("sh", ["-c", if n = 0 then f"printf zero; echo > '{place()}/0'; exec >&-; {waiting("1")}" else "sleep 0.1; echo one"])
+        found ← tryFold(own, [], (seen, line) ↦ Ok([..seen, line]))
+        mark(f"{n}")
+        f"{found}")
+      f"{out}"
+    "closed, two" →
+      out ← std.task.mapConcurrent([0, 1], 2, n ↦ held(n, _ ↦
+        length(getOr(sh(if n = 0 then f"exec >&- 2>&-; echo > '{place()}/closed'; sleep 20" else f"{waiting("closed")}; kill -INT $PPID; exec >&- 2>&-; sleep 20"), "")) + n))
+      f"{out}"
+    "many" →
+      out ← std.task.mapConcurrent(0..<200, 30, n ↦ length(must(sh(f"echo {n}"))))
+      f"{sum(out)}"
+    _ → "?"
+
+main() → Unit
+  uses args, fs.write, process, stdout
+  ← say(run(std.cli.args()[0]))

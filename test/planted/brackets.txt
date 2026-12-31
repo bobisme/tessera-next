@@ -10,8 +10,8 @@ backend/runtime/src/task.rs
 
 == a signal during a release is forgotten behind it
 backend/runtime/src/task.rs
---         if open().is_empty() && SIGNAL.load(SeqCst) != 0 {
-++         if open().is_empty() && SIGNAL.load(SeqCst) < 0 {
+--         if depth() == 0 && !tasks::are_several() && SIGNAL.load(SeqCst) != 0 {
+++         if depth() == 0 && !tasks::are_several() && SIGNAL.load(SeqCst) < 0 {
 
 == the outer bracket does not hear of a signal during the release of the inner one
 backend/runtime/src/task.rs
@@ -20,12 +20,12 @@ backend/runtime/src/task.rs
 --     }
 -- }
 -- 
--- unsafe fn end_by_signal() -> ! {
+-- pub(crate) unsafe fn end_by_signal() -> ! {
 ++         0
 ++     }
 ++ }
 ++ 
-++ unsafe fn end_by_signal() -> ! {
+++ pub(crate) unsafe fn end_by_signal() -> ! {
 
 == a second signal ends nothing
 backend/runtime/src/task.rs
@@ -42,8 +42,8 @@ backend/runtime/src/task.rs
 
 == the outcome of a release does not say that it was a signal
 backend/runtime/src/task.rs
---                 run(undo, is_canceled);
-++                 run(undo, 0);
+--             call(undo, is_canceled);
+++             call(undo, 0);
 
 == a signal right before the program waits is seen late
 backend/runtime/src/task.rs
@@ -52,8 +52,8 @@ backend/runtime/src/task.rs
 
 == a program that a canceled one has started goes on
 backend/runtime/src/task.rs
---             process::end_all(open().len());
-++             let _ = process::end_all;
+--             process::end_those(|depth, _| depth >= inside);
+++             process::end_those(|depth, _| depth > inside + 9);
 
 == a stop does not release
 backend/runtime/src/lib.rs
@@ -67,8 +67,8 @@ src/clif.ml
 
 == what the other program has started goes on
 backend/runtime/src/process.rs
---     unsafe { libc::kill(-number, signal) };
-++     unsafe { libc::kill(number, signal) };
+--             unsafe { libc::kill(if self.has_group.load(SeqCst) { -number } else { number }, signal) };
+++             unsafe { libc::kill(number, signal) };
 
 == the evaluator does not release behind a stop
 src/eval.ml
@@ -87,7 +87,7 @@ backend/runtime/src/lib.rs
 
 == a full stack releases nothing
 backend/runtime/src/task.rs
---         if depth() == 0 || !open_reserve() {
+--         if (depth() == 0 && tasks::current() == 0) || !open_reserve() {
 ++         if depth() < 1_000_000 || !open_reserve() {
 
 == a body begins without room for its release

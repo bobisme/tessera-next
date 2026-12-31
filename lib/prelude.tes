@@ -2662,7 +2662,7 @@ pub time.now() → time.Timestamp
 
 # ---- std.task
 
-## Why there is no value. Failed: a mistake in the program stopped it. Canceled: Ctrl-C, or another signal that ends programs.
+## Why there is no value. Failed: a mistake in the program stopped it. Canceled: Ctrl-C, another signal that ends programs, or a mistake in another task.
 pub type task.Ending ← Failed | Canceled
 
 # From here on `undo` runs if the program ends: with true if a signal is why. Until `leave`. `left`: the release that the program has called itself is done.
@@ -2678,6 +2678,14 @@ pub task.bracket(old: a, body: a → b, release: (a, Result b task.Ending) → U
   _ ← release(old, Ok(value))
   _ ← task.left()
   value
+
+# work(i) for each i in 0..<count.
+task.all(work: I64 → Array b, count: I64, limit: I64) → Array (Array b) ← ?
+
+## f of each item, in the order of the items, while at most `limit` of these calls are under way. They take turns, and one gives way only while it waits for another program.
+pub task.mapConcurrent(items: Array a, limit: I64, f: a → b) → Array b
+  requires 1 ≤ limit
+  ← map(task.all(i ↦ [f(items[i])], length(items), limit), one ↦ one[0])
 
 # ---- std.env
 

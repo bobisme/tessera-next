@@ -9,19 +9,24 @@ open Tessera
 let () = Gc.set { (Gc.get ()) with minor_heap_size = 4 * 1024 * 1024; space_overhead = 10_000 }
 
 (* As the compiler starts, so that all tests see the library as users do. *)
-(* What stands between the quotes of a text that `%S` has written. Scanf would take 200 instructions for each of its million letters. *)
+(* What stands between the quotes of a text that `%S` has written. Scanf would take 200 instructions for each of its million letters, and a Buffer still 30. *)
 let unquoted text =
-  let found = Buffer.create (String.length text) in
-  let rec go i =
-    match text.[i] with
-    | '"' -> Buffer.contents found
+  let found = Bytes.create (String.length text) in
+  let rec go i into =
+    match String.unsafe_get text i with
+    | '"' -> Bytes.sub_string found 0 into
     | '\\' -> (
         match text.[i + 1] with
-        | '0' .. '9' -> Buffer.add_char found (Char.chr (int_of_string (String.sub text (i + 1) 3))); go (i + 4)
-        | c -> Buffer.add_char found (match c with 'n' -> '\n' | 't' -> '\t' | 'r' -> '\r' | 'b' -> '\b' | c -> c); go (i + 2))
-    | c -> Buffer.add_char found c; go (i + 1)
+        | '0' .. '9' ->
+            let digit k = Char.code text.[i + k] - 48 in
+            Bytes.set found into (Char.chr ((digit 1 * 100) + (digit 2 * 10) + digit 3));
+            go (i + 4) (into + 1)
+        | c ->
+            Bytes.set found into (match c with 'n' -> '\n' | 't' -> '\t' | 'r' -> '\r' | 'b' -> '\b' | c -> c);
+            go (i + 2) (into + 1))
+    | c -> Bytes.unsafe_set found into c; go (i + 1) (into + 1)
   in
-  go (String.index text '"' + 1)
+  go (String.index text '"' + 1) 0
 
 let snapshot = unquoted (Build.read_file "../bin/library_snapshot.ml")
 

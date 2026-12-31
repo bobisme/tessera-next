@@ -7,36 +7,39 @@
 //! one, so where no object is half made. While the program waits for the system, the signal interrupts that, and `interrupted` comes here. Programs without a
 //! bracket have neither the word nor the code for it.
 
-use crate::process;
+use crate::{process, tasks};
 use crate::{Word, fail, memory, prepare};
 use alloc::vec::Vec;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicPtr, AtomicUsize, Ordering::SeqCst};
 
-struct Bracket {
+pub(crate) struct Bracket {
     /// A function of the program: takes 1 if a signal is why, 0 for a stop, and releases.
-    undo: *mut Word,
+    pub(crate) undo: *mut Word,
     /// Its body is over, and its release has begun: nobody may begin it again.
-    releasing: bool,
+    pub(crate) releasing: bool,
+    /// Its task has not stopped, but another one has: `gather`.
+    pub(crate) is_canceled: bool,
 }
 
+/// Those of the task that runs.
 static mut OPEN: Vec<Bracket> = Vec::new();
-/// How many, for the handlers: these may not look into a Vec that is just growing.
+/// How many there are in all tasks, for the handlers: these may not look into a Vec that is just growing.
 static DEPTH: AtomicUsize = AtomicUsize::new(0);
-/// How many of these are releasing. No signal cancels anything then.
-static RELEASING: AtomicUsize = AtomicUsize::new(0);
+/// How many are releasing around what runs now. No signal cancels that.
+pub(crate) static RELEASING: AtomicUsize = AtomicUsize::new(0);
 /// The word that the program looks at: is there something to do for `tes_task_look`?
 static CELL: AtomicPtr<Word> = AtomicPtr::new(ptr::null_mut());
 /// Calls a function of the program. Made by the compiler, since those have another way to be called.
 static mut RUN: Option<unsafe extern "C" fn(*mut Word, Word) -> Word> = None;
 
 /// The first signal, or 0, and when it came.
-static SIGNAL: AtomicI32 = AtomicI32::new(0);
+pub(crate) static SIGNAL: AtomicI32 = AtomicI32::new(0);
 static SINCE: AtomicI64 = AtomicI64::new(0);
 /// The stack was full, and a reserve is open: see `make_room`.
-static FULL: AtomicBool = AtomicBool::new(false);
+pub(crate) static FULL: AtomicBool = AtomicBool::new(false);
 /// Each stack has one reserve. This one is in use.
-static HAS_RESERVE: AtomicBool = AtomicBool::new(false);
+pub(crate) static HAS_RESERVE: AtomicBool = AtomicBool::new(false);
 
 const SIGNALS: [i32; 4] = [libc::SIGINT, libc::SIGTERM, libc::SIGHUP, libc::SIGALRM];
 static mut BEFORE: [libc::sigaction; 4] = unsafe { core::mem::zeroed() };
@@ -51,7 +54,7 @@ unsafe fn stack_size() -> usize {
     if unsafe { memory::is_checking() } { 1 << 22 } else { 1 << 26 }
 }
 
-unsafe fn milliseconds() -> i64 {
+pub(crate) unsafe fn milliseconds() -> i64 {
     unsafe {
         let mut now: libc::timespec = core::mem::zeroed();
         libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut now);
@@ -59,14 +62,14 @@ unsafe fn milliseconds() -> i64 {
     }
 }
 
-unsafe fn set_cell(value: Word) {
+pub(crate) unsafe fn set_cell(value: Word) {
     let cell = CELL.load(SeqCst);
     if !cell.is_null() {
         unsafe { cell.write_volatile(value) }
     }
 }
 
-unsafe fn knock(every: i64) {
+pub(crate) unsafe fn knock(every: i64) {
     unsafe {
         let every = libc::timeval { tv_sec: 0, tv_usec: every };
         let timer = libc::itimerval { it_interval: every, it_value: every };
@@ -102,6 +105,9 @@ extern "C" fn heard(signal: i32) {
             SIGNAL.store(signal, SeqCst);
             if RELEASING.load(SeqCst) == 0 {
                 set_cell(1);
+            }
+            // While one task releases, others can wait.
+            if RELEASING.load(SeqCst) == 0 || tasks::are_several() {
                 knock(AGAIN);
             }
         } else if signal != SIGNAL.load(SeqCst) || milliseconds() - SINCE.load(SeqCst) >= ONE_SIGNAL {
@@ -156,12 +162,12 @@ unsafe fn listen_no_more() {
     }
 }
 
-/// How many brackets are open. For other programs: which of them began in which one.
+/// How many brackets are open, in all tasks.
 pub(crate) fn depth() -> usize {
     DEPTH.load(SeqCst)
 }
 
-unsafe fn open() -> &'static mut Vec<Bracket> {
+pub(crate) unsafe fn open() -> &'static mut Vec<Bracket> {
     unsafe { &mut *(&raw mut OPEN) }
 }
 
@@ -184,21 +190,32 @@ unsafe fn end_bracket() {
     }
 }
 
+/// What the runtime needs of the program: the word that this looks at, and the function that calls others.
+pub(crate) unsafe fn can_call(cell: *mut Word, run: unsafe extern "C" fn(*mut Word, Word) -> Word) {
+    unsafe {
+        RUN = Some(run);
+        CELL.store(cell, SeqCst);
+    }
+}
+
+pub(crate) unsafe fn call(function: *mut Word, argument: Word) -> Word {
+    unsafe { if let Some(run) = RUN { run(function, argument) } else { 0 } }
+}
+
 /// The body begins. What `undo` releases is there already.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tes_task_enter(undo: *mut Word, cell: *mut Word, run: unsafe extern "C" fn(*mut Word, Word) -> Word) -> Word {
     unsafe {
-        RUN = Some(run);
+        can_call(cell, run);
         // A release that begins has to have room, so a body does not even begin without it. This stop, below, releases on another stack.
         let has_room = room() >= ROOM;
         if !has_room {
             open_reserve();
         }
-        if open().is_empty() {
-            CELL.store(cell, SeqCst);
+        if depth() == 0 {
             listen();
         }
-        open().push(Bracket { undo, releasing: false });
+        open().push(Bracket { undo, releasing: false, is_canceled: false });
         DEPTH.fetch_add(1, SeqCst);
         if !has_room {
             too_deep()
@@ -229,11 +246,11 @@ pub unsafe extern "C" fn tes_task_leave() -> Word {
 pub unsafe extern "C" fn tes_task_left() -> Word {
     unsafe {
         end_bracket();
-        if open().is_empty() {
+        if depth() == 0 {
             listen_no_more();
         }
-        // One that came during the release had to wait until here.
-        if open().is_empty() && SIGNAL.load(SeqCst) != 0 {
+        // One that came during the release had to wait until here. With other tasks `look` ends the program.
+        if depth() == 0 && !tasks::are_several() && SIGNAL.load(SeqCst) != 0 {
             end_by_signal()
         }
         look();
@@ -241,7 +258,7 @@ pub unsafe extern "C" fn tes_task_left() -> Word {
     }
 }
 
-unsafe fn end_by_signal() -> ! {
+pub(crate) unsafe fn end_by_signal() -> ! {
     unsafe {
         #[cfg(feature = "count")]
         crate::count::write();
@@ -263,6 +280,12 @@ pub(crate) unsafe fn look() {
     unsafe {
         if FULL.load(SeqCst) {
             too_deep()
+        }
+        if tasks::are_several() {
+            if tasks::is_over() {
+                tasks::leave()
+            }
+            return;
         }
         if SIGNAL.load(SeqCst) != 0 && RELEASING.load(SeqCst) == 0 && depth() > 0 {
             knock(0);
@@ -317,12 +340,11 @@ unsafe fn release_here(is_canceled: Word) {
                 end_bracket();
                 continue;
             }
-            let undo = last.undo;
+            let (undo, is_canceled) = (last.undo, is_canceled | last.is_canceled as Word);
             begin_release();
-            process::end_all(open().len());
-            if let Some(run) = RUN {
-                run(undo, is_canceled);
-            }
+            let inside = open().len();
+            process::end_those(|depth, _| depth >= inside);
+            call(undo, is_canceled);
             // It was too deep, and nobody has looked since. That is its own mistake, not one of the next release, which gets a new stack.
             if FULL.load(SeqCst) {
                 too_deep()
@@ -330,13 +352,13 @@ unsafe fn release_here(is_canceled: Word) {
             end_bracket();
         }
         // Also what a release has begun that was cut short.
-        process::end_all(0);
+        process::end_those(|_, _| true);
     }
 }
 
 const ROOM: usize = 1 << 18;
 
-fn too_deep() -> ! {
+pub(crate) fn too_deep() -> ! {
     FULL.store(false, SeqCst);
     fail("calls are nested too deeply")
 }
@@ -375,7 +397,7 @@ unsafe fn open_reserve() -> bool {
 /// The stack is full. With a bracket open, the program goes on for a moment, on the reserve, until it looks at its word: here it may be in the middle of anything.
 pub(crate) unsafe fn make_room() -> bool {
     unsafe {
-        if depth() == 0 || !open_reserve() {
+        if (depth() == 0 && tasks::current() == 0) || !open_reserve() {
             return false;
         }
         FULL.store(true, SeqCst);

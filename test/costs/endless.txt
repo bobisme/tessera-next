@@ -1,2 +1,2 @@
-866 endless
+630 endless
 0 endless, evaluator

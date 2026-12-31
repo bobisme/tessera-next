@@ -267,7 +267,10 @@ pub unsafe extern "C" fn tes_fs_nextLine(object: *const Word) -> Word {
             if count == 0 {
                 if waiting > MOST { return end(reader, 4) }
                 if waiting > 0 && !give(core::slice::from_raw_parts(r.start, waiting)) { return end(reader, 5) }
+                // While that waits, others can put theirs there.
+                let line = LINE;
                 let last = r.last();
+                LINE = line;
                 end(reader, last);
                 return if waiting > 0 { 0 } else { r.code = END; told(r, last) };
             }

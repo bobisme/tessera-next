@@ -1011,6 +1011,7 @@ and primitive program at id types arguments =
   | "process.code", [] -> I !Process.code
   | "process.errors", [] -> S !Process.errors
   | "process.heldBack", [] -> A (Array.map (fun name -> S name) !Process.held_back)
+  | "task.all", [ Func work; I count; I _ ] -> A (Array.init (Int64.to_int count) (fun i -> work [ I (Int64.of_int i) ])) (* one after the other: that is allowed *)
   | "task.enter", [ undo ] ->
       brackets := { undo; is_releasing = false } :: !brackets;
       Process.depth := List.length !brackets;

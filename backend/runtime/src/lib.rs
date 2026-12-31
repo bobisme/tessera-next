@@ -31,6 +31,7 @@ mod process;
 mod sorts;
 mod streams;
 mod task;
+mod tasks;
 use memory::{ARRAY, COPIES, FOREVER, ITEMS, OBJECT, TEXT, count, dup, header, is_alone, layout, tes_drop, tes_new, tes_release};
 
 type Word = i64;
@@ -898,6 +899,9 @@ pub extern "C" fn tes_testsEnd() -> Word {
 /// `is_safe`: nothing is half done, so the releases of open brackets can run.
 unsafe fn stop_with(parts: &[&[u8]], is_safe: bool) -> ! {
     unsafe {
+        if is_safe && tasks::current() != 0 {
+            tasks::stopped(parts)
+        }
         let in_test = !TESTS.is_null() && !(*TESTS).name.is_null();
         let to = if in_test { 1 } else { 2 };
         if in_test {

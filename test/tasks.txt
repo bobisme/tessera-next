@@ -1,0 +1,143 @@
+== order
+begin 3
+begin 1
+begin 2
+end 1
+end 2
+end 3
+[4.5, 1.5, 3.0]
+(code 0)
+== limit
+begin a
+end a
+begin b
+end b
+begin c
+end c
+["aa", "bb", "cc"]
+(code 0)
+== none
+[]
+(code 0)
+== limit 0
+stopped: line 79: std.task.mapConcurrent requires 1 ≤ limit, but limit = 0
+(code 101)
+== errors
+[Ok(10), Err("two"), Ok(30)]
+(code 0)
+== first error
+Err("two")
+(code 0)
+== codes
+[Err(sh: exit code 3: why 3), Err(sh: exit code 2: why 2), Err(sh: exit code 1: why 1)]
+(code 0)
+== lines
+[["sh: exit code 1: wrong 1\nwrong 1\nwrong 1"], ["sh: exit code 2: wrong 2\nwrong 2\nwrong 2"], ["sh: exit code 3: wrong 3\nwrong 3\nwrong 3"]]
+why
+why
+why
+why
+why
+why
+why
+why
+why
+(code 0)
+== first in order
+release 2: Ok(2)
+release 0: Ok(0)
+release 3: Err(Failed)
+release 1: Err(Failed)
+stopped: line 93: index 1 is out of bounds, the length is 1
+(code 101)
+== inside
+release 11: Err(Canceled)
+release 10: Err(Canceled)
+release 1: Err(Canceled)
+release 1: Err(Canceled)
+release 0: Err(Failed)
+release 0: Err(Failed)
+stopped: line 99: index 7 is out of bounds, the length is 1
+(code 101)
+== in a release
+cleans 1
+cleans 2
+cleaned [2, 1]
+release 1: Err(Failed)
+stopped: line 104: index 2 is out of bounds, the length is 1
+(code 101)
+== deep
+release 0: Ok(10000)
+release 2: Err(Canceled)
+release 1: Err(Failed)
+stopped: calls are nested too deeply
+(code 101)
+== deep, without a bracket
+goes on
+stopped: calls are nested too deeply
+(code 101)
+== a signal in a calculation
+release 1: Err(Canceled)
+release 0: Err(Canceled)
+(ended by SIGINT)
+== a release goes on
+release 2: Ok(2)
+released 2
+release 0: Ok(0)
+released 0
+release 1: Err(Failed)
+released 1
+stopped: line 146: index 1 is out of bounds, the length is 1
+(code 101)
+== a signal in a release
+release 1: Ok(1)
+released 1
+release 0: Err(Canceled)
+released 0
+(ended by SIGINT)
+== a signal in calls of a release
+cleaned 1
+cleaned 2
+[1, 2]
+(ended by SIGINT)
+== at once
+gone
+
+stopped: line 184: index 1 is out of bounds, the length is 1
+(code 101)
+== turns
+done 2
+
+
+[0, 1, 2]
+(code 0)
+== a bracket elsewhere
+inside: its own
+
+outside: ours
+
+release 0: Ok(0)
+[0, 1]
+(code 0)
+== signal
+release 2: Err(Canceled)
+release 1: Err(Canceled)
+release 0: Err(Canceled)
+4 programs, gone
+(ended by SIGINT)
+== closed
+release 1: Err(Canceled)
+(ended by SIGINT)
+== closed, and others go on
+["Err(sh: exit code 3)", "Err(sh: exit code 3)", "others"]
+(code 0)
+== a last line
+["Ok([\"zero\"])", "Ok([\"one\"])"]
+(code 0)
+== closed, two
+release 1: Err(Canceled)
+release 0: Err(Canceled)
+(ended by SIGINT)
+== many
+690
+(code 0)
