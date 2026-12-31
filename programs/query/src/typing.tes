@@ -8,75 +8,38 @@ pub checked(names: Names, expression: sql.Expression) → Result Checked sql.Pro
 plain(names: Names, expression: sql.Expression) → Result Checked sql.Problem ←
   at ← expression.at
   inner(one: sql.Expression) → Result Checked sql.Problem ← checked(names, one)
+  placed(one: sql.Expression) → Result (Checked, I64) sql.Problem ← Ok((inner(one)?, one.at))
   match expression.node
     Column(table, name) →
       (number, field) ← self.scope.column(names.fields, table, name, at)?
       Ok(⟨kind: field.kind, node: At(number)⟩)
-    Constant(value) → Ok(⟨kind: kindOf(value), node: Fixed(value)⟩)
-    Not(inside) → Ok(⟨kind: Truths, node: Opposite(truth(inner(inside)?, inside.at, "not")?)⟩)
+    Constant(value) → Ok(⟨kind: self.kinds.kindOf(value), node: Fixed(value)⟩)
+    Not(inside) →
+      Ok(⟨kind: Truths, node: Opposite(self.kinds.truth(inner(inside)?, inside.at, "not")?)⟩)
     Negative(inside) →
       value ← inner(inside)?
-      guard isNumber(value.kind)
+      guard self.kinds.isNumber(value.kind)
         else Err(⟨at, message: f"- needs a number, and this is {value.kind}"⟩)
       Ok(⟨kind: value.kind, node: Minus(value)⟩)
-    Binary(operator, left, right) → two(operator, at, inner(left)?, inner(right)?)
+    Binary(operator, left, right) → self.operators.two(operator, at, inner(left)?, inner(right)?)
     Call(called) → self.functions.checked(called, tryMap(called.arguments, inner)?, at)
     IsNull(inside, isNot) → Ok(⟨kind: Truths, node: Missing(inner(inside)?, isNot)⟩)
-    Like(_, _, _) | Between(_, _, _, _) | In(_, _, _) | Case(_, _, _) | Cast(_, _) →
-      Err(⟨at, message: "this is not built yet"⟩)
-
-## The same expression, if it is true or false.
-pub truth(value: Checked, at: I64, place: String) → Result Checked sql.Problem ←
-  if (value.kind = Truths ∨ value.kind = Nothing) then Ok(value)
-  else Err(⟨at, message: f"{place} needs a truth value, and this is {value.kind}"⟩)
-
-kindOf(value: values.Value) → values.Kind ←
-  match value
-    Null → Nothing
-    Truth(_) → Truths
-    Whole(_) → Wholes
-    Real(_) → Reals
-    Text(_) → Texts
-
-isNumber(kind: values.Kind) → Bool ←
-  match kind
-    Nothing | Wholes | Reals → true
-    Truths | Texts → false
-
-two(operator: sql.Operator, at: I64, left: Checked, right: Checked) → Result Checked sql.Problem ←
-  made(kind: values.Kind) → Result Checked sql.Problem ←
-    Ok(⟨kind, node: Two(operator, left, right)⟩)
-  match operator
-    And | Or →
-      word ← if operator = And then "and" else "or"
-      _ ← truth(left, at, word)?
-      _ ← truth(right, at, word)?
-      made(Truths)
-    Equal | Unequal | Less | LessEqual | Greater | GreaterEqual →
-      guard common(left.kind, right.kind) is Some(_)
-        else Err(⟨at, message: f"{left.kind} and {right.kind} cannot be compared"⟩)
-      made(Truths)
-    Append → Err(⟨at, message: "|| is not built yet"⟩)
-    Remainder →
-      guard common(left.kind, Wholes) = Some(Wholes)
-        ∧ common(right.kind, Wholes) = Some(Wholes)
-        else
-          Err(⟨
-            at,
-            message: f"% needs two whole numbers, and here are {left.kind} and {right.kind}",
-          ⟩)
-      made(Wholes)
-    Add | Subtract | Multiply | Divide →
-      guard isNumber(left.kind) ∧ isNumber(right.kind) else
-        Err(⟨at, message: f"this needs two numbers, and here are {left.kind} and {right.kind}"⟩)
-      made(getOr(common(left.kind, right.kind), Reals))
-
-## The kind that has the values of both, or None: a number and a text have none.
-pub common(a: values.Kind, b: values.Kind) → Option values.Kind ←
-  if a = b ∨ b = Nothing then Some(a)
-  else if a = Nothing then Some(b) else if isNumber(a) ∧ isNumber(b) then Some(Reals) else None
-
-test common
-  Wholes, Reals ⇒ Some(Reals)
-  Nothing, Texts ⇒ Some(Texts)
-  Texts, Wholes ⇒ None
+    Like(value, pattern, isNot) → self.operators.similar(inner(value)?, inner(pattern)?, isNot, at)
+    Between(value, low, high, isNot) →
+      self.operators.between(inner(value)?, inner(low)?, inner(high)?, isNot, at)
+    In(value, options, isNot) → self.operators.oneOf(inner(value)?, tryMap(options, placed)?, isNot)
+    Case(subject, arms, other) →
+      value ← match subject
+        Some(found) → Some(inner(found)?)
+        None → None
+      last ← match other
+        Some(found) → placed(found)?
+        None → (Checked⟨kind: Nothing, node: Fixed(Null)⟩, at)
+      all ← tryMap(arms, ((condition, result)) ↦
+        found ← inner(condition)?
+        isIt ← match value
+          Some(known) → self.operators.two(Equal, condition.at, known, found)?
+          None → self.kinds.truth(found, condition.at, "when")?
+        Ok((isIt, inner(result)?, result.at)))?
+      self.operators.choice(all, last)
+    Cast(inside, kind) → Ok(⟨kind, node: As(inner(inside)?, kind)⟩)

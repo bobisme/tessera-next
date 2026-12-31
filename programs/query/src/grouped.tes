@@ -25,7 +25,7 @@ pub staged(query: sql.Query, names: Names, source: Plan) → Result Stage sql.Pr
     plan ← match having
       Some(condition) →
         found ← self.typing.checked(behind, condition)?
-        Plan.Filter(groups, self.typing.truth(found, condition.at, "having")?)
+        Plan.Filter(groups, self.kinds.truth(found, condition.at, "having")?)
       None → groups
     Ok(⟨names: behind, plan, items, order⟩)
 

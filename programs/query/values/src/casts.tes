@@ -1,0 +1,53 @@
+# `cast`: a value as one of another kind. What cannot be is an Err and never another value.
+
+pub cast(value: Value, kind: Kind) → Result Value String ←
+  match (kind, value)
+    (_, Null) | (Nothing, _) → Ok(Null)
+    (Texts, _) → Ok(Text(self.texts.shown(value)))
+    (Wholes, Truth(p)) → Ok(Whole(if p then 1 else 0))
+    (Wholes, Whole(_)) | (Reals, Real(_)) | (Truths, Truth(_)) → Ok(value)
+    (Wholes, Real(x)) → whole(x)
+    (Wholes, Text(text)) → wholeOf(text)
+    (Reals, Truth(p)) → Ok(Real(if p then 1.0 else 0.0))
+    (Reals, Whole(n)) → Ok(Real(F64.from(n)))
+    (Reals, Text(text)) → map(realOf(text), Value.Real)
+    (Truths, _) → Err("nothing can be cast to a truth value")
+
+## Cut toward zero.
+whole(x: F64) → Result Value String ←
+  if -9223372036854775808.0 ≤ x < 9223372036854775808.0 then Ok(Whole(truncate(x)))
+  else Err(f"{x} is too large for a whole number")
+
+## Cut toward zero too, and exact if no e stands in it.
+wholeOf(text: String) → Result Value String ←
+  if I64.parse(trim(text)) is Ok(n) then Ok(Whole(n))
+  else
+    x ← realOf(text)?
+    match cut(trim(text), ".")
+      Some((front, _)) if I64.parse(front) is Ok(n) ∧ ¬contains(lower(text), "e") → Ok(Whole(n))
+      _ → whole(x)
+
+realOf(text: String) → Result F64 String ←
+  wanted ← trim(text)
+  # Neither inf nor nan, nor whatever else F64.parse may read.
+  isPlain ← all(toRunes(wanted), r ↦ isDigit(r) ∨ r ∈ ['+', '-', '.', 'e', 'E'])
+  if isPlain then okOr(F64.parse(wanted), f"'{text}' is no number")
+  else Err(f"'{text}' is no number")
+
+test cast
+  Null, Wholes ⇒ Ok(Null)
+  Real(-2.9), Wholes ⇒ Ok(Whole(-2))
+  Real(9223372036854775808.0), Wholes ⇒ Err("9.223372036854776e18 is too large for a whole number")
+  Real(-9223372036854775808.0), Wholes ⇒ Ok(Whole(-9223372036854775808))
+  Text(" +12 "), Wholes ⇒ Ok(Whole(12))
+  Text("12.9"), Wholes ⇒ Ok(Whole(12))
+  "no F64 on the way": Text("9007199254740993.5"), Wholes ⇒ Ok(Whole(9007199254740993))
+  Text("1.5e3"), Wholes ⇒ Ok(Whole(1500))
+  Text("12abc"), Wholes ⇒ Err("'12abc' is no number")
+  Text("1.2.3"), Wholes ⇒ Err("'1.2.3' is no number")
+  Text(""), Reals ⇒ Err("'' is no number")
+  Text("inf"), Reals ⇒ Err("'inf' is no number")
+  Text("1e999"), Reals ⇒ Err("'1e999' is no number")
+  Text("7"), Reals ⇒ Ok(Real(7.0))
+  Whole(7), Texts ⇒ Ok(Text("7"))
+  Truth(true), Wholes ⇒ Ok(Whole(1))

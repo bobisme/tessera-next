@@ -1,0 +1,46 @@
+# The pattern of `like`.
+
+## Does the whole text fit? % stands for any characters, also none, and _ for exactly one. A to Z are the same as a to z, all other letters only themselves.
+pub isLike(text: String, pattern: String) → Bool ←
+  fits(map(toRunes(text), folded), map(toRunes(pattern), folded), 0, 0, None)
+
+## Does the text from i on fit the pattern from k on? back: where the last % may take one more character, and what stands behind it in the pattern. An earlier % never has to be asked again.
+fits(
+  text: Array I64,
+  pattern: Array I64,
+  i: I64[0..],
+  k: I64[0..],
+  back: Option (I64[0..], I64[0..]),
+) → Bool ←
+  match (get(pattern, k), get(text, i))
+    (Some(37), _) → fits(text, pattern, i, k + 1, Some((i, k + 1)))
+    (Some(wanted), Some(sign)) if wanted = 95 ∨ wanted = sign →
+      fits(text, pattern, i + 1, k + 1, back)
+    (None, None) → true
+    _ → match back
+      Some((from, behind)) if from < length(text) →
+        fits(text, pattern, from + 1, behind, Some((from + 1, behind)))
+      _ → false
+
+## The number of a character, with that of the small letter for A to Z.
+folded(rune: Rune) → I64 ←
+  n ← codePoint(rune)
+  if 65 ≤ n ≤ 90 then n + 32 else n
+
+test isLike
+  "Oslo", "o%" ⇒ true
+  "Oslo", "_S%o" ⇒ true
+  "Oslo", "osl" ⇒ false
+  "Oslo", "%l" ⇒ false
+  "aXbXc", "%x_" ⇒ true
+  "aab", "%ab" ⇒ true
+  "", "%%" ⇒ true
+  "", "_" ⇒ false
+  "Å", "å" ⇒ false
+  "50%", "50%" ⇒ true
+  "a\nb", "a_b" ⇒ true
+
+property "a text fits itself, and what is cut out of it with % in its place"
+  for a: String, b: String, c: String
+    assert isLike(f"{a}{b}{c}", f"{a}%{c}")
+    assert isLike(f"{a}{b}", f"%{b}")

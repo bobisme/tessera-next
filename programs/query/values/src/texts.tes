@@ -9,6 +9,14 @@ pub shown(value: Value) → String ←
     Real(x) → f"{x}"
     Text(text) → text
 
+## `||`
+pub append(a: Value, b: Value) → Value ←
+  if a = Null ∨ b = Null then Null else Text(f"{shown(a)}{shown(b)}")
+
+test append
+  Text("a"), Whole(1) ⇒ Text("a1")
+  Text("a"), Null ⇒ Null
+
 test shown
   Null ⇒ ""
   Real(2.0) ⇒ "2.0"

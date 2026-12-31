@@ -1,0 +1,45 @@
+# Expressions that begin with a word of their own and have an end: `case … end` and `cast(…)`. `expression` reads what stands in them.
+
+## Behind `case`.
+pub choice(c: Cursor, expression: Cursor → Parsed Expression) → Parsed Node ←
+  (subject, behindSubject) ←
+    if self.cursor.isWord(c, "when") ∨ self.cursor.isWord(c, "else") then (None, c)
+    else
+      (found, end) ← expression(c)?
+      (Some(found), end)
+  (arms, behindArms) ← armsFrom(behindSubject, expression, [])?
+  (other, last) ← match self.cursor.skipped(behindArms, ["else"])
+    Some(next) →
+      (found, end) ← expression(next)?
+      (Some(found), end)
+    None → (None, behindArms)
+  Ok((Case(subject, arms, other), self.cursor.behindWord(last, "end")?))
+
+## At least one `when … then …`.
+armsFrom(
+  c: Cursor,
+  expression: Cursor → Parsed Expression,
+  found: Array (Expression, Expression),
+) → Parsed (Array (Expression, Expression)) ←
+  (condition, behindCondition) ← expression(self.cursor.behindWord(c, "when")?)?
+  (value, behind) ← expression(self.cursor.behindWord(behindCondition, "then")?)?
+  all ← [..found, (condition, value)]
+  if self.cursor.isWord(behind, "when") then armsFrom(behind, expression, all)
+  else Ok((all, behind))
+
+## Behind `cast`.
+pub cast(c: Cursor, expression: Cursor → Parsed Expression) → Parsed Node ←
+  (value, behindValue) ← expression(self.cursor.behindSign(c, "(")?)?
+  place ← self.cursor.behindWord(behindValue, "as")?
+  kind ← match self.cursor.here(place).token
+    Word(word) → kindOf(lower(word))
+    _ → None
+  match kind
+    Some(found) → Ok((Cast(value, found), self.cursor.behindSign(self.cursor.next(place), ")")?))
+    None → Err(self.cursor.expected(place, "integer, real or text"))
+
+## The kind that a word behind `as` means, also with its names in other databases.
+kindOf(word: String) → Option values.Kind ←
+  if word ∈ ["integer", "int", "bigint"] then Some(Wholes)
+  else if word ∈ ["real", "float", "double"] then Some(Reals)
+  else if word ∈ ["text", "varchar"] then Some(Texts) else None

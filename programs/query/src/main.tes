@@ -88,6 +88,26 @@ test ask
     "sold,sold\n1,\n,8.0"
   )
   "offset": "select id from shops limit 1 offset 1" ⇒ Ok("id\n2")
+  "case, and a whole number beside an F64": "select case when sold > 5 then sold when sold > 1 then price end x from sales" ⇒ Ok(
+    "x\n12.5\n\n10.0\n"
+  )
+  "select case city when 'Oslo' then 'o' else city || '!' end x from sales limit 2" ⇒ Ok(
+    "x\no\nBergen!"
+  )
+  "in, like, between": "select sold from sales where city in ('Oslo', null) and city like 'o%' and price not between 9 and 10" ⇒ Ok(
+    "sold\n3"
+  )
+  "nobody knows": "select sold from sales where sold not in (1, null)" ⇒ Ok("sold")
+  "cast": "select cast(price as integer) p, cast('0' || sold as real) s from sales limit 2" ⇒ Ok(
+    "p,s\n12,3.0\n8,"
+  )
+  "select cast(city as integer) from sales" ⇒ Err("'Oslo' is no number")
+  "select case when sold > 1 then 1 else 'no' end from sales" ⇒ Err(
+    "case gives values of one kind, and here are a whole number and a text\n  select case when sold > 1 then 1 else 'no' end from sales\n                                        ^"
+  )
+  "select id from shops where town in ('Oslo', 2)" ⇒ Err(
+    "a text and a whole number cannot be compared\n  select id from shops where town in ('Oslo', 2)\n                                              ^"
+  )
   "groups": "select city, sum(price) + 1 s, count(sold) from sales group by 1 having s > 1 order by s desc" ⇒ Ok(
     "city,s,count(sold)\nOslo,23.0,2\nBergen,9.0,0"
   )

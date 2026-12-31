@@ -1,0 +1,51 @@
+# What the kinds of expressions allow.
+
+pub kindOf(value: values.Value) → values.Kind ←
+  match value
+    Null → Nothing
+    Truth(_) → Truths
+    Whole(_) → Wholes
+    Real(_) → Reals
+    Text(_) → Texts
+
+pub isNumber(kind: values.Kind) → Bool ←
+  match kind
+    Nothing | Wholes | Reals → true
+    Truths | Texts → false
+
+pub isText(kind: values.Kind) → Bool ← kind = Texts ∨ kind = Nothing
+
+## The same expression, if it is true or false.
+pub truth(value: Checked, at: I64, place: String) → Result Checked sql.Problem ←
+  if (value.kind = Truths ∨ value.kind = Nothing) then Ok(value)
+  else Err(⟨at, message: f"{place} needs a truth value, and this is {value.kind}"⟩)
+
+## The kind that has the values of both, or None: a number and a text have none.
+pub common(a: values.Kind, b: values.Kind) → Option values.Kind ←
+  if a = b ∨ b = Nothing then Some(a)
+  else if a = Nothing then Some(b) else if isNumber(a) ∧ isNumber(b) then Some(Reals) else None
+
+## Expressions, each with its place in the query, of which one gives the value of `what`: all with the one kind that this has, and that kind. So a whole number beside an F64 becomes one.
+pub alike(
+  parts: Array (Checked, I64),
+  what: String,
+) → Result (same: Array Checked, kind: values.Kind) sql.Problem
+  ensures length(same) = length(parts)
+  ←
+  start: values.Kind ← Nothing
+  kind ← tryFold(parts, start, (kind, (part, at)) ↦
+    okOr(
+      common(kind, part.kind),
+      sql.Problem⟨
+        at,
+        message: f"{what} gives values of one kind, and here are {kind} and {part.kind}",
+      ⟩,
+    ))?
+  same ← map(parts, ((part, _)) ↦
+    if kind = Reals ∧ part.kind = Wholes then Checked⟨kind, node: As(part, Reals)⟩ else part)
+  Ok((same, kind))
+
+test common
+  Wholes, Reals ⇒ Some(Reals)
+  Nothing, Texts ⇒ Some(Texts)
+  Texts, Wholes ⇒ None

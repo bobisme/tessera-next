@@ -36,11 +36,25 @@ bracketed(expression: Expression) → String ←
     Not(inside) → f"(not {bracketed(inside)})"
     Negative(inside) → f"(- {bracketed(inside)})"
     Binary(operator, left, right) → f"({bracketed(left)} {operator} {bracketed(right)})"
-    IsNull(inside, isNot) → f"({bracketed(inside)} is{if isNot then " not" else ""} null)"
+    IsNull(inside, isNot) → f"({bracketed(inside)} is{no(isNot)} null)"
     Call(called) →
       inside ← if called.isStar then "*" else join(map(called.arguments, bracketed), ", ")
       f"{called.name}({if called.isDistinct then "distinct " else ""}{inside})"
-    other → f"{other}"
+    Like(left, pattern, isNot) → f"({bracketed(left)}{no(isNot)} like {bracketed(pattern)})"
+    Between(value, low, high, isNot) →
+      f"({bracketed(value)}{no(isNot)} between {bracketed(low)} and {bracketed(high)})"
+    In(value, options, isNot) →
+      f"({bracketed(value)}{no(isNot)} in ({join(map(options, bracketed), ", ")}))"
+    Case(subject, arms, other) →
+      named(word: String, one: Option Expression) → String ←
+        match one
+          Some(value) → f" {word}{bracketed(value)}"
+          None → ""
+      all ← map(arms, ((test_, value)) ↦ f" when {bracketed(test_)} then {bracketed(value)}")
+      f"(case{named("", subject)}{join(all, "")}{named("else ", other)})"
+    Cast(value, kind) → f"cast({bracketed(value)} as {kind})"
+
+no(isNot: Bool) → String ← if isNot then " not" else ""
 
 where(condition: String) → Result String String ←
   query ←
@@ -60,6 +74,15 @@ test where
   "-a || b * 2 = c;" ⇒ Ok("((((- a) Append b) Multiply Whole(2)) Equal c)")
   "sum(distinct a) > COUNT(*)" ⇒ Ok("(sum(distinct a) Greater count(*))")
   "f(a, b + 1)" ⇒ Ok("f(a, (b Add Whole(1)))")
+  "a not like 'x' = b" ⇒ Ok("((a not like Text(\"x\")) Equal b)")
+  "a between 1 and 2 + 3 and b" ⇒ Ok("((a between Whole(1) and (Whole(2) Add Whole(3))) And b)")
+  "not a in (1, b)" ⇒ Ok("(not (a in (Whole(1), b)))")
+  "case when a then 1 when b then 2 end" ⇒ Ok("(case when a then Whole(1) when b then Whole(2))")
+  "case a when 1 then b else c end" ⇒ Ok("(case a when Whole(1) then b else c)")
+  "cast(a + 1 as Integer) = 2" ⇒ Ok("(cast((a Add Whole(1)) as a whole number) Equal Whole(2))")
+  "cast(a as date)" ⇒ Err("10: expected integer, real or text, but here is date")
+  "case else 1 end" ⇒ Err("5: expected when, but here is else")
+  "a not 1" ⇒ Err("6: expected like, between or in, but here is 1")
   "a = 9223372036854775808" ⇒ Err("4: 9223372036854775808 does not fit into 64 bits")
   "a = " ⇒ Err("4: expected a value, but here is the end")
   "a = 1 1" ⇒ Err("6: expected the end, but here is 1")

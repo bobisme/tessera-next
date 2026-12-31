@@ -48,9 +48,30 @@ comparedFrom(left: Expression, c: Cursor) → Parsed Expression ←
         (Some(behind), _) → comparedFrom(⟨at, node: IsNull(left, false)⟩, behind)
         (_, Some(behind)) → comparedFrom(⟨at, node: IsNull(left, true)⟩, behind)
         _ →
-          guard ¬any(["like", "between", "in", "not"], word ↦ self.cursor.isWord(c, word))
-            else Err(self.cursor.problem(c, "like, between and in are not built yet"))
-          Ok((left, c))
+          isNot ← self.cursor.isWord(c, "not")
+          match worded(left, if isNot then self.cursor.next(c) else c, isNot, at)?
+            Some((found, behind)) → comparedFrom(found, behind)
+            None → Ok((left, c))
+
+## What begins with `like`, `between` or `in`, or None if none of them stands here. at: the place of the word, or of the `not` before it.
+worded(
+  left: Expression,
+  c: Cursor,
+  isNot: Bool,
+  at: I64,
+) → Result (Option (Expression, Cursor)) Problem ←
+  next ← self.cursor.next(c)
+  if self.cursor.isWord(c, "like") then
+    (pattern, behind) ← ordered(next)?
+    Ok(Some((⟨at, node: Like(left, pattern, isNot)⟩, behind)))
+  else if self.cursor.isWord(c, "between") then
+    (low, behindLow) ← ordered(next)?
+    (high, behind) ← ordered(self.cursor.behindWord(behindLow, "and")?)?
+    Ok(Some((⟨at, node: Between(left, low, high, isNot)⟩, behind)))
+  else if self.cursor.isWord(c, "in") then
+    (options, end) ← self.cursor.list(self.cursor.behindSign(next, "(")?, expression)?
+    Ok(Some((⟨at, node: In(left, options, isNot)⟩, self.cursor.behindSign(end, ")")?)))
+  else if isNot then Err(self.cursor.expected(c, "like, between or in")) else Ok(None)
 
 operatorHere(c: Cursor, level: Level) → Option Operator ←
   match self.cursor.here(c).token
@@ -103,8 +124,12 @@ primary(c: Cursor) → Parsed Expression ←
     Text(text) → constant(Text(text))
     Word(word) if lower(word) = "null" → constant(Null)
     Word(word) if lower(word) ∈ ["true", "false"] → constant(Truth(lower(word) = "true"))
-    Word(word) if lower(word) ∈ ["case", "cast"] →
-      Err(self.cursor.problem(c, f"{lower(word)} is not built yet"))
+    Word(word) if lower(word) = "case" →
+      (node, end) ← self.forms.choice(behind, expression)?
+      Ok((⟨at, node⟩, end))
+    Word(word) if lower(word) = "cast" →
+      (node, end) ← self.forms.cast(behind, expression)?
+      Ok((⟨at, node⟩, end))
     Sign("(") →
       (inside, end) ← expression(behind)?
       Ok((inside, self.cursor.behindSign(end, ")")?))

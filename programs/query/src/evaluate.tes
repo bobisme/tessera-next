@@ -19,8 +19,33 @@ pub value(expression: Checked, row: Row) → Result values.Value String ←
       first → Ok(either(first, value(right, row)?))
     Two(operator, left, right) → worked(operator, value(left, row)?, value(right, row)?)
     Missing(inside, isNot) → Ok(Truth((value(inside, row)? = Null) ≠ isNot))
-    Similar(_, _, _) | OneOf(_, _, _) | When(_, _) | As(_, _) | Apply(_, _) →
-      Err("this is not built yet")
+    Similar(inside, pattern, isNot) → match (value(inside, row)?, value(pattern, row)?)
+      (Text(text), Text(wanted)) → Ok(Truth(values.isLike(text, wanted) ≠ isNot))
+      _ → Ok(Null)
+    OneOf(inside, options, isNot) →
+      found ← amongst(value(inside, row)?, tryMap(options, one ↦ value(one, row))?)
+      Ok(if found is Truth(p) then Truth(p ≠ isNot) else Null)
+    When(arms, other) → chosen(arms, other, row, 0)
+    As(inside, kind) → values.cast(value(inside, row)?, kind)
+    Apply(_, _) → Err("this is not built yet")
+
+## The value of the first arm from i on whose condition is true. Nothing behind it is worked out.
+chosen(
+  arms: Array (Checked, Checked),
+  other: Checked,
+  row: Row,
+  i: I64[0..],
+) → Result values.Value String ←
+  match get(arms, i)
+    None → value(other, row)
+    Some((condition, result)) →
+      if isTrue(condition, row)? then value(result, row) else chosen(arms, other, row, i + 1)
+
+## Is the value one of these? Null if nobody knows: it is Null itself, or none is the same and one of them is Null.
+amongst(one: values.Value, options: Array values.Value) → values.Value ←
+  if one = Null then Null
+  else if any(options, option ↦ values.isSame(one, option)) then Truth(true)
+  else if Null ∈ options then Null else Truth(false)
 
 ## Is it true? Null is not.
 pub isTrue(condition: Checked, row: Row) → Result Bool String ←
@@ -51,7 +76,7 @@ worked(operator: sql.Operator, a: values.Value, b: values.Value) → Result valu
     GreaterEqual → compared(c ↦ c ≥ 0)
     And → Ok(both(a, b))
     Or → Ok(either(a, b))
-    Append → Err("|| is not built yet")
+    Append → Ok(values.append(a, b))
 
 test both
   Null, Truth(false) ⇒ Truth(false)
@@ -61,3 +86,9 @@ test both
 test either
   Null, Truth(true) ⇒ Truth(true)
   Null, Truth(false) ⇒ Null
+
+test amongst
+  Whole(1), [Null, Real(1.0)] ⇒ Truth(true)
+  Whole(1), [Null, Whole(2)] ⇒ Null
+  Whole(1), [Whole(2)] ⇒ Truth(false)
+  Null, [Whole(2), Null] ⇒ Null

@@ -6,7 +6,7 @@ pub planned(query: sql.Query, tables: Array (Array Field)) → Result Planned sq
   before ← Names⟨fields, group: None⟩
   filtered ← match query.condition
     Some(condition) →
-      found ← self.typing.truth(self.typing.checked(before, condition)?, condition.at, "where")?
+      found ← self.kinds.truth(self.typing.checked(before, condition)?, condition.at, "where")?
       Plan.Filter(source, found)
     None → source
   stage ← self.grouped.staged(query, before, filtered)?

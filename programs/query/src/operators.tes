@@ -1,0 +1,66 @@
+# Operators and the forms that work like some: which kinds they take, and which they give.
+
+pub two(
+  operator: sql.Operator,
+  at: I64,
+  left: Checked,
+  right: Checked,
+) → Result Checked sql.Problem ←
+  made(kind: values.Kind) → Result Checked sql.Problem ←
+    Ok(⟨kind, node: Two(operator, left, right)⟩)
+  match operator
+    And | Or →
+      word ← if operator = And then "and" else "or"
+      _ ← self.kinds.truth(left, at, word)?
+      _ ← self.kinds.truth(right, at, word)?
+      made(Truths)
+    Equal | Unequal | Less | LessEqual | Greater | GreaterEqual →
+      guard self.kinds.common(left.kind, right.kind) is Some(_)
+        else Err(⟨at, message: f"{left.kind} and {right.kind} cannot be compared"⟩)
+      made(Truths)
+    Append → made(Texts)
+    Remainder →
+      guard self.kinds.common(left.kind, Wholes) = Some(Wholes)
+        ∧ self.kinds.common(right.kind, Wholes) = Some(Wholes)
+        else
+          Err(⟨
+            at,
+            message: f"% needs two whole numbers, and here are {left.kind} and {right.kind}",
+          ⟩)
+      made(Wholes)
+    Add | Subtract | Multiply | Divide →
+      guard self.kinds.isNumber(left.kind) ∧ self.kinds.isNumber(right.kind) else
+        Err(⟨at, message: f"this needs two numbers, and here are {left.kind} and {right.kind}"⟩)
+      made(getOr(self.kinds.common(left.kind, right.kind), Reals))
+
+pub similar(value: Checked, pattern: Checked, isNot: Bool, at: I64) → Result Checked sql.Problem ←
+  guard self.kinds.isText(value.kind) ∧ self.kinds.isText(pattern.kind)
+    else Err(⟨at, message: f"like needs two texts, and here are {value.kind} and {pattern.kind}"⟩)
+  Ok(⟨kind: Truths, node: Similar(value, pattern, isNot)⟩)
+
+## low ≤ value and value ≤ high.
+pub between(
+  value: Checked,
+  low: Checked,
+  high: Checked,
+  isNot: Bool,
+  at: I64,
+) → Result Checked sql.Problem ←
+  inside ← two(And, at, two(GreaterEqual, at, value, low)?, two(LessEqual, at, value, high)?)?
+  Ok(if isNot then ⟨kind: Truths, node: Opposite(inside)⟩ else inside)
+
+## `options`: each with its place in the query.
+pub oneOf(value: Checked, options: Array (Checked, I64), isNot: Bool) → Result Checked sql.Problem ←
+  found ← tryMap(options, ((option, at)) ↦ map(two(Equal, at, value, option), _ ↦ option))?
+  Ok(⟨kind: Truths, node: OneOf(value, found, isNot)⟩)
+
+## `case`: the arms, each with its condition, its value and the place of that, and what stands behind `else`.
+pub choice(
+  arms: Array (Checked, Checked, I64),
+  other: (Checked, I64),
+) → Result Checked sql.Problem ←
+  parts ← map(arms, ((_, value, at)) ↦ (value, at))
+  (found, kind) ← self.kinds.alike([..parts, other], "case")?
+  match found
+    [..rest, last] → Ok(⟨kind, node: When(zip(map(arms, .0), rest), last)⟩)
+    [] → impossible("there is always what stands behind else")

@@ -19,6 +19,12 @@ pub self.arithmetic.divide
 pub self.arithmetic.remainderOf
 pub self.arithmetic.negative
 
-# ---- as text
+# ---- texts
 
 pub self.texts.shown
+pub self.texts.append
+pub self.likes.isLike
+
+# ---- as another kind
+
+pub self.casts.cast
