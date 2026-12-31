@@ -38,3 +38,12 @@ counted(n: I64, found: I64) → I64
 
 test "shrinks in front of a call in the last place"
   assert counted(300000, 0) = 300000
+
+# The same as in good/language.tes, but long.
+down(n: I64) → I64 ← if n = 0 then 0 else down(n - 1)
+even(n: I64) → Bool ← if n = 0 then true else odd(n - 1)
+odd(n: I64) → Bool ← if n = 0 then false else even(n - 1)
+told(n: I64, t: String) → String ← if n = 0 then f"end {t}" else f"{told(n - 1, f"{n}")}"
+
+test "calls in the last place need no stack"
+  assert down(300000) = 0 ∧ even(300000) ∧ told(100000, "") = "end 1"

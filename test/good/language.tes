@@ -312,8 +312,9 @@ odd(n: I64) → Bool ← if n = 0 then false else even(n - 1)
 deep(n: I64) → I64 ← if n = 0 then 0 else 1 + deep(n - 1)
 told(n: I64, t: String) → String ← if n = 0 then f"end {t}" else f"{told(n - 1, f"{n}")}"
 
+# For what comes out. That no stack is needed shows only the machine code, with ten times as many: long.tes. The evaluator has room for a million calls inside of each other.
 test "calls in the last place need no stack"
-  assert down(300000) = 0 ∧ even(300000) ∧ deep(10000) = 10000 ∧ told(100000, "") = "end 1"
+  assert down(30000) = 0 ∧ even(30000) ∧ deep(10000) = 10000 ∧ told(10000, "") = "end 1"
 
 # ---- properties
 

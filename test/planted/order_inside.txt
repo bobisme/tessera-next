@@ -25,5 +25,5 @@ src/fit.ml
 
 == machine code for larger and larger types is made for ever
 src/lower.ml
---   if types <> [] && (not (Hashtbl.mem s.made (named id types))) && grows s.program.types s.deep id types then
+--   if types <> [] && (List.exists is_too_large types || not (Hashtbl.mem s.made (Lazy.force name))) && grows s.program.types s.deep id types then
 ++   if types <> [] && Array.length Sys.argv > 100 then

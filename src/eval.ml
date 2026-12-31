@@ -37,7 +37,9 @@ let hash_of_name name =
     let mixed = (eight 0 * 0x1E3779B97F4A7C15) lxor eight (n - 8) in
     let mixed = (mixed lxor (mixed lsr 32)) * 0x2545F4914F6CDD1D in
     (mixed lxor (mixed lsr 32)) + n
-  else String.fold_left (fun sum c -> (sum * 31) + Char.code c) n name
+  else
+    let rec go sum i = if i = n then sum else go ((sum * 31) + Char.code (String.unsafe_get name i)) (i + 1) in
+    go n 0
 
 module Known = Hashtbl.Make (struct
   type t = string

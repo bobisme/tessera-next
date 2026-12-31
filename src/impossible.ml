@@ -125,6 +125,7 @@ let check ~grows ~is_foreign ~name table ty (arms : (Syntax.pos * arm) list) =
     if certain arm.body then (
       let rows = List.filteri (fun j _ -> j <> i) (List.mapi (fun j (_, (other : arm)) -> (j < i && other.guard = None, other.pattern)) arms) in
       steps := 0;
+      last_kinds := [];
       kept := [];
       match named ~grows ~is_foreign ~name table ty rows arm.pattern with
       | exception Too_long -> ()

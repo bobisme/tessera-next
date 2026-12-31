@@ -8,13 +8,8 @@ type kind =
 
 let is_object kind = kind <> Raw
 
-(* Tables of variables. The usual ones work out a hash in C and compare in C, and most of what the compiler does here is to look something up. *)
-module Table = Hashtbl.Make (struct
-  type t = int
-
-  let equal (a : int) b = a = b
-  let hash v = v
-end)
+(* Tables of variables. *)
+module Table = Numbered
 
 (* An object with this many words; `refs` says which of them are references. `always`: a record or a tuple, so its words are there
    whatever was tested. The words of a case are there only behind the test for it; `case` is its number. *)

@@ -187,11 +187,9 @@ let ignore_then s value body = C.Let (fresh s, value, body)
 let concrete vars ty =
   let rec go ty =
     match look ty with
-    | Con (name, parts) -> Con (name, List.map go parts)
-    | Tuple parts -> Tuple (List.map go parts)
-    | Fun (params, result) -> Fun (List.map go params, go result)
     | Var name -> failwith ("a type is left open: " ^ name)
     | Unknown _ -> unit
+    | ty -> Types.with_parts go ty
   in
   go (substitute vars ty)
 
@@ -1157,8 +1155,10 @@ and func s id types =
 
 and copy_of s id types =
   let f = Derived.find s.program id types in
+  (* Not before it is known that the types are not too large: a name can have 810,000 parts in it. *)
+  let name = lazy (named id types) in
   (* Each set of types gets a copy, so without this a function that calls itself with a larger type each time would be made for ever. *)
-  if types <> [] && (not (Hashtbl.mem s.made (named id types))) && grows s.program.types s.deep id types then
+  if types <> [] && (List.exists is_too_large types || not (Hashtbl.mem s.made (Lazy.force name))) && grows s.program.types s.deep id types then
     if f.at.file = "library" then without_end s id (List.hd types)
     else (
       let first, asked = match s.from with Some (pos, first, types) -> ([ first ], if first = id then (pos, id, types) else (place_of_program s, id, types)) | None -> ([], (place_of_program s, id, types)) in
@@ -1169,8 +1169,7 @@ and copy_of s id types =
       | Some id -> without_end id
       | None when List.exists (Types.has_no_end s.program.types) types -> without_end id
       | None -> let pos, id, types = asked in too_large pos id types);
-  let name = named id types in
-  let result = kind_of s (concrete (List.combine f.types types) f.result) in
+  let name = Lazy.force name and result = kind_of s (concrete (List.combine f.types types) f.result) in
   match the_body f with
   | None -> made s f types name result (fun _ values -> primitive s (C.Message (place s f.at)) id types values)
   | Some body ->

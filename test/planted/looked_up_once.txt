@@ -1,0 +1,49 @@
+== what a run has met still counts in the next one
+src/compare.ml
+--       if not (met_in.(i) = this_run && match
+++       if not (met_in.(i) <= this_run && match
+
+== a type whose parts change is taken as it was
+src/types.ml
+--   | Tuple parts -> let parts' = map_shared f parts in if parts' == parts then ty else Tuple parts'
+++   | Tuple parts -> let parts' = map_shared f parts in if parts' == parts || List.length parts > 2 then ty else Tuple parts'
+
+== numbers in a pattern are told apart as in the line before
+src/cover.ml
+--       | Con (("I64" | "Rune" | "String" | "Array"), _) -> ()
+++       | Con (("Rune" | "String" | "Array"), _) -> ()
+
+== a signature with two results is taken for one with one
+src/clif.ml
+--   let key = (count, results, convention) in
+++   let key = (count, 1, convention) in
+
+== a hidden function of the library is offered
+src/scope.ml
+--     if is_upper_name own && library_function env full <> None then Some own else None
+++     if is_upper_name own then Some own else None
+
+== two texts with one hash are the same key
+src/hashtbl_stubs.c
+--     if (Field(a, i) != Field(b, i)) return Val_long(0);
+++     if (0) return Val_long(0);
+
+== the last word of a text does not count in a key
+src/hashtbl_stubs.c
+--   for (mlsize_t i = 0; i < words; i++)
+++   for (mlsize_t i = 0; i + 1 < words; i++)
+
+== an edit of a file in C runs no program again
+test/results.ml
+-- let with_stubs files = files @ List.filter_map
+++ let with_stubs files = if true then files else files @ List.filter_map
+
+== a variable that is there already gets a second place
+src/numbered.ml
+-- with Cell c -> c.value <- value | Empty ->
+++ with Cell _ | Empty ->
+
+== a table of variables that grows mixes up its cells
+src/numbered.ml
+--         cells.(i) <- part 0 all;
+++         cells.(i) <- part n all;

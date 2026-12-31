@@ -4,6 +4,7 @@
 type ('k, 'v) t = { mutable size : int; mutable cells : ('k, 'v) cells array; at_first : int }
 and ('k, 'v) cells = Empty | Cell of { key : 'k; hash : int; mutable value : 'v; mutable next : ('k, 'v) cells }
 
+external same_text : 'k -> 'k -> int = "tessera_same_text" [@@noalloc]
 external hash_of : int -> int -> int -> 'k -> int = "caml_hash" [@@noalloc]
 
 let hash key = hash_of 10 100 0 key
@@ -48,7 +49,8 @@ let grow t =
   t.cells <- cells
 
 let[@inline] place t hash = hash land (Array.length t.cells - 1)
-let[@inline] same key hash other its_hash = key == other || (hash = its_hash && compare key other = 0)
+let equal key other = match same_text key other with 2 -> compare key other = 0 | same -> same = 1
+let[@inline] same key hash other its_hash = key == other || (hash = its_hash && equal key other)
 
 let rec cell key hash = function
   | Empty -> Empty

@@ -76,13 +76,30 @@ let not_again steps =
   List.iter (fun step -> step ()) steps;
   if !trying then undo := List.filteri (fun i _ -> i >= List.length steps) !undo
 
+(* As List.map, but the list itself where nothing changes. Types stand in very many places, and most of them hold no a. *)
+let rec map_shared f list =
+  match list with
+  | [] -> list
+  | first :: rest ->
+      let first' = f first in
+      let rest' = map_shared f rest in
+      if first' == first && rest' == rest then list else first' :: rest'
+
+(* The type with other parts, or itself if they are the same ones. *)
+let with_parts f ty =
+  match ty with
+  | Con (_, []) | Var _ | Unknown _ -> ty
+  | Con (name, parts) -> let parts' = map_shared f parts in if parts' == parts then ty else Con (name, parts')
+  | Tuple parts -> let parts' = map_shared f parts in if parts' == parts then ty else Tuple parts'
+  | Fun (params, result) ->
+      let params' = map_shared f params in
+      let result' = f result in
+      if params' == params && result' == result then ty else Fun (params', result')
+
 let rec substitute vars ty =
   match look ty with
-  | Con (name, parts) -> Con (name, List.map (substitute vars) parts)
-  | Tuple parts -> Tuple (List.map (substitute vars) parts)
-  | Fun (params, result) -> Fun (List.map (substitute vars) params, substitute vars result)
   | Var name as ty -> ( match List.assoc_opt name vars with Some ty -> ty | None -> ty)
-  | Unknown _ as ty -> ty
+  | ty -> with_parts (substitute vars) ty
 
 (* A type of the program with the name of one of the library is another type. Inside of the compiler it has a ' behind it. *)
 let without_mark name = String.concat "" (String.split_on_char '\'' name)
@@ -114,21 +131,37 @@ let is_kinds name = name.[0] = '('
 let case_text name = snd (Common.split_name name)
 
 (* `exact`: for names in the compiler, where two types must never look the same. *)
-let rec show ?(exact = false) ty =
-  let show = show ~exact and show_part = show_part ~exact in
+(* Into one text from left to right: a name in machine code has all types in it, and they can be large. *)
+let rec show_into out ~exact ty =
+  let add = Buffer.add_string out and show = show_into out ~exact and show_part = show_part_into out ~exact in
   let plain name = if exact then name else plain name in
+  let all types = List.iteri (fun i ty -> if i > 0 then add ", "; show ty) types in
   match look ty with
-  | Var name -> name
-  | Con (name, []) -> plain name
-  | Con (name, parts) -> String.concat " " (plain name :: List.map show_part parts)
-  | Tuple parts -> "(" ^ String.concat ", " (List.map show parts) ^ ")"
-  | Fun ([ one ], result) when (match look one with Tuple _ | Fun _ -> false | _ -> true) -> show one ^ " → " ^ show_part result
-  | Fun (params, result) -> "(" ^ String.concat ", " (List.map show params) ^ ") → " ^ show_part result
-  | Unknown _ -> "_"
+  | Var name -> add name
+  | Con (name, parts) ->
+      add (plain name);
+      List.iter (fun part -> add " "; show_part part) parts
+  | Tuple parts -> add "("; all parts; add ")"
+  | Fun ([ one ], result) when (match look one with Tuple _ | Fun _ -> false | _ -> true) -> show one; add " → "; show_part result
+  | Fun (params, result) -> add "("; all params; add ") → "; show_part result
+  | Unknown _ -> add "_"
 
-and show_part ~exact ty =
-  let show = show ~exact in
-  match look ty with Con (_, _ :: _) | Fun _ -> "(" ^ show ty ^ ")" | _ -> show ty
+and show_part_into out ~exact ty =
+  match look ty with
+  | Con (_, _ :: _) | Fun _ -> Buffer.add_char out '('; show_into out ~exact ty; Buffer.add_char out ')'
+  | _ -> show_into out ~exact ty
+
+let show ?(exact = false) ty =
+  match look ty with
+  | Con (name, []) -> if exact then name else plain name
+  | ty ->
+      let out = Buffer.create 64 in
+      show_into out ~exact ty;
+      Buffer.contents out
+
+let show_part ~exact ty =
+  let text = show ~exact ty in
+  match look ty with Con (_, _ :: _) | Fun _ -> "(" ^ text ^ ")" | _ -> text
 
 let rec contains u ty =
   match look ty with
@@ -341,15 +374,18 @@ let has_no_end (table : table) ty =
 (* The parts of a type that is too large, however flat it is. A test asks for less. With a million, two functions that made a type 30 times as large in turn took 4 GB before they were refused. *)
 let most_parts = ref 100_000
 
+(* `n` less the parts of the type, or 0 if it has more. *)
+let rec left n ty = if n <= 0 then n else List.fold_left left (n - 1) (parts_of ty)
+let is_too_large ty = left !most_parts ty <= 0
+
 (* Whether a function that is looked at for each set of types gets larger ones for ever: they are nested very deep, or already deep for very many
    sets, as with f([x]) and f(Some(x)) in f; or there are thousands of sets, more than the types of the program explain. `deep` counts these for each function. Wide types say nothing. Ask once for each set. *)
 let grows (table : table) deep id types =
   let rec over n ty = n <= 0 || List.exists (over (n - 1)) (parts_of ty) in
-  let rec left n ty = if n <= 0 then n else List.fold_left left (n - 1) (parts_of ty) in
   let count id = let n = 1 + Option.value ~default:0 (Hashtbl.find_opt deep id) in Hashtbl.replace deep id n; n in
   (List.exists (fun ty -> parts_of ty <> []) types && count (id ^ " in all") > 1500 + most_types table)
   (* Ten times as large each time: that is too much long before it is deep. *)
-  || List.exists (fun ty -> left !most_parts ty <= 0) types
+  || List.exists is_too_large types
   || (List.exists (over 10) types && (count id > 200 || List.exists (fun ty -> over 40 ty || left 5_000 ty <= 0) types))
 
 (* Does a type belong to a group such as Ord, or are there too many types in it to say so? `given` is what the signature says about its own a, b, ... Sum is only for the library: + and 0. *)
@@ -386,7 +422,7 @@ let belonging table given group ty =
     match look ty with
     | Fun _ -> false
     | Var name -> List.exists (fun (g, v) -> v = name && (g = "Key" || not key)) given
-    | Unknown _ -> true
+    | Unknown _ | Con (("I64" | "String" | "Bool" | "Rune" | "Unit"), []) -> true
     | Tuple parts -> each parts
     | Con ("F64", _) -> not key
     (* A Dict is inside of it, but its order does not count for the hash. *)

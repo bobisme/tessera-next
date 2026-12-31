@@ -26,8 +26,21 @@ let one_by_one rows =
   if List.exists has_some rows then List.concat_map (fun row -> if has_some row then List.map (fun first -> first :: List.tl row) (flatten (List.hd row)) else [ row ]) rows
   else rows
 
+(* Those of the last types of which `kinds` was asked, while one match is looked at: they come again with each step. Only those that no pattern changes. *)
+let last_kinds : (ty * (kind * ty list) list) list ref = ref []
+
 (* The kinds of values of this type, each with the types of its parts. The patterns are no alternatives. *)
-let kinds ~grows table ty patterns =
+let rec kinds ~grows table ty patterns =
+  match List.assq_opt ty !last_kinds with
+  | Some found -> found
+  | None ->
+      let found = kinds_of ~grows table ty patterns in
+      (match look ty with
+      | Con (("I64" | "Rune" | "String" | "Array"), _) -> ()
+      | _ -> last_kinds := (ty, found) :: List.filteri (fun i _ -> i < 7) !last_kinds);
+      found
+
+and kinds_of ~grows table ty patterns =
   let numbers low high =
     let starts =
       List.concat_map
@@ -175,11 +188,13 @@ let is_reached ~grows table ty above pattern =
     | _ -> rows = []
   in
   steps := 0;
+  last_kinds := [];
   try go [ ty ] (List.map (fun pattern -> [ pattern ]) above) [ pattern ] with Too_long -> true
 
 (* `grows`: may this type get new cases later? `name`: how this file writes a type, or a case of one. *)
 let check ~grows ~name table pos ty patterns =
   steps := 0;
+  last_kinds := [];
   match missing ~grows ~name table [ ty ] (List.map (fun pattern -> [ pattern ]) patterns) with
   | Some (example :: _) -> Syntax.error pos "this does not cover every case, such as %s" example
   | _ -> ()

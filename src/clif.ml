@@ -174,8 +174,19 @@ let declare s prefix key text =
 
 let words count = String.concat ", " (List.init count (fun _ -> "i64"))
 
+(* There are few, and each call asks for one. *)
+let signatures : (int * int * string, string) Hashtbl.t = Hashtbl.create 64
+
 let signature s ?(results = 1) count convention =
-  let text = String.concat "" [ "("; words count; ") -> "; words results; " "; convention ] in
+  let key = (count, results, convention) in
+  let text =
+    match Hashtbl.find_opt signatures key with
+    | Some text -> text
+    | None ->
+        let text = String.concat "" [ "("; words count; ") -> "; words results; " "; convention ] in
+        Hashtbl.add signatures key text;
+        text
+  in
   declare s "sig" text (fun () -> text)
 
 let known names name make =

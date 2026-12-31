@@ -83,3 +83,13 @@ test "not reached"
   assert nested(1) = ["1"]
   assert unit(1) = ()
   assert later(1)(0.5) = 0.5
+
+# The numbers that the lines tell apart are others for each value in front of them.
+apart(p: (Bool, I64)) → I64 ← match p
+  (false, -9223372036854775808..=1) → 1
+  (false, 2..=9223372036854775807) → 2
+  (true, -9223372036854775808..=4) → 3
+  (true, 5..=9223372036854775807) → 4
+
+test "numbers told apart by the lines for one case"
+  assert [apart((false, 1)), apart((false, 5)), apart((true, 1)), apart((true, 5))] = [1, 2, 3, 4]

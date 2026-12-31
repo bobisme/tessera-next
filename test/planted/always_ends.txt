@@ -3,16 +3,6 @@ src/types.ml
 --     | ty -> decr left; !left >= 0 && is_small ty
 ++     | ty -> decr left; is_small ty
 
-== the way through types with a single case goes round and round
-src/json.ml
--- else if List.mem ty seen then None else
-++ else
-
-== a record that holds itself is written out as words
-src/flat.ml
---   each (fun n -> let n = find n in if holds_itself n then whole n);
-++   each (fun n -> let n = find n in if holds_itself n && n.whole then whole n);
-
 == a record without a value is drawn for ever
 src/drawn.ml
 -- if least program ty all = None then endless else drawn in

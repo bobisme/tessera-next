@@ -711,15 +711,27 @@ let compare_one ?(seeds = []) { id; old; now; changed; is_new } =
   let watch is_old program = List.iter (fun id -> List.iter (fun e -> watch_one is_old e.pos) (List.concat_map Places.all_of (code_in program id))) changed in
   watch true old.program;
   watch false now.program;
-  let visit is_old mine e =
+  (* The last expression at each of these bytes, and in which run: the second time a loop comes there, it has nothing to say. *)
+  let met = Array.make 4096 None and met_in = Array.make 4096 0 and run = ref 0 in
+  let visit is_old mine =
+    incr run;
+    let this_run = !run in
     let mark pos =
       if Bytes.get some_there (near pos) <> '\000' then
         let k = (is_old, key pos) in
         if Marks.mem watched k && not (Marks.mem mine k) then Marks.replace mine k ()
     in
-    mark e.pos;
-    (* A constant is worked out only once, maybe by another input. *)
-    match e.e with Constant name when List.mem name changed -> List.iter (fun (e : expr) -> mark e.pos) (code_in (if is_old then old else now).program name) | _ -> ()
+    let at_first e =
+      mark e.pos;
+      (* A constant is worked out only once, maybe by another input. *)
+      match e.e with Constant name when List.mem name changed -> List.iter (fun (e : expr) -> mark e.pos) (code_in (if is_old then old else now).program name) | _ -> ()
+    in
+    fun (e : expr) ->
+      let i = near e.pos in
+      if not (met_in.(i) = this_run && match met.(i) with Some other -> other == e | None -> false) then (
+        met.(i) <- Some e;
+        met_in.(i) <- this_run;
+        at_first e)
   in
   (* ---- one input ---- *)
   let endless = ref 0 and homeless = ref 0 in

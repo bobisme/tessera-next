@@ -7,7 +7,21 @@ open Tessera
 let () = Gc.set { (Gc.get ()) with minor_heap_size = 1024 * 1024; space_overhead = 10_000 }
 
 (* As the compiler starts, so that all tests see the library as users do. *)
-let snapshot = try Scanf.sscanf (Build.read_file "../bin/library_snapshot.ml") "let text = %S" Fun.id with Scanf.Scan_failure _ | End_of_file -> ""
+(* What stands between the quotes of a text that `%S` has written. Scanf would take 200 instructions for each of its million letters. *)
+let unquoted text =
+  let found = Buffer.create (String.length text) in
+  let rec go i =
+    match text.[i] with
+    | '"' -> Buffer.contents found
+    | '\\' -> (
+        match text.[i + 1] with
+        | '0' .. '9' -> Buffer.add_char found (Char.chr (int_of_string (String.sub text (i + 1) 3))); go (i + 4)
+        | c -> Buffer.add_char found (match c with 'n' -> '\n' | 't' -> '\t' | 'r' -> '\r' | 'b' -> '\b' | c -> c); go (i + 2))
+    | c -> Buffer.add_char found c; go (i + 1)
+  in
+  go (String.index text '"' + 1)
+
+let snapshot = unquoted (Build.read_file "../bin/library_snapshot.ml")
 let () = Check.use_snapshot snapshot
 
 let failures = ref 0
@@ -66,6 +80,9 @@ let before_running = ref None
 let running = ref (fun () -> ())
 type job = { pid : int; part : string; name : string option (* of a native program *); file : string; compare : Eval.outcome list -> unit }
 
+(* What is young when a process forks, both would move out of the way: here it is done once for all processes that follow. That was 3 % of the suite. *)
+let empty_the_small_heap = Gc.minor
+
 let jobs = ref []
 let count = ref 0
 let programs = ref 0
@@ -77,6 +94,7 @@ let job ?name ?(part = "") ?(about = Option.value name ~default:"") work compare
   let base = Filename.concat folder (Printf.sprintf "%d-%d" (Unix.getpid ()) !count) in
   let file = base ^ ".answer" in
   flush_all ();
+  empty_the_small_heap ();
   match Child.fork () with
   | 0 ->
       let cost = Cost.count ~children:true in
@@ -212,6 +230,7 @@ let rec side name work =
 and start_side name label work =
   let file = Filename.concat folder (Printf.sprintf "side-%d" (List.length !sides)) in
   flush_all ();
+  empty_the_small_heap ();
   match Child.fork () with
   | 0 ->
       List.iter (fun n -> n := 0) [ passed; failures; programs; unchanged ];
@@ -1510,15 +1529,58 @@ let ramp () =
         let count () = (Gc.quick_stat ()).major_collections in
         let before = count () in
         Ramp.up ~limit (fun () ->
-            for _ = 1 to 10 do
-              ignore (Sys.opaque_identity (Bytes.create 40_000_000));
-              Gc.minor ()
-            done;
+            (* One collection is enough of an answer: each goes through the whole library. *)
+            let rec go rounds =
+              if rounds > 0 && count () = before then (
+                ignore (Sys.opaque_identity (Bytes.create 40_000_000));
+                Gc.minor ();
+                go (rounds - 1))
+            in
+            go 10;
             count () - before)
       in
       Gc.set { (Gc.get ()) with space_overhead = 20 };
       check "a small heap is not collected" ~got:(string_of_int (collections max_int)) ~wanted:"0";
       check "a large heap is collected" ~got:(string_of_bool (collections 1 > 0)) ~wanted:"true")
+
+(* ---- the tables of the compiler ---- *)
+
+(* Only two keys with the same hash are compared, and there hardly are such in a program: so this asks directly. *)
+let tables () =
+  let lengths = [ 0; 1; 7; 8; 9; 15; 16; 17; 40 ] in
+  let changed text i = String.mapi (fun k c -> if k = i then Char.chr (Char.code c lxor 1) else c) text in
+  let around n = let text = String.make n 'a' in text :: String.make n '\000' :: List.filter_map (fun i -> if i >= 0 && i < n then Some (changed text i) else None) [ 0; n / 2; n - 1 ] in
+  let texts = List.concat_map around lengths in
+  let wrong keys = List.concat_map (fun a -> List.filter_map (fun b -> if Hashtbl.equal a b = (compare a b = 0) then None else Some (a, b)) keys) keys in
+  (* Texts of their own, not the same ones: those are equal before anybody asks. *)
+  let again = List.map (fun text -> Bytes.to_string (Bytes.of_string text)) texts in
+  check "two texts as keys" ~got:(String.concat ", " (List.map (fun (a, b) -> Printf.sprintf "%S and %S" a b) (wrong (texts @ again)))) ~wanted:"";
+  let mixed = [ `Text "a"; `Pair ("a", 1); `Pair (String.make 1 'a', 1); `Pair ("a", 2); `Pair ("b", 1); `None; `Real 1.0; `Real 2.0; `Many [ 1; 2 ]; `Many [ 1; 3 ]; `Many [] ] in
+  check "other keys" ~got:(string_of_int (List.length (wrong mixed))) ~wanted:"0";
+  check "a text and what is none" ~got:(string_of_bool (Hashtbl.equal (Obj.repr "a") (Obj.repr 1) || Hashtbl.equal (Obj.repr "a") (Obj.repr ("a", 1)))) ~wanted:"false";
+  (* Tables of variables against those of the standard library: the same steps, by chance, with few keys, so that many meet. *)
+  let steps seed =
+    let random = Random.State.make [| seed |] in
+    let ours = Numbered.create 16 and theirs = Stdlib.Hashtbl.create 16 in
+    let keys = Array.init 60 (fun i -> match i mod 4 with 0 -> i | 1 -> 1024 * i | 2 -> -i | _ -> max_int - i) in
+    let step n =
+      let key = keys.(Random.State.int random 60) in
+      (match Random.State.int random 5 with
+      | 0 | 1 -> Numbered.add ours key n; Stdlib.Hashtbl.add theirs key n
+      | 2 -> Numbered.replace ours key n; Stdlib.Hashtbl.replace theirs key n
+      | 3 -> Numbered.remove ours key; Stdlib.Hashtbl.remove theirs key
+      | _ -> if n mod 97 = 0 then (Numbered.reset ours; Stdlib.Hashtbl.reset theirs));
+      let all = ref [] in
+      Numbered.iter (fun key n -> all := (key, n) :: !all) ours;
+      Numbered.find_all ours key = Stdlib.Hashtbl.find_all theirs key
+      && Numbered.find_opt ours key = Stdlib.Hashtbl.find_opt theirs key
+      && Numbered.mem ours key = Stdlib.Hashtbl.mem theirs key
+      && Numbered.length ours = Stdlib.Hashtbl.length theirs
+      && List.sort compare !all = List.sort compare (List.of_seq (Stdlib.Hashtbl.to_seq theirs))
+    in
+    List.for_all step (List.init 300 Fun.id)
+  in
+  check "tables of variables" ~got:(string_of_bool (List.for_all steps [ 1; 2; 3 ])) ~wanted:"true"
 
 (* ---- when a program does not have to run again ---- *)
 
@@ -1544,11 +1606,13 @@ let results () =
   check "the files of the evaluator" ~got:(String.concat " " (List.filter (( <> ) "not_in_tessera") (Results.evaluator_files (Build.read_file "modules.txt"))))
     ~wanted:"common derived drawn eval hashtbl json letter_tables letters outside place ranges rules spelling typed types";
   check "the files that make the machine code" ~got:(String.concat " " (List.filter (( <> ) "not_in_tessera") (Results.maker_files (Build.read_file "modules.txt"))))
-    ~wanted:"cases clif common core cover derived drawn flat hashtbl impossible joined json lower machine_text memory out place ranges rules scope spelling syntax typed types";
-  let setups = List.map (fun changed -> Results.evaluator_setup ~read:(fun name -> if name = changed then "changed" else name) (Build.read_file "modules.txt")) [ ""; "eval"; "json"; "derived"; "spelling" ] in
-  check "another file of the evaluator" ~got:(string_of_int (List.length (List.sort_uniq compare setups))) ~wanted:"5";
+    ~wanted:"cases clif common core cover derived drawn flat hashtbl impossible joined json lower machine_text memory numbered out place ranges rules scope spelling syntax typed types";
+  let setups = List.map (fun changed -> Results.evaluator_setup ~read:(fun name -> if name = changed then "changed" else name) (Build.read_file "modules.txt")) [ ""; "eval"; "json"; "derived"; "spelling"; "hashtbl_stubs.c"; "rights_stubs.c" ] in
+  check "another file of the evaluator" ~got:(string_of_int (List.length (List.sort_uniq compare setups))) ~wanted:"7";
+  check "each file in C belongs to one that calls it" ~got:(String.concat " " (List.sort compare (List.map snd Results.stubs)))
+    ~wanted:(String.concat " " (List.filter (String.ends_with ~suffix:".c") (List.sort compare (Array.to_list (Sys.readdir "../src")))));
   let maker ?(setup = "s") changed = Results.maker_setup ~setup ~read:(fun name -> if name = changed then "changed" else name) (Build.read_file "modules.txt") in
-  check "another file behind the checked program" ~got:(string_of_int (List.length (List.sort_uniq compare (maker ~setup:"r" "" :: List.map maker [ ""; "clif"; "json"; "memory"; "types"; "eval" ])))) ~wanted:"6";
+  check "another file behind the checked program" ~got:(string_of_int (List.length (List.sort_uniq compare (maker ~setup:"r" "" :: List.map maker [ ""; "clif"; "json"; "memory"; "types"; "eval"; "hashtbl_stubs.c" ])))) ~wanted:"7";
   let runner changed = Results.runner ~read:(fun name -> if name = changed then "changed" else name) in
   check "another file that runs the programs" ~got:(string_of_int (List.length (List.sort_uniq compare (List.map runner [ ""; "build.ml"; "child.ml"; "child_stubs.c"; "dune" ])))) ~wanted:"5";
   (* If something new comes here that can change what a program is taken to say, it belongs to Results.runner_files. *)
@@ -1556,9 +1620,9 @@ let results () =
   let is_ours name = Sys.file_exists (Printf.sprintf "../src/%s.ml" (String.uncapitalize_ascii name)) in
   (* Of eval.ml it has only the type of an outcome, and digest.ml makes the keys themselves. *)
   check "what build.ml uses" ~got:(String.concat " " (List.filter is_ours (List.tl (String.split_on_char ' ' uses_of_build)))) ~wanted:"Child Clif Digest Eval";
-  check "the files behind the lowered program" ~got:(String.concat " " (Results.counted_files (Build.read_file "modules.txt"))) ~wanted:"cases clif core flat hashtbl machine_text memory out place";
+  check "the files behind the lowered program" ~got:(String.concat " " (Results.counted_files (Build.read_file "modules.txt"))) ~wanted:"cases clif core flat hashtbl machine_text memory numbered out place";
   let counted ?(setup = "s") changed = Results.counted_setup ~setup ~read:(fun name -> if name = changed then "changed" else name) (Build.read_file "modules.txt") in
-  check "another file behind the lowered program" ~got:(string_of_int (List.length (List.sort_uniq compare (counted ~setup:"r" "" :: List.map counted [ ""; "clif"; "memory"; "flat"; "types" ])))) ~wanted:"5";
+  check "another file behind the lowered program" ~got:(string_of_int (List.length (List.sort_uniq compare (counted ~setup:"r" "" :: List.map counted [ ""; "clif"; "memory"; "flat"; "types"; "hashtbl_stubs.c" ])))) ~wanted:"6";
   let lowered ?(setup = "s") ?(inputs = [ "i" ]) ?(last = 1) name = Results.key_of_lowered ~setup ~lowered:{ code = [ { name; params = []; results = []; body = Core.Int 0L } ]; last } ~inputs in
   check "another key for another lowered program" ~got:(string_of_int (List.length (List.sort_uniq compare [ lowered "f"; lowered "g"; lowered "f"; lowered ~last:2 "f"; lowered ~setup:"r" "f"; lowered ~inputs:[ "j" ] "f" ]))) ~wanted:"5";
   let program text = match mistakes "p.tes" text with Ok program -> program | Error why -> failwith why in
@@ -1832,6 +1896,7 @@ let suite () =
   (* All bodies too, once: each process would read those that it needs again. The command reads them one by one: see `command`. *)
   Hashtbl.iter (fun _ f -> ignore (Typed.the_body f)) (snd (Lazy.force !Check.library_now));
   ignore (Lazy.force library);
+  ignore (Scope.library_by_last_name (fst (Lazy.force !Check.library_now)).library.functions);
   (* A program or two reach this limit, and take longer than all others together. ./check all takes a third of
      the real one, 3,000,000, which alone was 1.9 of its 60 G. *)
   Cover.most_steps := if everything then 1_000_000 else 100_000;
@@ -1884,6 +1949,7 @@ let suite () =
       apart (fun check -> Packages.edges check (Filename.concat folder "edges")));
   side "small ones" (fun () ->
       results ();
+      tables ();
       ramp ();
       List.iter (fun entry -> apart (fun check -> Keys.changes check [ entry ])) (read_list "unchanged.txt");
       Keys.unknown check;

@@ -44,7 +44,7 @@
   packages.txt
   suite.ml
   machine_text.ml
-  ../src/child_stubs.c
+  (glob_files ../src/*.c)
   ../src/dune
   world.ml
   (glob_files ../src/*.ml)
@@ -71,7 +71,7 @@
   random_programs.exe
   ../src/build.ml
   ../src/child.ml
-  ../src/child_stubs.c
+  (glob_files ../src/*.c)
   ../src/dune
   ../backend/target/release/tessera-object
   ../backend/target/release/tessera-runtime.o

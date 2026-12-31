@@ -7,7 +7,7 @@
  (libraries unix)
  (foreign_stubs
   (language c)
-  (names child_stubs ramp_stubs rights_stubs))
+  (names child_stubs ramp_stubs hashtbl_stubs rights_stubs))
  (flags (:standard -no-keep-locs -w +a-4-9-40-41-42-44-45-70)))
 
 ; The library of the language travels inside the compiler.

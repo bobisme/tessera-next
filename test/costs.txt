@@ -1,39 +1,40 @@
-  4035  good files, native
-  2959  good files, evaluator
-  2946  command
-  2780  hints
-  2245  compared
-  2126  stops
-  1546  refused
-  1252  compiler in Tessera, with words, native
-  1184  promises
-   999  small ones
-   948  good files
+  3717  good files, native
+  3061  command
+  2700  hints
+  2421  good files, evaluator
+  1774  compared
+  1409  refused
+  1209  compiler in Tessera, with words, native
+  1112  promises
+  1078  stops
+   953  good files
+   923  small ones
    879  compiler in Tessera, with words, evaluator
-   788  checker in Tessera
-   531  other files with tests, native
-   446  stops, native
-   329  other files with tests
-   316  compiler in Tessera, with words
-   313  other files with tests, evaluator
-   223  one's own names
+   736  checker in Tessera
+   486  other files with tests, native
+   415  stops, native
+   330  one's own names
+   324  other files with tests
+   306  other files with tests, evaluator
+   301  compiler in Tessera, with words
+   168  more programs with words, native
    156  programs with words, evaluator
-   115  more programs with words, native
-   107  before the tests
-    77  small ones, native
-    68  library again
-    67  programs with input, native
-    55  programs that the command starts
-    45  advice
-    40  programs with input, evaluator
-    39  programs with words
-    36  programs with words, native
-    31  more programs with words, evaluator
-    29  more programs with words
-    28  checking the library
-    25  files, folders and variables, native
+    96  before the tests
+    74  small ones, native
+    73  library again
+    56  programs that the command starts
+    55  programs with input, native
+    51  more programs with words, evaluator
+    46  more programs with words
+    44  advice
+    40  programs with words
+    33  files, folders and variables, native
+    30  programs with input, evaluator
+    29  checking the library
+    24  programs with words, native
     22  one's own names, evaluator
-    16  collect
+    17  collect
+    17  files, folders and variables, evaluator
     14  stops, evaluator
-    11  programs with input
-     8  files, folders and variables, evaluator
+    13  programs with input
+     8  files, folders and variables

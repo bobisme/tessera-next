@@ -29,8 +29,18 @@ let signs =
     ("|", "|"); ("?", "?");
   ]
 
-(* Those that start with this byte. *)
-let signs_from = Array.init 256 (fun byte -> List.filter (fun (written, _) -> Char.code written.[0] = byte) signs)
+(* Those that start with each byte, in the same order. In one walk, since each start of the compiler makes them. *)
+let by_first_byte written all =
+  let found = Array.make 256 [] in
+  List.iter (fun one -> let byte = Char.code (written one).[0] in found.(byte) <- one :: found.(byte)) (List.rev all);
+  found
+
+let signs_from = by_first_byte fst signs
+
+(* The same for the reserved words, of which none is longer than this. *)
+let reserved_from = by_first_byte Fun.id reserved
+let longest = List.fold_left (fun n word -> max n (String.length word)) 0 reserved
+let is_reserved word = String.length word <= longest && match reserved_from.(Char.code word.[0]) with [] -> false | words -> List.exists (String.equal word) words
 
 type state = { file : string; text : string; mutable i : int; mutable line : int; mutable start : int (* of the line *);
   mutable known : int; mutable col : int (* the column of a place on this line, to count on from there *);
@@ -229,7 +239,7 @@ and tokens s ~inside =
         let from = s.i in
         while is_name (peek s) do s.i <- s.i + 1 done;
         let word = String.sub s.text from (s.i - from) in
-        add at (if String.length word <= 6 && List.exists (String.equal word) reserved then WORD word else if is_upper c then UPPER word else LOWER word);
+        add at (if is_reserved word then WORD word else if is_upper c then UPPER word else LOWER word);
         go true
     | c -> (
         match List.find_opt (fun (written, _) -> looking_at s written) signs_from.(Char.code c) with

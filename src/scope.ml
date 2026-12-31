@@ -534,13 +534,26 @@ let type_name env key = written env.world "type" key (plain key)
 let types_with_own env name = List.sort compare (List.filter (is_there env name) (types_below env.world name))
 let takes_first env name key = is_about key (fst (Hashtbl.find env.world.below (below_id key name)))
 
+(* The functions of the library by what stands behind their last dot: made once, since each file asks for each of its names. The table only grows, while the library itself is
+   checked. *)
+let by_last_name : ((string, signature) Hashtbl.t * int * (string, string) Hashtbl.t) option ref = ref None
+
+let library_by_last_name functions =
+  match !by_last_name with
+  | Some (known, n, found) when known == functions && n = Hashtbl.length functions -> found
+  | _ ->
+      let found = Hashtbl.create 1024 in
+      let add full _ = match String.rindex_opt full '.' with Some i when i > 0 -> Hashtbl.add found (String.sub full (i + 1) (String.length full - i - 1)) full | _ -> () in
+      Hashtbl.iter add functions;
+      by_last_name := Some (functions, Hashtbl.length functions, found);
+      found
+
 let library_types_with env name =
-  let add full _ found =
-    let i = String.length full - String.length name - 1 in
-    if i > 0 && full.[i] = '.' && String.ends_with ~suffix:name full && is_upper_name (String.sub full 0 i) && library_function env full <> None then String.sub full 0 i :: found
-    else found
+  let own full =
+    let own = String.sub full 0 (String.length full - String.length name - 1) in
+    if is_upper_name own && library_function env full <> None then Some own else None
   in
-  Hashtbl.fold add env.world.library.functions []
+  List.filter_map own (Hashtbl.find_all (library_by_last_name env.world.library.functions) name)
 
 (* Those where `name(value)` is enough, as this file writes them. *)
 let types_with env name =

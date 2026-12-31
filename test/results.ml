@@ -54,7 +54,11 @@ let maker_files = files_of [ "lower"; "machine_text"; "json" ]
 (* What makes the machine code from what Lower.run_lowered gives. No types there: so if an edit of the checker or of lower.ml leaves that as it is, the rest does too. *)
 let counted_files = files_of [ "machine_text" ]
 
-let setup_with ~read what files = digest (version :: what :: Sys.ocaml_version :: List.concat_map (fun name -> [ name; read name ]) files)
+(* What stands in C belongs to the file that calls it; ocamldep does not know of it. *)
+let stubs = [ ("hashtbl", "hashtbl_stubs.c"); ("outside", "rights_stubs.c"); ("child", "child_stubs.c"); ("ramp", "ramp_stubs.c") ]
+let with_stubs files = files @ List.filter_map (fun name -> List.assoc_opt name stubs) files
+
+let setup_with ~read what files = digest (version :: what :: Sys.ocaml_version :: List.concat_map (fun name -> [ name; read name ]) (with_stubs files))
 let evaluator_setup ~read modules = setup_with ~read "evaluator" (evaluator_files modules)
 
 (* `setup`: of everything behind the text for Cranelift. *)
@@ -77,7 +81,7 @@ let program_digest ~library (program : Typed.program) =
 let key_of_program ~setup ~program ~inputs = digest (setup :: program :: inputs)
 
 (* With the files as they stand beside the tests. *)
-let source name = Build.read_file (if name = "machine_text" then "machine_text.ml" else Printf.sprintf "../src/%s.ml" name)
+let source name = Build.read_file (if name = "machine_text" then "machine_text.ml" else if Filename.check_suffix name ".c" then "../src/" ^ name else Printf.sprintf "../src/%s.ml" name)
 let evaluator () = evaluator_setup ~read:source (Build.read_file "modules.txt")
 let maker ~setup = maker_setup ~read:source ~setup (Build.read_file "modules.txt")
 let counted ~setup = counted_setup ~read:source ~setup (Build.read_file "modules.txt")

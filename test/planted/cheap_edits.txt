@@ -6,8 +6,8 @@ src/hashtbl.ml
 
 == a table: two keys with one hash are one key
 src/hashtbl.ml
--- (hash = its_hash && compare key other = 0)
-++ (hash = its_hash)
+-- (hash = its_hash && equal key other)
+++ (hash = its_hash && (ignore equal; true))
 
 == a table that grows turns the items of a cell around
 src/hashtbl.ml
@@ -138,7 +138,7 @@ src/lower.ml
 
 == a type that gets a hundred times as large each time takes all memory
 src/types.ml
---   || List.exists (fun ty -> left !most_parts ty <= 0) types
+--   || List.exists is_too_large types
 ++ 
 
 == what gets back as it was counts as larger
