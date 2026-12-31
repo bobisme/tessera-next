@@ -38,7 +38,7 @@ let parts e =
   | Var _ | Int _ | Str _ | Message _ | Plain _ | Fixed _ | Jump _ | Stop _ -> []
   | Let (_, a, b) | Many (_, a, b) | Block (_, a, b) -> [ a; b ]
   | If (a, b, c) -> [ a; b; c ]
-  | Return a | Once (_, a, _) | Sure (_, a) -> [ a ]
+  | Return a | Once (_, a, _) | Sure (_, a) | Gone (_, a) -> [ a ]
   (* These are most of them, and `operands` also makes the function that puts others in their place. *)
   | Call (_, es, _) | Runtime (_, es, _) | Closure (_, es, _) | Object (_, es, _) | Words es | Array (es, _, _) | Join (es, _) | Op (_, es) -> es
   | Case (a, _) | Tag (a, _) | Length a | Part (a, _, _) -> [ a ]
@@ -51,7 +51,7 @@ let rec jumps_to l e =
   | Jump m -> l = m
   | Let (_, a, b) | Many (_, a, b) | Block (_, a, b) -> jumps_to l a || jumps_to l b
   | If (a, b, c) -> jumps_to l a || jumps_to l b || jumps_to l c
-  | Return a | Once (_, a, _) | Sure (_, a) -> jumps_to l a
+  | Return a | Once (_, a, _) | Sure (_, a) | Gone (_, a) -> jumps_to l a
   | _ -> false
 
 (* Not more than `most` + 1. *)

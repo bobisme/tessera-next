@@ -651,7 +651,7 @@ let rec emit s env ~last e =
             let v = compute s [ "call_indirect "; signature; ", "; code; "("; arguments; ")" ] in
             back s [ kind ] [ v ] ~through:true;
             give v)
-  | Case _ | Sure _ -> assert false (* Memory has none any more *)
+  | Case _ | Sure _ | Gone _ -> assert false (* Memory has none any more *)
   | Object (_, es, mark) ->
       all es (fun vs ->
           at_site s "object" mark (List.length es);

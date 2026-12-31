@@ -1,10 +1,12 @@
-# On one of its ways only, kept gives back what it got. So nobody can say that the new page in line 12 is always made: for a short input it stands in the memory of the old one.
+# On one of its ways only, kept gives back what it got. So nobody can say that the new page in line 14 is always made: for a short input it stands in the memory of the old one.
+# A shelf has so many numbers that it does not travel as its words: this is about objects.
 
 type Page ← ⟨words: Array String, number: I64, width: I64, height: I64⟩
-type Shelf ← ⟨size: I64, page: Option Page⟩
+type Shelf ← ⟨size: I64, page: Option Page, a: I64, b: I64, c: I64, d: I64, e: I64, f: I64, g: I64⟩
 
 kept(page: Page, size: I64) → Shelf ←
-  if size > 1 then ⟨size, page: Some(page)⟩ else ⟨size: 0, page: None⟩
+  if size > 1 then ⟨size, page: Some(page), a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7⟩
+  else ⟨size: 0, page: None, a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7⟩
 
 turned(size: I64) → (Shelf, Page) ←
   page ← Page⟨words: Array.repeat(size, "a"), number: size, width: 5, height: 7⟩
@@ -13,4 +15,4 @@ turned(size: I64) → (Shelf, Page) ←
 
 main(input: String) → String ←
   (shelf, page) ← turned(length(input))
-  f"{shelf.size} {shelf.page} {page}"
+  f"{shelf} {page}"

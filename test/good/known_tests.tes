@@ -1,0 +1,55 @@
+# A test whose answer is known goes away, and the plan says why (`Core.because`). src/plan_check.ml and src/lost.ml have to see that this is right: also for numbers that do
+# not fit into an int, if the test that goes has two parts, and if what stays is itself a stop behind patterns that fit.
+
+twice(x: I64) → I64 ←
+  if x = 5000000000 then
+    if x = 5000000000 then 1 else 2
+  else 3
+
+other(x: I64) → I64 ←
+  if x = -9223372036854775807 then
+    if x = 0 then 1 else 2
+  else if x = 9223372036854775807 then
+    if x = 3 then 1 else 4
+  else 3
+
+test "large numbers"
+  assert map([5000000000, 3, 705032704], twice) = [1, 3, 3]
+  assert map([-9223372036854775807, 9223372036854775807, 0, 1], other) = [2, 4, 3, 3]
+
+both(x: I64, y: I64) → I64 ←
+  if x = 3 then
+    if y = 2 ∧ x = 1 then 1 else 2
+  else 3
+
+test "a test with two parts, and one of them is known"
+  assert both(3, 2) = 2
+  assert both(1, 2) = 3
+
+type Fields ← One(Option (Array I64), I64) | Two(Array I64, I64) | Three(Array I64, String)
+
+named(n: I64) → I64 ←
+  all ← Fields.One(None, n)
+  match all
+    One(Some(a), _) | Two(a, _) | Three(a, "s") → length(a)
+    One(_, m) → m + 1
+    _ → 0
+
+test "a value that is known, and none of the patterns with this name fits it"
+  assert named(4) = 5
+
+type T ← A(Array I64, I64) | B(I64, I64) | C(I64, String) | D(I64)
+
+first(x: T, n: I64) → I64 ← match x
+  B(_, _) | C(_, _) | D(_) → n
+  A(_, _) →
+    match x
+      B(a, _) | C(a, _) | D(a) if n > 1 → a
+      A([a], _) | A([.., a], _) | D(a) if n > 1 → a
+      A([], m) → m
+      _ → n
+
+test "one name from several patterns, none of which can be"
+  all ← [T.A([], 5), T.A([1], 2), T.A([1, 4], 2), T.B(1, 2), T.C(1, "a"), T.D(1)]
+  assert map(all, x ↦ first(x, 3)) = [5, 1, 4, 3, 3, 3]
+  assert map(all, x ↦ first(x, 0)) = [5, 0, 0, 0, 0, 0]

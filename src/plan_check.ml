@@ -10,7 +10,14 @@
    which objects, and which words are 0 then. That is a claim like all others: wherever such a value is made, its words have to fit one of its shapes. Behind that a test leaves
    some of them, and a word that may be 0 is an object if all that are left have it.
 
+   Where a pass took a piece out, the plan has a mark that says why (`Core.because`). The reason has to be true there, by the same facts and shapes. A mark uses nothing, and one in a
+   place that nothing reaches is right. Whether anything is gone without a mark is asked in lost.ml.
+
    What it cannot know, or believes:
+   - whether a test is itself wrong, and whether code was moved to a wrong place. Only the random programs find that, by what they print. That goes for a test too that a pass has
+     worked out wrongly before it made the mark, as `2 = 3` to 1: the mark then speaks of the 1 that stands there, and that is what it says.
+   - whether the arm that a mark has as lost is the right one, or stayed while the other went. `Core.arms` decides it by the reason, for all passes, and nobody looks again.
+   - whether the piece that a mark calls lost belonged to the number that it names, and of `Is_not` whether the value is `found`: only that it can be, and that it is not `asked`.
    - what clif.ml and the runtime promise (backend/runtime/holds.txt), and that an index is good.
    - whether two tests always agree. Then it refuses a good program.
    - whether an object has the words that it is read with, unless it was made in the same function and no ways have met since. Also whether they are those of the case that
@@ -64,13 +71,29 @@ let promises = lazy (read_promises Runtime_holds.text)
    stand in the plan as such: records and cases that are not made leave tests of them behind, and what could never run need not be right. *)
 let number = -1
 let zero = -2
-let middle = -0x1_0000_0000
-let constant n = if n = 0L then zero else if Int64.abs n < 0x8000_0000L && n <> Int64.min_int then middle - Int64.to_int n else number
-let known x = if x = zero then Some 0 else if abs (x - middle) < 0x8000_0000 then Some (middle - x) else None
-let is_number x = x < 0 && x <> zero
+let middle = -0x1000_0000_0000_0000
 
-(* And behind these the numbers that nobody knows, each with a name of its own: see `numbers`. *)
-let first_unknown = min_int / 2
+(* Facts, and values that are known, have a number as an int, which is one bit too short, and values need room for others beside it. So each of the largest ones gets a stand-in from
+   `first_large` on: two different numbers never look the same, and `less` and `shown_number` know what it stands for. *)
+let first_large = 0x800_0000_0000_0000
+let large = ref [||]
+
+let int_of n =
+  if Int64.compare n (Int64.of_int first_large) < 0 && Int64.compare n (Int64.of_int (-first_large)) > 0 then Int64.to_int n
+  else
+    match Array.find_index (Int64.equal n) !large with
+    | Some i -> first_large + i
+    | None -> large := Array.append !large [| n |]; first_large + Array.length !large - 1
+
+let number_of i = if i >= first_large then !large.(i - first_large) else Int64.of_int i
+let less a b = if a < first_large && b < first_large then a < b else Int64.compare (number_of a) (number_of b) < 0
+let shown_number i = Int64.to_string (number_of i)
+(* From here down: the numbers that nobody knows, each with a name of its own: see `numbers`. *)
+let first_unknown = 2 * middle
+
+let constant n = if n = 0L then zero else middle - int_of n
+let known x = if x = zero then Some 0 else if x < zero && x > first_unknown + (first_large / 2) then Some (middle - x) else None
+let is_number x = x < 0 && x <> zero
 
 (* Where an object comes from: from another one, with its number, or one of these. *)
 let nowhere_else = -1 (* it was made or taken over here, and lives as long as somebody has a hold *)
@@ -84,6 +107,7 @@ type thing = {
   room : int; (* 0, or: not an object but the memory of one with so many words, from Open *)
   made : bool array; (* which words of it are objects, if it was made in this function. Else, or if that is not known: empty *)
   mutable owners : (int * int) list; (* the cases that it is a word of, and where in them *)
+  mutable asked : int list; (* the numbers that somebody got who asked for its case: see `case_of` *)
   mutable variable : int; (* the first one that had it, or -1 *)
   mutable seen : int; (* the last question that came here: see `is_alive` *)
 }
@@ -185,7 +209,7 @@ let name t x =
 
 (* ---- objects and their holds ---- *)
 
-let nothing = { from = nowhere_else; also = always; zero_too = false; room = 0; made = [||]; owners = []; variable = -1; seen = 0 }
+let nothing = { from = nowhere_else; also = always; zero_too = false; room = 0; made = [||]; owners = []; asked = []; variable = -1; seen = 0 }
 
 let add t thing =
   if t.count = Array.length t.things then t.things <- Array.append t.things (Array.make t.count nothing);
@@ -287,7 +311,7 @@ let owners t x = if x >= 0 then t.things.(x).owners else if x <= first_unknown t
 let add_owner t x owner = if x >= 0 then t.things.(x).owners <- owner :: t.things.(x).owners else if x <= first_unknown then t.named.(first_unknown - x) <- owner :: t.named.(first_unknown - x)
 
 let shape t case i = (Table.find t.cases case).forms.(i)
-let number_at shape at = Option.map Int64.to_int (List.assoc_opt at shape.numbers)
+let number_at shape at = Option.map int_of (List.assoc_opt at shape.numbers)
 
 let add_case t made =
   let case = t.count_of_cases in
@@ -297,7 +321,7 @@ let add_case t made =
 
 let every shapes = List.mapi (fun i _ -> i) shapes
 let new_case t shapes = add_case t { forms = Array.of_list shapes; all = every shapes; only_numbers = false; of_object = false }
-let numbers_only ?(of_object = false) numbers = { forms = Array.of_list (List.map (fun n -> { numbers = [ (0, Int64.of_int n) ]; there = [] }) numbers); all = every numbers; only_numbers = true; of_object }
+let numbers_only ?(of_object = false) numbers = { forms = Array.of_list (List.map (fun n -> { numbers = [ (0, number_of n) ]; there = [] }) numbers); all = every numbers; only_numbers = true; of_object }
 
 let group_of t state case = match Counts.find_opt case state.groups with Some group -> group | None -> [ Counts.singleton case (Table.find t.cases case).all ]
 
@@ -429,7 +453,7 @@ let fitting t state cases places words kinds value box =
         let cannot_be (_, said) = List.compare_length_with said 1 > 0 in
         if List.exists cannot_be numbers || List.exists cannot_be there then Some found
         else
-          let is_right shape = List.for_all (fun (at, n) -> List.assoc at numbers = [ Int64.to_int n ]) shape.numbers && List.for_all (fun (at, said) -> said = [ List.mem at shape.there ]) there in
+          let is_right shape = List.for_all (fun (at, n) -> List.assoc at numbers = [ int_of n ]) shape.numbers && List.for_all (fun (at, said) -> said = [ List.mem at shape.there ]) there in
           match List.filter_map Fun.id (List.mapi (fun i shape -> if is_right shape then Some i else None) value.shapes) with [] -> None | right -> Some (all_of found right))
   in
   List.fold_left one (Some []) (List.fold_left pick [ [] ] cases)
@@ -440,14 +464,14 @@ let plainly_fitting t words kinds { first; last; shapes } =
     first + at > last
     || (let x = words.(first + at) in
         match kinds.(first + at) with
-        | Raw -> ( match List.assoc_opt at shape.numbers with Some n -> known x = Some (Int64.to_int n) | None -> true)
+        | Raw -> ( match List.assoc_opt at shape.numbers with Some n -> known x = Some (int_of n) | None -> true)
         | Maybe -> if List.mem at shape.there then x >= 0 && not t.things.(x).zero_too else x = zero
         | _ -> true)
        && is_right shape (at + 1)
   in
   List.find_index (fun shape -> is_right shape 0) shapes
 
-let shown_word t state x = match known x with Some n -> string_of_int n | None -> if may_be_zero t state x then name t x ^ " or 0" else name t x
+let shown_word t state x = match known x with Some n -> shown_number n | None -> if may_be_zero t state x then name t x ^ " or 0" else name t x
 
 (* The words of each value have to fit one of its shapes. Behind that it is known which: by the number of its case in `cases`, if it has one. None: nothing comes this way. *)
 let fit t way state words kinds values ~what =
@@ -560,7 +584,7 @@ let one_number t here there a b =
   | _ -> (number, here, there)
 
 let comparison : op -> (int -> int -> bool) option = function
-  | IEqual -> Some ( = ) | INotEqual -> Some ( <> ) | ILess -> Some ( < ) | ILessEqual -> Some ( <= )
+  | IEqual -> Some ( = ) | INotEqual -> Some ( <> ) | ILess -> Some less | ILessEqual -> Some (fun a b -> not (less b a))
   | _ -> None
 
 let known_on_both t a b =
@@ -568,6 +592,10 @@ let known_on_both t a b =
   else
     let same = if a.same == b.same then a.same else Counts.merge (fun _ a b -> if a = b then a else None) a.same b.same in
     { a with facts = either a.facts b.facts; groups = either_group t a b; same }
+
+(* Is this number excluded, or are all others? On all ways that lead here, and never by a generous answer. *)
+let cannot_be t state x n = assume t state x ~only:n (Int.equal n) = None
+let can_only_be t state x n = assume t state x ~but:n (fun m -> m <> n) = None
 
 (* The number of a case is its first word. Of an object that was made here it is known. *)
 let the_case = 0xf_ffff
@@ -584,6 +612,7 @@ let case_of t way x ~all =
           let number = unknown_number t in
           let case = match Hashtbl.find_opt t.cases_of_objects all with Some case -> case | None -> let case = numbers_only ~of_object:true (List.init all Fun.id) in Hashtbl.replace t.cases_of_objects all case; case in
           add_owner t number (add_case t case, 0);
+          t.things.(x).asked <- number :: t.things.(x).asked;
           number)
 
 let note_case t x = function first :: _ when is_number first && first <> number || first = zero -> Table.replace t.words_of ((x lsl 20) + the_case) first | _ -> ()
@@ -618,6 +647,61 @@ let must_be_said t way state v =
   if may_be_zero t state x && owners t x = [] then refuse t way "v%d may be 0, and no table says when" v
 
 let look t way v = if v < Array.length t.values && t.set_in.(v) = t.now then t.values.(v) else refuse t way "v%d is used where it has no value" v
+
+(* ---- why a piece is gone ---- *)
+
+(* The case of an object as the tests on this way have asked for it: a mark does not say how many cases there are. If somebody asked in more than one way, those count from which something
+   is known here: the others may be meant for another outer case. *)
+let asked_case t way state v x =
+  match Table.find_opt t.words_of ((x lsl 20) + the_case) with
+  | Some noted -> [ noted ]
+  | None -> (
+      match t.things.(x).asked with
+      | [] -> refuse t way "a mark speaks of the case of v%d, but nobody has asked for that" v
+      | [ one ] -> [ one ]
+      | all -> ( match List.filter (fun number -> List.exists (fun (case, _) -> Counts.mem case state.groups) (owners t number)) all with [] -> refuse t way "a mark speaks of the case of v%d, but no test on this way says anything of it" v | tested -> tested))
+
+(* What a mark speaks of. It uses nothing, so an object may be gone by then. More than one: what is said has to be so for one of them. *)
+let marked_value t way state value =
+  let numbers =
+    match value with
+    | Int n -> [ constant n ]
+    | Var v -> [ look t way v ]
+    | Tag (Var v, _) -> ( match look t way v with x when x >= 0 && t.things.(x).room = 0 -> asked_case t way state v x | x -> refuse t way "a mark asks for the case of v%d, but that is %s" v (if x < 0 then name t x else "free memory"))
+    | _ -> refuse t way "a mark speaks of %s, which is no variable, no number and no case of a variable" (shown value)
+  in
+  List.iter (fun x -> if x >= 0 then refuse t way "a mark speaks of %s as of a number" (name t x)) numbers;
+  numbers
+
+(* `Never_gives` and `No_jump` speak of what goes on behind the mark, so the walk itself sees whether they are true. *)
+let true_here t way state because =
+  let checked value found =
+    let found = int_of found in
+    match List.filter (fun x -> not (cannot_be t state x found)) (marked_value t way state value) with
+    | [] -> refuse t way "a mark says that %s is %s, but it cannot be that" (shown value) (shown_number found)
+    | numbers -> (numbers, found)
+  in
+  match because with
+  | Never_gives | No_jump _ -> ()
+  | Is_not { value; asked; found } ->
+      let numbers, found = checked value found and asked = int_of asked in
+      if asked = found then refuse t way "a mark says that a piece for %s = %s never runs, but also that it is that" (shown value) (shown_number asked);
+      if not (List.exists (fun x -> cannot_be t state x asked) numbers) then refuse t way "a mark says that a piece for %s = %s never runs, but no test has excluded that" (shown value) (shown_number asked)
+  | Is { value; found } ->
+      let numbers, found = checked value found in
+      if not (List.exists (fun x -> can_only_be t state x found) numbers) then refuse t way "a mark says that %s can only be %s, but nothing here says so" (shown value) (shown_number found)
+
+(* `go` walks through what is left of a block with this label. *)
+let without_jump t way because go =
+  match because with
+  | No_jump label ->
+      let outer = Table.find_opt t.labels label and jumped = ref None in
+      Table.replace t.labels label jumped;
+      let found = go () in
+      (match outer with Some outer -> Table.replace t.labels label outer | None -> Table.remove t.labels label);
+      if !jumped <> None then refuse t way "a mark says that nothing jumps to L%d, but something does" label;
+      found
+  | _ -> go ()
 
 (* ---- where two ways meet ---- *)
 
@@ -793,9 +877,15 @@ let rec walk ?(goal = Goes_on) t (way : way) counts e : flow =
   | Release (m, e) -> walk ~goal t way (free t way counts m "released") e
   | Open (v, layout, parts, memory, e) -> walk ~goal t way (opened t way counts v layout parts memory) e
   | Return a -> walk ~goal:Ends t way counts a
+  (* Not as what the function gives: there it would never go on. *)
+  | Gone ({ because = Never_gives; _ }, rest) -> (
+      match walk t way counts rest with Never -> Never | Gives _ -> refuse t way "a mark says that nothing goes on behind a piece that gives no value, but it gives one")
+  | Gone ({ because; _ }, rest) ->
+      true_here t way counts because;
+      without_jump t way because (fun () -> walk ~goal t way counts rest)
   (* The second time it returns at once, with a hold of its own. The first time one hold stays with the program. *)
   | Once (_, a, kind) ->
-      if t.self.results <> [ kind ] || kind = Maybe then refuse t way "a constant is worked out once, but as something else than the function gives";
+      if goal <> Ends || t.self.results <> [ kind ] || kind = Maybe then refuse t way "a constant is worked out once, but as something else than the function gives";
       if not (Counts.is_empty counts.held) then refuse t way "a constant is worked out once, and %s has a hold in front of that" (name t (fst (Counts.min_binding counts.held)));
       walk ~goal:Ends t way counts a
   | e -> (
@@ -837,7 +927,7 @@ and tested t way counts test =
       let compare = Option.get (comparison op) in
       let against x n passes =
         let too_large (case, _) = let case = Table.find t.cases case in case.of_object && (n < 0 || List.compare_length_with case.all n <= 0) in
-        if List.exists too_large (owners t x) then refuse t way "somebody asks whether a case is %d, but its type has none with that number" n;
+        if List.exists too_large (owners t x) then refuse t way "somebody asks whether a case is %s, but its type has none with that number" (shown_number n);
         let if_ equal = if op = equal then Some n else None in
         let equal = if_ IEqual and other = if_ INotEqual in
         (assume t counts x ?only:equal ?but:other passes, assume t counts x ?only:other ?but:equal (fun m -> not (passes m)))
@@ -859,6 +949,9 @@ and tested t way counts test =
       | Gives (words, _) -> refuse t way "v%d gets %d words" v (List.length words))
   | Dup (v, e) -> tested t way (dup t way counts v) e
   | Drop (v, e) -> tested t way (drop t way counts v) e
+  | Gone ({ because; _ }, rest) when because <> Never_gives ->
+      true_here t way counts because;
+      without_jump t way because (fun () -> tested t way counts rest)
   | _ -> plain ()
 
 and opened t way counts v layout parts memory =
@@ -984,7 +1077,7 @@ and step t way counts e =
           numbers t way (List.take 1 values) "an operand";
           place_of t way counts (List.nth values 1);
           Gives ([ number ], counts))
-  | Let _ | Many _ | If _ | Block _ | Dup _ | Drop _ | Release _ | Open _ | Return _ | Once _ -> walk t way counts e
+  | Let _ | Many _ | If _ | Block _ | Dup _ | Drop _ | Release _ | Open _ | Return _ | Once _ | Gone _ -> walk t way counts e
   | Sure _ | Case _ -> refuse t way "a step in front of the plan is still in it"
 
 (* From left to right. *)

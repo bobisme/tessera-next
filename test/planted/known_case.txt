@@ -15,7 +15,7 @@ src/flat.ml
 
 == known case: what is never reached stays, and asks for words that nobody has
 src/memory.ml
--- { f with body = fst (reached f.body) }
+-- { f with body = fst (reached { t with marks = false } f.body) }
 ++ { f with body = (ignore reached; f.body) }
 
 == known case: another name behind reads that go away
@@ -25,8 +25,8 @@ src/memory.ml
 
 == known case: whoever knows the case still reads a word of another one
 src/memory.ml
---           | _ when case <> None && case <> Some (Int64.of_int layout.case) -> t.gone
-++           | _ when false && case <> Some (Int64.of_int layout.case) -> t.gone
+--           | _ when case <> None && case <> Some (Int64.of_int layout.case) ->
+++           | _ when false && case <> Some (Int64.of_int layout.case) ->
 
 == known case: a group of two types gives the words of the other one
 src/flat.ml

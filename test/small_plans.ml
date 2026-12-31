@@ -2,7 +2,8 @@
    fit its table, or an object is given back twice or never. src/plan_check.ml has to say the same of all of them. If it accepts a wrong one, it has a hole; if it refuses a right one, that is a
    false alarm. In test/parts/plans.ml, and more of them with ./check plans small SEED COUNT.
 
-   A plan gets three options as words, an object with three cases that is lent, and one that it has to give back. *)
+   A plan gets three options as words, an object with three cases that is lent, and one that it has to give back. Some have marks (`Core.gone`): one that says something else than what
+   happens there makes the plan wrong. *)
 
 open Tessera
 open Core
@@ -20,22 +21,29 @@ let chance n = Random.int n = 0
 let int n = Int (Int64.of_int n)
 let is n x = Op (IEqual, [ Var x; int n ])
 
+(* A few that do not fit into an int, or not into its half. Here and there one stands instead of 0, 1 or 2. *)
+let large = [ 5_000_000_000L; -5_000_000_000L; 0x4000_0000_0000_0000L; Int64.min_int; Int64.max_int ]
+(* For whoever only asks whether two are the same. *)
+let as_int n = match List.find_index (Int64.equal n) large with Some i -> 100 + i | None -> Int64.to_int n
+let some_number () = if chance 5 then pick large else Int64.of_int (Random.int 3)
+
 (* What can be used at a place. `words`: each word that may be 0, with the number that says so. `labels`: whether the object still has to be given back there. *)
 type here = { numbers : int list; words : (int * int) list; labels : (int * bool) list; owes : bool }
 
 let draw () =
-  let kinds = Table.create 64 and many = Hashtbl.create 8 and next = ref 0 and labels = ref 0 in
+  let kinds = Table.create 64 and many = Hashtbl.create 8 and next = ref 0 and labels = ref 0 and cases = ref [] in
   let fresh kind = incr next; Table.replace kinds !next kind; !next in
   let given = List.init options (fun _ -> let n = fresh Raw in (n, fresh Maybe)) in
   let object_ = fresh Ref in
   let own = fresh Ref in
-  let give_back e =
+  (* A part that nobody gives back is wrong wherever two ways meet behind it, also if they only stop then. So it stays away from there. *)
+  let give_back ?(alone = false) e =
     if chance 4 then
       let part = fresh Ref in
-      Open (own, { size = 1; refs = [| true |]; always = true; case = 0 }, [ (0, part) ], None, if chance 40 then e else Drop (part, e))
+      Open (own, { size = 1; refs = [| true |]; always = true; case = 0 }, [ (0, part) ], None, if alone && chance 10 then e else Drop (part, e))
     else Drop (own, e)
   in
-  let settled here e = if chance 60 then e else if here.owes then give_back e else e in
+  let settled here e = if chance 60 then e else if here.owes then give_back ~alone:(here.labels = []) e else e in
   let look (w, _) = Length (Var w) in
   let rec go depth here =
     let deeper here = go (max 0 (depth - 1)) here in
@@ -45,7 +53,7 @@ let draw () =
       if jumps <> [] && Random.bool () then let label, owes = pick jumps in if here.owes && not owes then give_back (Jump label) else Jump label
       else ends here
     else
-      match Random.int 14 with
+      match Random.int 16 with
       | 0 | 1 | 2 -> If (is (Random.int 3) (pick here.numbers), deeper here, deeper here)
       | 3 | 4 | 5 ->
           incr labels;
@@ -56,15 +64,17 @@ let draw () =
           Block (label, first, deeper { here with owes })
       | 6 ->
           let x = fresh Raw in
-          let known () = int (Random.int 3) in
+          let known () = Int (some_number ()) in
           let one = If (is (Random.int 2) (pick here.numbers), known (), known ()) in
           Let (x, (if Random.bool () then one else If (is (Random.int 2) (pick here.numbers), one, known ())), deeper { here with numbers = x :: here.numbers })
       | 7 ->
           let x = fresh Raw in
+          cases := x :: !cases;
           Let (x, Tag (Var object_, cases_of_object), deeper { here with numbers = x :: here.numbers })
       | 8 | 9 -> new_value depth here
       | 10 -> two_values depth here
       | 11 -> inner_value depth here
+      | 13 | 14 -> marked depth here
       | 12 when here.owes -> give_back (deeper { here with owes = false })
       | _ -> arms here
   (* One more option, made of another one. *)
@@ -114,8 +124,40 @@ let draw () =
         behind (If (is 1 (pick here.numbers), inside, int 0)) here
     | _ ->
       let tag = fresh Raw in
+      cases := tag :: !cases;
       Hashtbl.replace many x [ value one_or_none ];
       Let (tag, Tag (Var object_, cases_of_object), behind (If (is 2 tag, int 0, Many ([ x; y ], Words [ Var tag; Str "a" ], int 0))) { here with numbers = tag :: here.numbers })
+  (* A mark that may be true or not: most of them stand behind a test, and speak of what it asks for. *)
+  and marked depth here =
+    let deeper () = go (max 0 (depth - 1)) here in
+    let mark because rest = Gone ({ because; lost = [] }, rest) in
+    let some = some_number in
+    match Random.int 6 with
+    | 0 -> mark (No_jump (if here.labels = [] || Random.bool () then 1000 else fst (pick here.labels))) (deeper ())
+    | 1 ->
+        let leaves () =
+          match List.filter (fun (_, owes) -> owes = here.owes) here.labels with
+          | [] -> Stop "no"
+          | all -> if chance 3 then Stop "no" else Jump (fst (pick all))
+        in
+        mark Never_gives (If (is (Random.int 2) (pick here.numbers), leaves (), if chance 4 then deeper () else leaves ()))
+    | _ ->
+        let x = pick here.numbers in
+        (* Nobody may ask for a case that there is not. *)
+        let n = if List.mem x !cases then Int64.of_int (Random.int 3) else some () in
+        let about value yes =
+          let n = if chance 8 then some () else n and other = some () in
+          if yes then if Random.bool () then Is { value; found = n } else Is_not { value; asked = other; found = n }
+          else if chance 3 then Is { value; found = other }
+          else Is_not { value; asked = n; found = other }
+        in
+        let value = Var (if chance 8 then pick here.numbers else x) in
+        if chance 3 then
+          (* Of the object: the mark names it, not the variable that has the number. *)
+          let tag = fresh Raw in
+          let value = Tag (Var object_, 0) and n = if List.mem n large then 0L else n in
+          Let (tag, Tag (Var object_, cases_of_object), If (Op (IEqual, [ Var tag; Int n ]), mark (about value true) (deeper ()), mark (about value false) (deeper ())))
+        else If (Op (IEqual, [ Var x; Int n ]), mark (about value true) (deeper ()), mark (about value false) (deeper ()))
   (* A match of two values. The last arm has no test, as Flat and Memory leave it. Sometimes an arm is missing, or looks at the wrong word. *)
   and arms here =
     let a = pick here.words in
@@ -145,7 +187,7 @@ exception Stops
 exception Jumped of int
 
 (* A word is its number, or 1 for an object and 0 for none. `case`: that of the object. *)
-let run plan given case =
+let run ~seen plan given case =
   let values = Array.make (plan.variables + 1) 0 and holds = Array.make (plan.variables + 1) 0 in
   let params = List.map fst plan.func.params in
   List.iteri (fun i v -> values.(v) <- (if i < 2 * options then (given lsr (i / 2)) land 1 else 1)) params;
@@ -155,7 +197,7 @@ let run plan given case =
   let rec word e =
     match e with
     | Var v -> values.(v)
-    | Int n -> Int64.to_int n
+    | Int n -> as_int n
     | Str _ -> 1
     | Tag _ -> case
     | Op (_, [ a; b ]) -> Bool.to_int (word a = word b)
@@ -170,7 +212,7 @@ let run plan given case =
         let words = Array.of_list (go a) in
         let fits { first; last; shapes } =
           let is_right (shape : shape) =
-            List.for_all (fun (at, n) -> words.(first + at) = Int64.to_int n) shape.numbers && List.for_all (fun at -> (words.(first + at) <> 0) = List.mem at shape.there) (List.init (last - first) succ)
+            List.for_all (fun (at, n) -> words.(first + at) = as_int n) shape.numbers && List.for_all (fun at -> (words.(first + at) <> 0) = List.mem at shape.there) (List.init (last - first) succ)
           in
           List.exists is_right shapes
         in
@@ -182,14 +224,26 @@ let run plan given case =
     | Jump label -> raise (Jumped label)
     | Stop _ -> raise Stops
     | Drop (v, e) -> drop v; go e
+    | Gone (({ because = Is { value; _ } | Is_not { value; _ }; _ } as mark), e) -> seen := (mark, word value) :: !seen; go e
+    | Gone ({ because = Never_gives; _ }, e) -> ignore (go e); raise Goes_wrong
+    | Gone ({ because = No_jump label; _ }, e) -> ( try go e with Jumped l when l = label -> raise Goes_wrong)
     | Open (v, _, parts, _, e) -> drop v; List.iter (fun (_, part) -> values.(part) <- 1; holds.(part) <- 1) parts; go e
     | e -> [ word e ]
   in
   match go plan.func.body with _ -> if Array.exists (( <> ) 0) holds then raise Goes_wrong | exception Stops -> ()
 
 let is_right plan =
-  let rec all n = n < 0 || ((match run plan (n / cases_of_object) (n mod cases_of_object) with () -> true | exception Goes_wrong -> false) && all (n - 1)) in
-  all ((cases_of_object lsl options) - 1)
+  let seen = ref [] in
+  let rec all n = n < 0 || ((match run ~seen plan (n / cases_of_object) (n mod cases_of_object) with () -> true | exception Goes_wrong -> false) && all (n - 1)) in
+  (* What a mark says of a number, against all that the number was there. *)
+  let is_true (mark, _) =
+    let was n = List.exists (fun (other, m) -> other == mark && m = as_int n) !seen in
+    match mark.because with
+    | Is { found; _ } -> List.for_all (fun (other, m) -> other != mark || m = as_int found) !seen
+    | Is_not { asked; found; _ } -> asked <> found && was found && not (was asked)
+    | Never_gives | No_jump _ -> true
+  in
+  all ((cases_of_object lsl options) - 1) && List.for_all is_true !seen
 
 let faults plan =
   let modes = Hashtbl.create 1 and of_params = Hashtbl.create 1 in

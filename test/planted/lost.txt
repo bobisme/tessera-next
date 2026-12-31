@@ -1,0 +1,66 @@
+== what is gone without a mark: a step in a lost piece counts as one that stays, so it may also stand there twice
+src/lost.ml
+--     else if c.stays + c.lost > c.before +
+++     else if c.stays > c.before +
+
+== what is gone without a mark: nobody looks into lost pieces
+src/lost.ml
+--         List.iter (walk ~in_lost:true ~in_plan:false lost) gone.lost;
+++         if in_lost && not in_lost then List.iter (walk ~in_lost:true ~in_plan:false lost) gone.lost;
+
+== what is gone without a mark: a new stop that says that a pattern is known to fit may stand anywhere
+src/lost.ml
+--     if c.stays + c.lost + c.marked < c.before then
+++     if c.step = Stops no_test then None else if c.stays + c.lost + c.marked < c.before then
+
+== what is gone without a mark: two calls of a function are one step, wherever they stand
+src/lost.ml
+--   | Call (f, _, pos) -> Some (Calls (f, pos))
+++   | Call (f, _, _) -> Some (Calls (f, nowhere.pos))
+
+== what is gone without a mark: a constant may lose its Once, whatever is worked out in it
+src/lost.ml
+--   (match before.body with Once (name, _, _) when stands_in_program plan.body ->
+++   (match before.body with Once (name, _, _) when stands_in_program plan.body || plan.body <> before.body ->
+
+== what is gone without a mark: a new stop may also be the value of a step in the plan itself
+src/lost.ml
+-- when in_lost && why = no_test ->
+++ when why = no_test ->
+
+== what is gone without a mark: nobody counts the tests
+src/lost.ml
+--         add branches;
+++         if in_lost && not in_lost then add branches;
+
+== what is gone without a mark: a read of another case counts as a test if a mark stands in between
+src/lost.ml
+--     | Gone ({ because = Never_gives | No_jump _; _ }, rest) -> is_read rest
+++     | Gone ({ because = No_jump _; _ }, rest) -> is_read rest
+
+== what is gone without a mark: a mark for a test counts also without the arm
+src/lost.ml
+--   | Is _, _ :: _ -> Yes
+++   | Is _, _ -> Yes
+
+== what is gone without a mark: the compiler does not ask
+src/planned.ml
+--   Lost.check ~before marked;
+++   ignore (before, Lost.check);
+
+== the checker of plans: the compiler does not ask it
+src/planned.ml
+--   Lost.check ~before marked;
+--   Plan_check.check ~shapes plan;
+++   Lost.check ~before marked;
+++   ignore (Plan_check.check ~shapes, plan);
+
+== marks: they stay in the plan that becomes machine code
+src/planned.ml
+-- { f with body = Core.without_marks f.body }) marked
+++ { f with body = f.body }) marked
+
+== what is gone without a mark: an old stop that a pattern is known to fit is always taken for a read
+src/lost.ml
+--   | Some c -> branches.lost <- branches.lost + min !perhaps
+++   | Some c -> branches.lost <- branches.lost + min (0 * !perhaps)

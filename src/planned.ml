@@ -4,13 +4,19 @@
 (* For Flat to fill in. *)
 let no_shapes () = { Core.of_params = Hashtbl.create 64; of_results = Hashtbl.create 64; of_many = Hashtbl.create 64 }
 
+(* Asks both, and gives the plan as clif.ml is to have it. *)
+let approved ~before ~shapes ((marked, kinds, modes) as plan) =
+  Lost.check ~before marked;
+  Plan_check.check ~shapes plan;
+  (List.map (fun (f : Core.func) -> { f with body = Core.without_marks f.body }) marked, kinds, modes)
+
 let placed ?keep functions fresh =
   if not !Plan_check.on then Memory.placed ?keep functions fresh
   else
     let shapes = no_shapes () in
-    let plan = Memory.placed ?keep ~shapes functions fresh in
-    Plan_check.check ~shapes plan;
-    plan
+    let before = ref [] in
+    let plan = Memory.placed ?keep ~before:(fun functions -> before := functions) ~shapes functions fresh in
+    approved ~before:!before ~shapes plan
 
 let counted ({ code; last } : Memory.lowered) =
   if !Plan_check.on then

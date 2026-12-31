@@ -5,7 +5,7 @@
 #   ./check all                  runs them all, also what is left out after an edit (`everything` in test/), and then ./check beside. ./check all suite: without that.
 #                                ./check all kept: like that, but what has not changed since it passed does not run again; for landings with nothing but programs
 #   ./check quick                ./check, but not if it has passed within a day for the same files
-#   ./check beside [heavy]       json, csv, web and links side by side; heavy: also what a landing asks for if the compiler has changed. What passed within a day for the same
+#   ./check beside [heavy]       json, csv, web, links and the plans of all programs here side by side; heavy: also what a landing asks for if the compiler has changed. What passed within a day for the same
 #                                files does not run again: test/once.py says how it knows that
 #   ./check costs                writes what each part of the suite costs after an edit into test/costs/, if it has changed
 #   ./check planted [WORDS]      plants the mistakes of test/planted/; the tests have to find each. Two minutes for all, seconds for a few.
@@ -49,9 +49,10 @@
 #                                With --library also the functions of the library.
 #                                ./check proven does it for its random programs. See test/one_value.ml
 #   ./check plans [FILES]        does the checker of memory plans (src/plan_check.ml) find a fault? In all programs here and in the texts of the suite, each made in four ways:
-#                                15 seconds. It starts none. All other words here have it on too, where they compile; TESSERA_CHECK_PLAN=0 in front: off
+#                                a minute, also with marks for what was taken out: is it the same plan, and is nothing gone without one (src/lost.ml)? It starts none.
+#                                All other words here but `all` have src/plan_check.ml on too, where they compile (each landing asks for `plans` beside `all`); TESSERA_CHECK_PLAN=0 in front: off
 #   ./check plans small SEED COUNT     small plans that are run on every input: does it accept a wrong one, or refuse a right one? 100,000 take three seconds
-#   ./check plans random SEED COUNT    in random programs of all generators in test/. 20,000 take four minutes
+#   ./check plans random SEED COUNT    in random programs of all generators in test/, with marks in one of the four ways, in turn. At most 10,000 at once
 #   ./check steady SEED COUNT    does it say the same if lines and definitions about something else stand in between? 2,000 take a minute.
 #   ./check links                does a link, a heading or a path in our notes, the guide, README or AGENTS lead nowhere? Also in ./check all.
 #                                Only files that Git knows count.
@@ -232,7 +233,7 @@ case "$1" in
   beside)
     heavy=
     [ "$2" = heavy ] && heavy="held handed nested proven plans fmt values"
-    exec python3 test/once.py links json csv web $heavy ;;
+    exec python3 test/once.py links json csv web ours $heavy ;;
   quick) exec python3 test/once.py quick ;;
   links) compiler; limit 30; python3 test/room.py test && sh test/links_say.sh && exec sh test/links.sh ;;
   land) compiler; python3 test/since.py && exec python3 test/landing.py ;;

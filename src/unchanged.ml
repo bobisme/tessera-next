@@ -101,7 +101,7 @@ let plain ~name params body =
         let a = go a in
         let b = go b in
         StopNumbers (go place, a, "", b, "")
-    | Fixed _ | Many _ | Words _ | Sure _ | Dup _ | Drop _ | Open _ | Reuse _ | Release _ -> failwith "this is put in only behind the keys"
+    | Fixed _ | Many _ | Words _ | Sure _ | Gone _ | Dup _ | Drop _ | Open _ | Reuse _ | Release _ -> failwith "this is put in only behind the keys"
   in
   let body = go body in
   (params, body)
@@ -123,7 +123,7 @@ let named body =
     | Tag (a, _) | Length a | Part (a, _, _) | Case (a, _) | Return a | Once (_, a, _) -> go a
     | Let (_, a, b) | Item (a, b, _) | Byte (a, b) | Finite (a, b) | Block (_, a, b) -> go a; go b
     | If (a, b, c) | Checked (_, a, b, c) | StopNumbers (a, b, _, c, _) -> go a; go b; go c
-    | Many _ | Words _ | Sure _ | Dup _ | Drop _ | Open _ | Reuse _ | Release _ -> known := false
+    | Many _ | Words _ | Sure _ | Gone _ | Dup _ | Drop _ | Open _ | Reuse _ | Release _ -> known := false
   in
   go body;
   (List.sort_uniq compare !found, !known)

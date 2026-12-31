@@ -10,8 +10,8 @@ src/memory.ml
 
 == a test that cannot hold goes, with the call in front of it
 src/memory.ml
---           if Cases.calm a && not (Cases.exists (function Jump _ -> true | _ -> false) a) then c else Let (t.fresh (), a, c)
-++           c
+--           else mark t why [ lost ] (Let (t.fresh (), a, share t is known names stays))
+++           else mark t why [ a; lost ] (share t is known names stays)
 
 == a function that words touch is only rewritten if something else is to do in it
 src/flat.ml

@@ -64,7 +64,18 @@ type fixed =
 (* `tested`: the variable that holds the number of the case, and that number. *)
 type sure = { words : int list; tested : (int * int64) option }
 
-type exp =
+(* Why a piece never runs. In `Is_not` and `Is` the value is a variable, a number, or `Tag` of a variable: the number of its case (how many
+   cases there are stands at the test, not here: 0). *)
+type because =
+  | Is_not of { value : exp; asked : int64; found : int64 } (* the piece is for `asked`, but on every way here a test has said that it is `found` *)
+  | Is of { value : exp; found : int64 } (* the piece is for all others *)
+  | Never_gives (* it stood behind `rest`, which gives no value: it stops, returns or jumps away *)
+  | No_jump of int (* it stood behind this label, and nothing in `rest` jumps there *)
+
+(* What a pass took out, and why. Only for who checks that: see `Memory.placed`. *)
+and gone = { because : because; lost : exp list }
+
+and exp =
   | Var of int
   | Int of int64
   | Str of string
@@ -78,6 +89,7 @@ type exp =
   | Closure of string * exp list * mark (* a function, and the values it takes along *)
   | Apply of exp * exp list * kind * Place.pos (* the same *)
   | Object of bool * exp list * mark (* its words, one behind the other. true: a case, whose first word is its number *)
+  | Gone of gone * exp (* `rest`: here a piece was taken out, and it goes on with this. No code comes of it *)
   | Sure of sure * exp (* from here on these words are those of the case that was tested. In front of it they may be of another one, so nobody may look into them there *)
   | Case of exp * layout (* the same value, which is known to be this case here. Flat takes it out again *)
   | Plain of int (* a case that holds nothing: an object with only the number of the case *)
@@ -198,6 +210,30 @@ let op_name = function
   | FNegative -> "negative" | FEqual -> "=." | FNotEqual -> "≠." | FLess -> "<." | FLessEqual -> "≤." | FromInt -> "F64.from"
   | FRoot -> "root" | ToInt -> "whole"
 
+(* A mark goes in front of the step whose value it stood in, so that all who look what a step does see the same as without it. *)
+let rec before_marks e k = match e with Gone (g, e) -> Gone (g, before_marks e k) | e -> k e
+
+(* Of a test whose answer is known: which arm stays and which one is lost, so that no pass mixes them up. The reason that the mark gives is the one that decides here, and
+   plan_check.ml looks whether it is true. *)
+let arms because yes no = match because with Is_not _ | Is { value = Int 0L; _ } -> (no, yes) | _ -> (yes, no)
+
+let rec without_marks e =
+  let go = without_marks in
+  match e with
+  | Gone (_, e) -> go e
+  | Let (v, a, b) -> let a = go a in Let (v, a, go b)
+  | Many (vs, a, b) -> let a = go a in Many (vs, a, go b)
+  | If (a, b, c) -> let a = go a in let b = go b in If (a, b, go c)
+  | Block (l, a, b) -> let a = go a in Block (l, a, go b)
+  | Return a -> Return (go a)
+  | Once (name, a, k) -> Once (name, go a, k)
+  | Sure (s, e) -> Sure (s, go e)
+  | Dup (v, e) -> Dup (v, go e)
+  | Drop (v, e) -> Drop (v, go e)
+  | Release (v, e) -> Release (v, go e)
+  | Open (v, layout, parts, memory, e) -> Open (v, layout, parts, memory, go e)
+  | e -> e
+
 (* For people: tessera core p.tes *)
 let print func =
   let out = Buffer.create 1024 in
@@ -222,7 +258,13 @@ let print func =
     | Fields all -> Printf.sprintf "⟨%s⟩" (String.concat ", " (List.map fixed all))
     | Items (all, _) -> Printf.sprintf "[%s]" (String.concat ", " (List.map fixed all))
   in
-  let rec small e =
+  let rec reason (g : gone) =
+    match g.because with
+    | Is_not { value; asked; found } -> Printf.sprintf "gone: for %s = %Ld, but it is %Ld" (small value) asked found
+    | Is { value; found } -> Printf.sprintf "gone: for others than %s = %Ld" (small value) found
+    | Never_gives -> "gone: what stood behind this"
+    | No_jump l -> Printf.sprintf "gone: what stood behind label %d" l
+  and small e =
     let all es = String.concat ", " (List.map small es) in
     match e with
     | Var v -> Printf.sprintf "v%d" v
@@ -233,6 +275,7 @@ let print func =
     | Closure (f, es, _) -> Printf.sprintf "closure %s[%s]" f (all es)
     | Apply (f, es, _, _) -> Printf.sprintf "%s(%s)" (small f) (all es)
     | Sure (s, e) -> Printf.sprintf "(sure of %s; %s)" (names s.words) (small e)
+    | Gone (g, e) -> Printf.sprintf "(%s; %s)" (reason g) (small e)
     | Words es -> Printf.sprintf "words %s" (all es)
     | Many (vs, a, b) -> Printf.sprintf "(%s ← %s; %s)" (names vs) (small a) (small b)
     | Case (e, layout) -> Printf.sprintf "%s as case %d" (small e) layout.case
@@ -278,6 +321,10 @@ let print func =
         go depth b
     | Sure ({ words = vs; _ }, e) ->
         line depth ("sure of " ^ names vs);
+        go depth e
+    | Gone (g, e) ->
+        line depth (reason g);
+        List.iter (go (depth + 2)) g.lost;
         go depth e
     | Many (vs, a, b) ->
         line depth (Printf.sprintf "%s ← %s" (names vs) (small a));

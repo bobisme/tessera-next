@@ -309,8 +309,11 @@ type words = {
   values : (exp list) Table.t; (* the words of a variable that is in words *)
   names : exp Table.t; (* other variables that are such a word *)
   mutable decided : int; (* tests whose answer is known *)
+  marks : bool; (* what goes away leaves a mark *)
   shapes : shapes option; (* to be filled in *)
 }
+
+let gone w because lost e = if w.marks then Gone ({ because; lost }, e) else e
 
 let named w kind =
   let v = w.t.fresh () in
@@ -461,7 +464,10 @@ let rec rewrite w ~result target e =
   let go = rewrite w ~result in
   match e with
   (* A word of another case than the one that was made: never reached. *)
-  | Let (_, Part (Var x, _, layout), _) when group w x <> None && Cases.is_of_another_case (List.hd (words_of w x)) layout -> w.decided <- w.decided + 1; Stop no_test
+  | Let (_, Part (Var x, _, layout), _) when group w x <> None && Cases.is_of_another_case (List.hd (words_of w x)) layout ->
+      w.decided <- w.decided + 1;
+      let value = List.hd (words_of w x) in
+      gone w (Is_not { value; asked = Int64.of_int layout.case; found = (match value with Int n -> n | _ -> assert false) }) [ e ] (Stop no_test)
   | Let (v, a, b) -> (
       match group w v with
       | Some n -> (
@@ -472,25 +478,25 @@ let rec rewrite w ~result target e =
               Table.replace w.values v (List.map (fun v -> Var v) vs);
               tell_words w v;
               tell_many w n vs;
-              let a = go (Some n) a in
-              Many (vs, a, go target b))
+              before_marks (go (Some n) a) (fun a -> Many (vs, a, go target b)))
       | None -> (
-          match (a, go None a) with
+          before_marks (go None a) @@ fun now ->
+          match (a, now) with
           | _, ((Var _ | Int _) as value) ->
               Table.replace w.names v value;
               let b = go target b in
               (match a with Part (Var x, _, layout) when is_reference w.t v && group w x <> None -> sure (words_of w x) layout [ value ] b | _ -> b)
           | _, a -> Let (v, a, go target b)))
   | If (a, b, c) -> (
-      match go None a with
+      before_marks (go None a) @@ function
       (* The case is known here. The way that is never taken asks for words that are not there. *)
-      | Int n -> w.decided <- w.decided + 1; go target (if n = 0L then c else b)
+      | Int n -> w.decided <- w.decided + 1; let why = Is { value = Int n; found = n } in let stays, lost = arms why b c in gone w why [ lost ] (go target stays)
       | a -> let b = go target b in If (a, b, go target c))
   | Block (l, a, b) ->
       let before = w.decided in
       let a = go target a in
-      if w.decided > before && not (Cases.jumps_to l a) then a else Block (l, a, go target b)
-  | Return a -> Return (go result a)
+      if w.decided > before && not (Cases.jumps_to l a) then gone w (No_jump l) [ b ] a else Block (l, a, go target b)
+  | Return a -> before_marks (go result a) (fun a -> Return a)
   | Once (name, a, k) -> Once (name, go None a, k)
   | Jump _ | Stop _ | Int _ | Str _ | Message _ -> e
   | Call (f, es, pos) -> (
@@ -563,10 +569,10 @@ let analyze fresh kinds by_address functions =
   (t, functions)
 
 (* `given`: parameters with a mark, which their words get too. *)
-let program ?shapes fresh kinds by_address ~given functions =
+let program ?(marks = false) ?shapes fresh kinds by_address ~given functions =
   let t, functions = analyze fresh kinds by_address functions in
   decide t.all;
-  let w = { t; values = Table.create 64; names = Table.create 64; decided = 0; shapes } in
+  let w = { t; values = Table.create 64; names = Table.create 64; decided = 0; marks; shapes } in
   let one ((f : func), groups, folds) =
     (* Most functions have to do with nothing that is in words. *)
     if not (folds || List.exists in_words groups) then f

@@ -522,7 +522,7 @@ let next_use st v path behind =
     | Let (own, Item (Var a, _, Ref), b) -> read own a items; go b
     | Let (_, a, b) | Many (_, a, b) | Block (_, a, b) -> go a; go b
     | If (a, b, c) -> go a; go b; go c
-    | Dup (_, e) | Drop (_, e) | Release (_, e) | Sure (_, e) | Return e | Once (_, e, _) -> go e
+    | Dup (_, e) | Drop (_, e) | Release (_, e) | Sure (_, e) | Gone (_, e) | Return e | Once (_, e, _) -> go e
     | Open (a, _, parts, _, e) -> List.iter (fun (i, own) -> read own a i) parts; go e
     | Tag (Var a, _) | Length (Var a) | Part (Var a, _, _) | Item (Var a, _, _) -> if Table.find_opt same a = Some [] then raise (Found (nowhere, ""))
     | Call (called, es, pos) -> among ~called pos es
@@ -713,7 +713,7 @@ let rec stops = function
   | Stop _ | StopNumbers _ | Runtime ("stop", _, _) -> true
   | Let (_, a, b) | Many (_, a, b) -> stops a || stops b
   | If (_, a, b) -> stops a && stops b
-  | Dup (_, e) | Drop (_, e) | Open (_, _, _, _, e) | Release (_, e) | Sure (_, e) | Return e -> stops e
+  | Dup (_, e) | Drop (_, e) | Open (_, _, _, _, e) | Release (_, e) | Sure (_, e) | Gone (_, e) | Return e -> stops e
   | _ -> false
 
 (* Is this value an item of an array, as it stands there, a part of one, or a new object with one in it? As in keys, entries, enumerate. *)
@@ -722,7 +722,7 @@ let rec is_item t = function
   | Var v -> Table.mem t.from_array v
   | Part (x, _, _) -> is_item t x
   | Object (_, es, _) -> List.exists (is_item t) es
-  | Let (_, _, e) | Many (_, _, e) | Dup (_, e) | Drop (_, e) | Release (_, e) | Sure (_, e) | Open (_, _, _, _, e) -> is_item t e
+  | Let (_, _, e) | Many (_, _, e) | Dup (_, e) | Drop (_, e) | Release (_, e) | Sure (_, e) | Gone (_, e) | Open (_, _, _, _, e) -> is_item t e
   | If (_, a, b) -> if stops a then is_item t b else is_item t a && (stops b || is_item t b)
   | _ -> false
 
@@ -794,7 +794,7 @@ let rec eval t env st targets e =
       let parts = List.filter (fun (i, _) -> Core.is_ref layout i) parts in
       List.iter (fun (i, own) -> if not (Table.mem t.told.names own || Table.mem t.told.words own) then Table.replace t.is own (v, [ i ])) parts;
       eval t env (opened st v parts memory) targets e
-  | Release (_, e) | Sure (_, e) -> eval t env st targets e
+  | Release (_, e) | Sure (_, e) | Gone (_, e) -> eval t env st targets e
   | Call (f, es, pos) ->
       let st, given = arguments t st es (Array.to_list (Hashtbl.find t.modes f)) in
       call t env st targets f given pos

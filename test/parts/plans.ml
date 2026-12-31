@@ -369,6 +369,98 @@ let skipped () =
   bad "a constant array with another mark" "than its mark says" (f [] (let_ 1 (Fixed (Items ([ Number 5L ], 1))) over));
   bad "a constant object that is read as another one" "made with other words" (f [] (let_ 1 (Fixed (Fields [ Number 5L ])) (Length (Part (Var 1, 0, of_size 1)))))
 
+(* Why a piece is gone. *)
+let reasons () =
+  let f ?gives = func ?gives "f" in
+  let is n v = Op (IEqual, [ Var v; Int n ]) in
+  let tag v = Tag (Var v, 2) in
+  (* In a mark. It does not say how many cases there are. *)
+  let mark_of v = Tag (Var v, 0) in
+  let mark because rest = Gone ({ because; lost = [] }, rest) in
+  let is_not ?(rest = over) value asked found = mark (Is_not { value; asked; found }) rest and only ?(rest = over) value found = mark (Is { value; found }) rest in
+  let no_test = "no test has excluded that" and cannot = "but it cannot be that" and nobody_says = "nothing here says so" in
+  let numbers = [ lent 20; lent 21 ] in
+  let behind_1 e = f numbers (If (is 1L 20, e, over)) and behind_not_1 e = f numbers (If (is 1L 20, over, e)) in
+  good "is not: a test has said so" (behind_1 (is_not (Var 20) 2L 1L));
+  good "is not: a test has excluded it" (behind_not_1 (is_not (Var 20) 1L 0L));
+  bad "is not: no test" no_test (f numbers (is_not (Var 20) 2L 1L));
+  bad "is not: another variable" no_test (behind_1 (is_not (Var 21) 2L 1L));
+  bad "is not: another number" no_test (behind_not_1 (is_not (Var 20) 2L 0L));
+  bad "is not: what was found is excluded" cannot (behind_1 (is_not (Var 20) 2L 3L));
+  bad "is not: what was found is what was asked" "also that it is that" (behind_1 (is_not (Var 20) 1L 1L));
+  bad "is not: on one of two ways only" no_test (f numbers (let_ 22 (If (is 1L 20, If (is 1L 21, over, Stop "no"), over)) (is_not (Var 20) 2L 1L)));
+  good "is: a test has said so" (behind_1 (only (Var 20) 1L));
+  bad "is: another variable" nobody_says (behind_1 (only (Var 21) 1L));
+  bad "is: another number" cannot (behind_1 (only (Var 20) 2L));
+  bad "is: a test for something else" nobody_says (behind_not_1 (only (Var 20) 0L));
+  (* Numbers that do not fit into half an int, or not into a whole one. The first two are the same in the lower 63 bits. *)
+  (* Wrong wherever somebody comes by. *)
+  let never = Length (Var 59) in
+  let large n =
+    let shown = Int64.to_string n in
+    good (shown ^ ": a test has said so") (f numbers (If (is n 20, only (Var 20) n, over)));
+    good (shown ^ ": it is not another one") (f numbers (If (is n 20, is_not (Var 20) 0L n, is_not (Var 20) n 0L)));
+    good (shown ^ ": two tests, and what cannot be needs not be right") (f numbers (If (is n 20, If (is n 20, over, never), over)));
+    bad (shown ^ ": 0 is another one") cannot (f numbers (If (is n 20, only (Var 20) 0L, over)));
+    bad (shown ^ ": the other way round") cannot (f numbers (If (is 0L 20, only (Var 20) n, over)));
+    bad (shown ^ ": nobody has asked") nobody_says (f numbers (only (Var 20) n));
+    good (shown ^ ": it stands there") (f [] (only (Int n) n))
+  in
+  List.iter large [ Int64.min_int; 0x8000_0000L; 5_000_000_000L; -5_000_000_000L; 0x0800_0000_0000_0000L; 0x4000_0000_0000_0000L; Int64.max_int ];
+  let order op a b = Op (op, [ a; b ]) in
+  let sorted = [ Int64.min_int; -0x4000_0000_0000_0000L; -5_000_000_000L; 0L; 5_000_000_000L; 0x3fff_ffff_ffff_ffffL; 0x4000_0000_0000_0000L; Int64.max_int ] in
+  List.iteri (fun i a -> List.iteri (fun j b ->
+      let one op yes = f numbers (If (is a 20, If (order op (Var 20) (Int b), (if yes then over else never), if yes then never else over), over)) in
+      good (Printf.sprintf "%Ld < %Ld" a b) (one ILess (i < j));
+      good (Printf.sprintf "%Ld ≤ %Ld" a b) (one ILessEqual (i <= j));
+      bad (Printf.sprintf "%Ld < %Ld, the wrong way" a b) "has no value" (one ILess (i >= j))) sorted) sorted;
+  good "is: a number that stands there" (f [] (only (Int 2L) 2L));
+  bad "is: another one stands there" cannot (f [] (only (Int 3L) 2L));
+  good "a mark in front of a test" (f numbers (If (is 1L 20, If (only ~rest:(is 1L 21) (Var 20) 1L, over, over), over)));
+  bad "the same, and not true" nobody_says (f numbers (If (only ~rest:(is 1L 21) (Var 20) 1L, over, over)));
+  good "a mark that nothing reaches" (f numbers (If (over, only (Var 20) 7L, over)));
+  bad "a variable that nobody knows" "has no value" (f [] (only (Var 20) 7L));
+  bad "an object as a number" "as of a number" (f [ lent 1 ] (only (Var 1) 7L));
+  bad "the case of a number" "asks for the case of v20" (f numbers (only (mark_of 20) 7L));
+  bad "something else" "which is no variable" (f [ lent 1 ] (only (Length (Var 1)) 7L));
+  (* A case in words: the table says how many there are. *)
+  let shapes = table ~params:[ ("f", option) ] () in
+  let words e = f [ lent 21; lent 40 ] (If (is 1L 21, over, e)) in
+  good ~shapes "a case in words, the only one that is left" (words (only (Var 21) 0L));
+  bad ~shapes "a case in words, another one" cannot (words (only (Var 21) 1L));
+  bad ~shapes "a case in words, without a test" nobody_says (f [ lent 21; lent 40 ] (only (Var 21) 0L));
+  (* The case of an object, which may be gone. *)
+  let case_of_1 yes no = f [ taken 1 ] (let_ 30 (tag 1) (drop 1 (If (is 1L 30, yes, no)))) in
+  good "only one of two cases is left" (case_of_1 over (only (mark_of 1) 0L));
+  good "the case of an object that is gone" (case_of_1 (only (mark_of 1) 1L) (is_not (mark_of 1) 1L 0L));
+  bad "the case of an object, another number" cannot (case_of_1 (only (mark_of 1) 0L) over);
+  let nobody_asked = "but nobody has asked for that" in
+  bad "the case of an object, without a test" nobody_asked (f [ lent 1 ] (only (mark_of 1) 0L));
+  bad "only a read says which case it is" nobody_asked (f [ lent 1 ] (let_ 21 (Length (Part (Var 1, 1, { size = 2; refs = [| false; true |]; always = false; case = 1 }))) (only (mark_of 1) 1L)));
+  bad "a test for the case on one of two ways only" nobody_says (f [ lent 1; lent 20 ] (let_ 21 (If (is 1L 20, let_ 30 (tag 1) (If (is 1L 30, over, Stop "no")), over)) (only (mark_of 1) 1L)));
+  (* One word that is asked for as two types, below two cases of something else. *)
+  let two_types mark_2 mark_5 = f [ lent 20; lent 1 ] (If (is 0L 20, let_ 30 (tag 1) (If (is 1L 30, over, mark_2)), let_ 31 (Tag (Var 1, 5)) (If (is 1L 31, over, mark_5)))) in
+  good "one word of two types: the last of two cases, and one that is not the first of five" (two_types (only (mark_of 1) 0L) (is_not (mark_of 1) 1L 4L));
+  bad "one word of two types: what holds of two cases is no answer for five" no_test (two_types over (is_not (mark_of 1) 4L 0L));
+  bad "one word of two types: it is not the last of five" nobody_says (two_types over (only (mark_of 1) 0L));
+  good "the case of an object that is made here" (f [] (let_ 2 (Object (true, [ Int 3L; Int 5L ], nowhere)) (drop 2 (only (mark_of 2) 3L))));
+  (* It says how many cases there are. *)
+  bad "only one case is left, but it is another one" cannot (case_of_1 over (only (mark_of 1) 2L));
+  bad "two of three are left" nobody_says (f [ lent 1 ] (let_ 30 (Tag (Var 1, 3)) (If (is 1L 30, over, only (mark_of 1) 0L))));
+  good "a mark behind a test for each case, where nothing comes" (f [ lent 1 ] (let_ 30 (tag 1) (If (is 1L 30, over, If (is 0L 30, over, only (mark_of 1) 7L)))));
+  (* What goes on behind the mark. *)
+  let never = mark Never_gives in
+  good "never gives: a stop" (f [ taken 1 ] (never (Stop "no")));
+  good "never gives: a jump, a return" (f numbers (Block (1, let_ 22 (If (is 1L 20, never (Jump 1), never (Return over))) over, over)));
+  bad "never gives: it does, as the end of the function" "but it gives one" (f [] (never over));
+  bad "never gives: it does, for a variable" "but it gives one" (f [] (let_ 22 (never over) over));
+  bad "never gives: on one of two ways it does" "but it gives one" (f numbers (never (If (is 1L 20, Stop "no", over))));
+  let no_jump l = mark (No_jump l) in
+  good "no jump" (f [] (no_jump 1 over));
+  good "no jump there, but to another label" (f [] (Block (2, no_jump 1 (Jump 2), over)));
+  bad "no jump: there is one" "nothing jumps to L1, but something does" (f numbers (no_jump 1 (If (is 1L 20, Jump 1, over))));
+  bad "no jump: there is one, in a test" "nothing jumps to L1, but something does" (f numbers (If (no_jump 1 (If (is 1L 20, Jump 1, is 1L 21)), over, over)))
+
 let twice () =
   let f ?gives = func ?gives "f" in
   let second = "gets a value a second time" in
@@ -468,6 +560,23 @@ let on_one_way () =
   bad ~shapes:with_it "a type without cases" "had 0 cases" (f (let_ 24 (Tag (Var 1, 0)) over));
   bad ~shapes:with_it "a test for a case that the type does not have" "none with that number" (f (let_ 24 (Tag (Var 1, 2)) (If (is 2L 24, over, over))))
 
+(* The compiler itself asks both checkers, and no mark comes out: src/planned.ml. *)
+let in_compiler () =
+  let f body = { name = "f"; params = [ (1, Ref) ]; results = [ Raw ]; body } in
+  let marked lost rest = Gone ({ because = Is { value = Int 2L; found = 2L }; lost }, rest) in
+  let approved before body =
+    let modes = Hashtbl.of_seq (List.to_seq [ ("f", [| false |]) ]) in
+    match Planned.approved ~before:[ f before ] ~shapes:(table ()) ([ f body ], kinds, modes) with
+    | [ g ], _, _ -> print g
+    | _ -> "another number of functions"
+    | exception Plan_check.Wrong why -> why
+  in
+  let has name what got = check name ~wanted:what ~got:(if find_from got 0 what <> None then what else got) in
+  let right = Length (Var 1) and wrong = Tag (Var 1, 0) in
+  check "a plan without marks comes out of it" ~wanted:(print (f right)) ~got:(approved right (marked [] right));
+  has "the compiler asks the checker of plans" "had 0 cases" (approved wrong wrong);
+  has "the compiler asks what is lost" "stands there more often than before" (approved right (marked [ Stop "no" ] right))
+
 (* Random ones, each run on every input. More of them with ./check plans small, and 20,000 before a landing (`plans` in once.py). So not in ./check all, which has no room for them. *)
 let small () =
   let found = Small_plans.look 1 2500 in
@@ -485,4 +594,4 @@ let cases_in_cases () =
       check "cases in cases travel as words" ~got:(string_of_bool (nested shapes.of_params (nested shapes.of_results 0) > 4)) ~wanted:"true";
       check "the plan of cases in cases" ~got:(match Plan_check.faults ~shapes plan with [] -> "" | first :: _ -> first) ~wanted:""
 
-let () = part __FILE__ ~side:"small ones" (fun () -> on_one_way (); if planted <> None || not everything then small (); holds (); values (); parts (); ways (); functions (); zeros (); tables (); skipped (); twice (); layouts (); marked (); runtime_table (); cases_in_cases ())
+let () = part __FILE__ ~side:"small ones" (fun () -> on_one_way (); if planted <> None || not everything then small (); in_compiler (); holds (); values (); parts (); ways (); functions (); zeros (); cases_in_cases (); tables (); skipped (); reasons (); twice (); layouts (); marked (); runtime_table ())

@@ -58,10 +58,40 @@ src/plan_check.ml
 --     Array.iteri (fun i kind -> if kind = Maybe && not (is_said i) then
 ++     Array.iteri (fun i kind -> if kind = Maybe && not (is_said i) && i < 0 then
 
+== the checker of plans: a mark may say that a number is excluded, and nobody asks who did it
+src/plan_check.ml
+--       if not (List.exists (fun x -> cannot_be t state x asked) numbers) then
+++       if not (List.exists (fun x -> cannot_be t state x asked || asked >= 0) numbers) then
+
+== the checker of plans: a mark may say that only one number is left where others are
+src/plan_check.ml
+--       if not (List.exists (fun x -> can_only_be t state x found) numbers) then
+++       if not (List.exists (fun x -> can_only_be t state x found || found >= 0) numbers) then
+
+== the checker of plans: a mark may name a number that a test has excluded
+src/plan_check.ml
+--     match List.filter (fun x -> not (cannot_be t state x found)) (
+++     match List.filter (fun x -> not (cannot_be t state x found && found < 0)) (
+
+== the checker of plans: what a function gives counts as nothing behind a mark
+src/plan_check.ml
+--       match walk t way counts rest with Never -> Never | Gives _ -> refuse
+++       match walk ~goal t way counts rest with Never -> Never | Gives _ -> refuse
+
+== the checker of plans: a mark may forget a jump
+src/plan_check.ml
+--       if !jumped <> None then
+++       if !jumped <> None && label < 0 then
+
 == the checker of plans: where two ways meet, a case that only one of them asked for is as it was there
 src/plan_check.ml
 --     put t a.groups (few_boxes (together t a cases @ together t b cases))
 ++     put t a.groups (few_boxes (together t a cases @ if List.exists (fun case -> Counts.mem case b.groups) cases then together t b cases else []))
+
+== the checker of plans: a mark may speak of a case that somebody asked for on another way
+src/plan_check.ml
+--       | all -> ( match List.filter (fun number -> List.exists (fun (case, _) -> Counts.mem case state.groups) (owners t number)) all with [] ->
+++       | all -> ( match List.filter (fun number -> state.groups == state.groups && number < 0) all with [] ->
 
 == the checker of plans: a word that was there before belongs to a value that only one way makes
 src/plan_check.ml

@@ -1,13 +1,24 @@
 # `again` gives back what it got, or something of which nobody can tell who holds it. The more explain looked at it, the more often it said something else: it never ended.
-type Size ← Tiny | Exact(I64, String)
-type Mix ← Bare | Texts(String, Array I64)
+# Cases with so many numbers do not travel as their words: this is about objects.
+type Size ← Tiny | Exact(I64, I64, I64, I64, I64, I64, I64, I64, String)
+type Mix ← Bare | Texts(String, Array I64, I64, I64, I64, I64, I64, I64, I64)
+type Held ← Nobody | Holds(Size, I64, I64, I64, I64, I64, I64, I64, I64)
 size(x: Size) → Size ← x
 
 again(x: Result Mix Size, n: I64) → Result I64 Size ←
   y ← x?
-  guard n < 100 else Err(size(((z: Option (Option Size)) ↦ if z is Some(z) ∧ z is Some(z) then size(z) else size(Size.Exact(1, "a")))(None)))
-  if n > 0 then again(Ok(if n = 7 then y else Mix.Texts("b", [])), n - 1) else Ok(n)
+  guard n < 100 else
+    Err(size(
+      (
+        (z: Option Held) ↦
+          if z is Some(Holds(z, _, _, _, _, _, _, _, _)) then size(z)
+          else size(Size.Exact(1, 2, 3, 4, 5, 6, 7, 8, "a"))
+      )(None)
+    ))
+  if n > 0 then again(Ok(if n = 7 then y else Mix.Texts("b", [], 1, 2, 3, 4, 5, 6, 7)), n - 1)
+  else Ok(n)
 
-main(input: String) → String ← match again(if length(input) > 1 then Err(Size.Tiny) else Ok(Mix.Bare), length(input))
-  Err(_) → "1"
-  Ok(_) → "2"
+main(input: String) → String ←
+  match again(if length(input) > 1 then Err(Size.Tiny) else Ok(Mix.Bare), length(input))
+    Err(_) → "1"
+    Ok(_) → "2"

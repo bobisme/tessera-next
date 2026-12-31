@@ -39,8 +39,11 @@ type tables = {
   fixed : counted Table.t; (* what is made of constants only, also if it is made anew because of `anew` *)
   mutable times : int Table.t Lazy.t; (* how often each variable stands in the function that is looked at *)
   anew : unit Table.t; (* what goes into something that is written to *)
+  marks : bool; (* what `Flat`, `share` and `reached` take out leaves a mark: Gone *)
   fresh : unit -> int;
 }
+
+let mark t because lost e = if t.marks then Gone ({ because; lost }, e) else e
 
 let is_reference t v = is_object (Table.find t.kinds v)
 
@@ -206,6 +209,9 @@ let rec facts test =
   | If (a, b, Int 0L) -> facts a @ facts b
   | _ -> []
 
+(* A code as a piece that has this value: a variable, or the number of its case. 0: how many cases there are, only the test says. *)
+let asked what = if what mod room = tag then Tag (Var (what / room), 0) else Var (what / room)
+
 (* `known`: the parts that have a name at this place. `is`: the cases that are known here. An arm for another case goes away: what is a number in the
    one may be an object in the other, and they would get the same name. *)
 let rec share t is known names e =
@@ -222,23 +228,30 @@ let rec share t is known names e =
           match () with
           (* Never reached: `Flat` leaves such a read where the number of an alternative says which one it is, and not the case. Whoever takes `own` apart would
              look for this word among those of the case that is there. *)
-          | _ when case <> None && case <> Some (Int64.of_int layout.case) -> t.gone <- t.gone + 1; Stop no_test
+          | _ when case <> None && case <> Some (Int64.of_int layout.case) ->
+              t.gone <- t.gone + 1;
+              mark t (Is_not { value = Tag (x, 0); asked = Int64.of_int layout.case; found = Option.get case }) [ e ] (Stop no_test)
           | _ when M.mem i parts -> share t is known (M.add v (M.find i parts) names) b
           | _ when not (is_ref layout i || Table.mem t.early v) -> Let (v, Part (x, i, layout), share t is known names b)
           | _ -> Let (v, Part (x, i, layout), share t is (M.add own (M.add i v parts) known) names b))
       | _ -> Let (v, share t is known names part, share t is known names b))
   | Let (v, a, b) ->
-      let a = share t is known names a in
+      before_marks (share t is known names a) @@ fun a ->
       (* An arm went away, and what is left is a variable, maybe behind reads that nobody needs any more and that `annotate` leaves out. As in `norm`: `v` would be one
          more holder that nobody counts. *)
       let rec unfold = function
         | Var w -> Some (share t is known (M.add v w names) b)
         | Sure (vs, a) -> Option.map (fun e -> Sure (vs, e)) (unfold a)
+        | Gone (g, a) -> Option.map (fun e -> Gone (g, e)) (unfold a)
         | Let (w, x, y) -> Option.map (fun e -> Let (w, x, e)) (unfold y)
         | _ -> None
       in
       (match unfold a with Some e -> e | None -> Let (v, a, share t is known names b))
-  | Many (vs, a, b) -> Many (vs, share t is known names a, share t is known names b)
+  | Many (vs, a, b) -> before_marks (share t is known names a) (fun a -> Many (vs, a, share t is known names b))
+  | Gone (g, a) ->
+      let value = function Tag (a, n) -> Tag (atom a, n) | a -> atom a in
+      let because = match g.because with Is_not w -> Is_not { w with value = value w.value } | Is w -> Is { w with value = value w.value } | other -> other in
+      Gone ({ g with because }, share t is known names a)
   (* As a test for this case does. A word of a value that travels as its words is an array in one case and a tuple in another one. So an arm that is never reached has to
      go away as a whole: a read that is left there would get the name of what the word is here, and `in_front` and `apart` would bring it in front of the arm (bn-3oaw). *)
   | Sure (s, a) -> (
@@ -247,27 +260,36 @@ let rec share t is known names e =
       | Some (v, n) -> (
           let what = code (Option.value (M.find_opt v names) ~default:v) whole in
           match M.find_opt what is with
-          | Some other when other <> n -> t.gone <- t.gone + 1; Stop no_test
+          | Some other when other <> n -> t.gone <- t.gone + 1; mark t (Is_not { value = asked what; asked = n; found = other }) [ e ] (Stop no_test)
           | _ -> Sure (s, share t (M.add what n is) known names a)))
   | If (a, b, c) -> (
-      let a = share t is known names a in
+      before_marks (share t is known names a) @@ fun a ->
       let found = facts a in
       let other (what, n) = match M.find_opt what is with Some m -> m <> n | None -> false in
       let same (what, n) = M.find_opt what is = Some n in
       match a with
-      | Int n -> t.gone <- t.gone + 1; share t is known names (if n = 0L then c else b)
+      | Int n -> t.gone <- t.gone + 1; let why = Is { value = a; found = n } in let stays, lost = arms why b c in mark t why [ lost ] (share t is known names stays)
       | _ when List.exists other found ->
           t.gone <- t.gone + 1;
-          let c = share t is known names c in
+          let what, n = List.find other found in
+          let why = Is_not { value = asked what; asked = n; found = M.find what is } in
+          let stays, lost = arms why b c in
           (* `f(n) ∧ k = 2` where k is known to be 1: f may stop, or have an effect. *)
-          if Cases.calm a && not (Cases.exists (function Jump _ -> true | _ -> false) a) then c else Let (t.fresh (), a, c)
-      | (Op _ | Let _) when found <> [] && List.for_all same found -> t.gone <- t.gone + 1; share t is known names b
+          if Cases.calm a && not (Cases.exists (function Jump _ -> true | _ -> false) a) then mark t why [ a; lost ] (share t is known names stays)
+          else mark t why [ lost ] (Let (t.fresh (), a, share t is known names stays))
+      | (Op _ | Let _) when found <> [] && List.for_all same found ->
+          t.gone <- t.gone + 1;
+          (* Such a test asks for one thing only: see `facts`. *)
+          let what, n = List.hd found in
+          let why = Is { value = asked what; found = n } in
+          let stays, lost = arms why b c in
+          mark t why [ lost ] (share t is known names stays)
       | _ -> If (a, share t (List.fold_left (fun is (what, n) -> M.add what n is) is found) known names b, share t is known names c))
   | Block (l, a, b) ->
       let before = t.gone in
       let a = share t is known names a in
-      if t.gone > before && not (Cases.jumps_to l a) then a else Block (l, a, share t is known names b)
-  | Return a -> Return (share t is known names a)
+      if t.gone > before && not (Cases.jumps_to l a) then mark t (No_jump l) [ b ] a else Block (l, a, share t is known names b)
+  | Return a -> before_marks (share t is known names a) (fun a -> Return a)
   | Once (name, a, k) -> Once (name, share t is known names a, k)
   | Var _ -> atom e
   | Int _ | Str _ | Message _ | Plain _ | Jump _ | Stop _ -> e
@@ -310,6 +332,9 @@ let in_front t e =
         let b, in_b, inner_b = go b in
         let in_b = without v in_b in
         (before in_a in_b (Let (v, a, b)), both in_a in_b, S.union inner_a inner_b)
+    | Gone (g, a) ->
+        let a, reads, inner = go a in
+        (Gone (g, a), reads, inner)
     | Sure (s, a) ->
         let a, reads, inner = go a in
         (Sure (s, a), List.fold_left (fun reads v -> without v reads) reads s.words, inner)
@@ -383,6 +408,9 @@ let early t e =
         let a, in_a = go a in
         let b, in_b = go b in
         (Block (l, a, b), both in_a in_b)
+    | Gone (g, a) ->
+        let a, reads = go a in
+        (Gone (g, a), reads)
     | Sure (s, a) ->
         let a, reads = go a in
         (Sure (s, a), List.fold_left (fun reads v -> M.remove v reads) reads s.words)
@@ -407,7 +435,7 @@ let rec find_kinds t e =
       (* Only the words of a value may be 0. One that is taken out of a case is there, though the ways that lead here may name a word that has another case beside it. *)
       Table.replace t.kinds v (match a with Some Maybe -> Ref | Some kind -> kind | None -> Raw);
       find_kinds t b
-  | Sure (_, a) -> find_kinds t a
+  | Sure (_, a) | Gone (_, a) -> find_kinds t a
   | Many (_, a, b) ->
       ignore (find_kinds t a);
       find_kinds t b
@@ -431,24 +459,25 @@ let rec find_kinds t e =
 
 (* What stands behind something that never gives a value goes away: match T.D(s, k) with B(p, 1) | B(p, 2) → p has no p of any kind, and whoever uses it would ask for
    its words. Gives also whether this piece can give a value. *)
-let rec reached e =
+let rec reached t e =
   match e with
   | Let (v, a, b) -> (
-      match reached a with
-      | a, false -> (a, false)
-      | a, true -> let b, gives = reached b in (Let (v, a, b), gives))
+      match reached t a with
+      | a, false -> (mark t Never_gives [ b ] a, false)
+      | a, true -> let b, gives = reached t b in (Let (v, a, b), gives))
   | Many (vs, a, b) -> (
-      match reached a with
-      | a, false -> (a, false)
-      | a, true -> let b, gives = reached b in (Many (vs, a, b), gives))
-  | Sure (vs, a) -> let a, gives = reached a in if gives then (Sure (vs, a), true) else (a, false)
+      match reached t a with
+      | a, false -> (mark t Never_gives [ b ] a, false)
+      | a, true -> let b, gives = reached t b in (Many (vs, a, b), gives))
+  | Sure (vs, a) -> let a, gives = reached t a in if gives then (Sure (vs, a), true) else (a, false)
+  | Gone (g, a) -> let a, gives = reached t a in (Gone (g, a), gives)
   | If (a, b, c) -> (
-      match reached a with
-      | a, false -> (a, false)
-      | a, true -> let b, one = reached b in let c, two = reached c in (If (a, b, c), one || two))
-  | Block (l, a, b) -> let a, one = reached a in let b, two = reached b in (Block (l, a, b), one || two)
-  | Return a -> (Return (fst (reached a)), false)
-  | Once (name, a, k) -> (Once (name, fst (reached a), k), false)
+      match reached t a with
+      | a, false -> (mark t Never_gives [ b; c ] a, false)
+      | a, true -> let b, one = reached t b in let c, two = reached t c in (If (a, b, c), one || two))
+  | Block (l, a, b) -> let a, one = reached t a in let b, two = reached t b in (Block (l, a, b), one || two)
+  | Return a -> (Return (fst (reached t a)), false)
+  | Once (name, a, k) -> (Once (name, fst (reached t a), k), false)
   | Runtime ("stop", _, _) | Jump _ | Stop _ | StopNumbers _ -> (e, false)
   | _ -> (e, true)
 
@@ -470,6 +499,7 @@ and desc =
   | NLet of int * node * node
   | NMany of int list * node * node
   | NSure of int list * node
+  | NGone of gone * node
   | NIf of node * node * node
   | NBlock of int * node * node
   | NJump of int
@@ -491,6 +521,9 @@ let rec codes_of v set =
   if c < 0 then S.empty else S.add c (codes_of v (S.remove c set))
 
 let node ?(written = S.empty) ?(behind = M.empty) ?(on_the_way = S.empty) d uses taken makes = { d; uses; taken; on_the_way; written; behind; makes }
+
+(* As `before_marks`: a read that nobody needs goes away here, and then a mark behind it stands in front of the value. *)
+let rec lifted first k = match first.d with NGone (g, inner) -> let all = lifted inner k in { all with d = NGone (g, all) } | _ -> k first
 
 let rec annotate t labels e =
   let jumps n = not (M.is_empty n.behind) in
@@ -532,6 +565,7 @@ let rec annotate t labels e =
       let through set =
         match a with Part (Var x, i, _) when (not (S.is_empty set)) && is_reference t v && not (S.is_empty (codes_of v set)) -> S.singleton (code x (part i)) | _ -> none
       in
+      lifted first @@ fun first ->
       node (NLet (v, first, rest))
         ~written:(S.union (through rest.written) (S.union first.written (without v rest.written)))
         ~behind:(both first.behind rest.behind)
@@ -543,16 +577,21 @@ let rec annotate t labels e =
       List.iter (fun v -> Table.replace t.unsure v ()) vs;
       let a = annotate t labels a in
       { a with d = NSure (vs, a) }
+  | Gone (g, a) ->
+      let a = annotate t labels a in
+      { a with d = NGone (g, a) }
   | Many (vs, a, b) ->
       let a = annotate t labels a in
       let b = annotate t labels b in
       let rest set = if S.is_empty set then set else List.fold_left (fun set v -> without v set) set vs in
+      lifted a @@ fun a ->
       node (NMany (vs, a, b)) ~written:(S.union a.written (rest b.written)) ~behind:(both a.behind b.behind)
         ~on_the_way:(S.union a.on_the_way (before_jump b (S.union a.taken (rest b.on_the_way))))
         (S.union a.uses (rest b.uses)) (S.union a.taken (rest b.taken)) (S.union a.makes b.makes)
   | If (a, b, c) ->
       let a = annotate t labels a and b = annotate t labels b and c = annotate t labels c in
       let all f = S.union (f a) (S.union (f b) (f c)) in
+      lifted a @@ fun a ->
       node (NIf (a, b, c)) ~written:(all (fun n -> n.written)) ~behind:(both a.behind (both b.behind c.behind))
         ~on_the_way:(S.union (if jumps b || jumps c then a.taken else a.on_the_way) (S.union b.on_the_way c.on_the_way))
         (all (fun n -> n.uses)) (all (fun n -> n.taken)) (all (fun n -> n.makes))
@@ -616,7 +655,7 @@ let infer t functions =
         List.iter find es
     | Let (_, a, b) | Many (_, a, b) | Block (_, a, b) -> find a; find b
     | If (a, b, c) -> find a; find b; find c
-    | Return a | Once (_, a, _) | Sure (_, a) -> find a
+    | Return a | Once (_, a, _) | Sure (_, a) | Gone (_, a) -> find a
     | Var _ | Int _ | Str _ | Message _ | Plain _ | Fixed _ | Jump _ | Stop _ -> ()
     | e -> List.iter find (Cases.parts e)
   in
@@ -672,7 +711,7 @@ let infer t functions =
     in
     let rec last node =
       match node.d with
-      | NLet (_, _, b) | NMany (_, _, b) | NSure (_, b) | NReturn b -> last b
+      | NLet (_, _, b) | NMany (_, _, b) | NSure (_, b) | NGone (_, b) | NReturn b -> last b
       | NIf (_, a, b) | NBlock (_, a, b) -> last a; last b
       | Act (Call (g, es, _)) ->
           let modes = Hashtbl.find t.modes g in
@@ -777,6 +816,11 @@ let releases memory e = List.fold_right (fun (v, _) e -> Release (v, e)) memory 
    through it. A reference that it gives is owned. `ask`: all that is owned and may be needed neither here nor behind. *)
 let rec go t env after ~ask node =
   match node.d with
+  (* First of all: what comes behind it decides, as without it. *)
+  | NGone (g, a) ->
+      let value = function Var v -> Var (name env v) | Tag (Var v, n) -> Tag (Var (name env v), n) | e -> e in
+      let because = match g.because with Is_not w -> Is_not { w with value = value w.value } | Is w -> Is { w with value = value w.value } | other -> other in
+      Gone ({ g with because }, go t env after ~ask a)
   | NStop e ->
       (* The program ends, so nothing needs to be dropped. *)
       let es, rebuild = match e with Stop _ -> ([], fun _ -> e) | _ -> operands e in
@@ -948,7 +992,7 @@ and rename env = function Var v -> Var (name env v) | e -> e
 
 and piece t env after node =
   match node.d with
-  | NStop _ -> assert false
+  | NStop _ | NGone _ -> assert false
   | Leaf (Var v) when is_reference t v ->
       let v = name env v in
       if S.mem v env.own && not (is_after after v) then Var v else Dup (v, drops (left t env after node.uses) (Var v))
@@ -1068,8 +1112,9 @@ and behind_value t env after vs first rest =
   let vs = S.of_list (List.filter (is_reference t) vs) in
   (value, go t (owns { env with own; memory = others } vs) after ~ask:vs rest)
 
-(* Gives also which parameters each function takes over. `keep`: functions that stay even if nobody calls them. *)
-let placed ?keep ?shapes functions fresh =
+(* `before`: gets the functions as they are in front of `Flat`. From there on whatever is taken out leaves a mark, which whoever asks has to take out again (Core.without_marks).
+   Gives also which parameters each function takes over. `keep`: functions that stay even if nobody calls them. *)
+let placed ?keep ?before ?shapes functions fresh =
   let t =
     {
       kinds = Table.create 1024;
@@ -1088,6 +1133,7 @@ let placed ?keep ?shapes functions fresh =
       gone = 0;
       unsure = Table.create 64;
       never = Table.create 8;
+      marks = before <> None;
       fresh;
     }
   in
@@ -1100,10 +1146,11 @@ let placed ?keep ?shapes functions fresh =
   (* Some of them are not called by their address any more. *)
   Hashtbl.reset t.by_address;
   let functions = Cases.program ?keep fresh (norm t M.empty) functions in
-  let functions = List.map (fun f -> { f with body = fst (reached f.body) }) (Late.program ?keep fresh (norm t M.empty) functions) in
+  let functions = List.map (fun f -> { f with body = fst (reached { t with marks = false } f.body) }) (Late.program ?keep fresh (norm t M.empty) functions) in
   note_results functions;
   List.iter note_kinds functions;
-  let functions = Flat.program ?shapes fresh t.kinds t.by_address ~given:t.given functions in
+  Option.iter (fun before -> before functions) before;
+  let functions = Flat.program ~marks:t.marks ?shapes fresh t.kinds t.by_address ~given:t.given functions in
   List.iter (fun f -> Hashtbl.replace t.results f.name f.results) functions;
   let functions =
     List.map
@@ -1112,7 +1159,7 @@ let placed ?keep ?shapes functions fresh =
         (* Once more for each level of records in records. *)
         let rec shared e = match in_front t e with e, true -> shared (share t M.empty M.empty M.empty e) | e, false -> e in
         (* `share` first: `early` has to see that it is the same record. *)
-        let f = { f with body = fst (reached (shared (early t (share t M.empty M.empty M.empty f.body)))) } in
+        let f = { f with body = fst (reached t (shared (early t (share t M.empty M.empty M.empty f.body)))) } in
         ignore (find_kinds t f.body);
         f)
       functions
