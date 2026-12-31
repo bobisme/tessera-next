@@ -3,16 +3,6 @@ src/parser.ml
 -- let next p = p.tokens.(min (p.i + 1) (Array.length p.tokens - 1))
 ++ let next p = p.tokens.(p.i + 1)
 
-== behind an arrow the module is a function
-src/parser.ml
---     | LOWER name when List.mem name p.modules && (next p).token = SIGN "." ->
-++     | LOWER name when p.library && List.mem name p.modules && (next p).token = SIGN "." ->
-
-== every file uses every module
-src/parser.ml
---library; placed; modules = (if library then modules else used_modules tokens); named
-++library; placed; modules = (if library || used_modules tokens = [] then modules else modules); named
-
 == a bracket behind a block in a block is refused
 src/parser.ml
 --       if after.token = END || after.first || p.indent = 0 || ends_blocks p then go (item :: items) else fail_end p

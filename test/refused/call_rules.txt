@@ -73,18 +73,17 @@ c(n: I64) → Bool ← 1 > 2 ∧ above(5) > 0 ∨ above(6) > 0
 -- 6:43: above requires n > 10, but n = 6
 
 == conditions that call functions of the program, with constants, validates and other files
-use self.other
 step ← 2
 isEven(n: I64) → Bool ←
   half ← n // 2
   isDouble(n, half + half)
 isDouble(n: I64, m: I64) → Bool ← n - m = 0 ∧ step = 2
 f(n: I64) → I64
-  requires other.isNear(n, [1, 2, ..other.places])
+  requires self.other.isNear(n, [1, 2, ..self.other.places])
   requires n < step
   ← n
 g(xs: Array I64) → I64
-  requires length(xs) = other.count
+  requires length(xs) = self.other.count
   ← 1
 small(n: I64) → Result I64 String
   validates n < 9 else "large"
@@ -94,8 +93,8 @@ h(n: I64) → I64
   ← n
 d() → I64 ← h(9) + h(8)
 a() → I64 ← f(7) + f(1) + f(2) + f(3)
-b(n: I64) → I64 ← g([n, 2]) + g([1, n, 3]) + g([1, ..[n, 3]]) + g([..other.places, n])
-c() → I64 ← other.checked(-1)
+b(n: I64) → I64 ← g([n, 2]) + g([1, n, 3]) + g([1, ..[n, 3]]) + g([..self.other.places, n])
+c() → I64 ← self.other.checked(-1)
 === other.tes
 pub places ← [3, 4]
 pub count ← 3
@@ -107,12 +106,12 @@ positive(n: I64) → I64
 pub checked(n: I64) → I64
   requires n > least
   ← positive(0)
--- 20:13: h requires small(n) = Ok(n), but n = 9
--- 21:13: f requires other.isNear(n, [1, 2, ..other.places]), but n = 7, places = [3, 4]
--- 21:27: f requires n < step, but n = 2, step = 2
--- 21:34: f requires n < step, but n = 3, step = 2
--- 22:19: g requires length(xs) = other.count, but length(xs) = 2, count = 3
--- 23:13: checked requires n > least, but n = -1, least = 0
+-- 19:13: h requires small(n) = Ok(n), but n = 9
+-- 20:13: f requires self.other.isNear(n, [1, 2, ..self.other.places]), but n = 7, places = [3, 4]
+-- 20:27: f requires n < step, but n = 2, step = 2
+-- 20:34: f requires n < step, but n = 3, step = 2
+-- 21:19: g requires length(xs) = self.other.count, but length(xs) = 2, count = 3
+-- 22:13: checked requires n > least, but n = -1, least = 0
 -- other.tes:10:5: positive requires n > least, but n = 0, least = 0
 
 == the first condition that is broken, its values with types of the caller
@@ -204,7 +203,7 @@ h(xs: Array I64) → Array I64 ←
 -- 5:3: nobody uses this m; leave it out, or write _ ← …
 -- 5:7: half requires n > 0, but n = -1
 -- 7:19: half requires n > 0, but n = 0
--- 9:7: io.print uses stdout, so h does too; its signature needs 'uses stdout'
+-- 9:7: std.io.print uses stdout, so h does too; its signature needs 'uses stdout'
 -- 10:11: nobody uses this x; write _ instead
 -- 10:17: index -1 is out of bounds: the first item has the index 0, and last(…) gives the last one as an Option
 

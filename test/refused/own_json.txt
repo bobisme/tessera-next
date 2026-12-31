@@ -15,21 +15,20 @@ toJson(xs: Array I64) → String ← "1"
 
 == nor a type of the library
 fromJson(text: String) → Result std.date.Date String ← Err(text)
--- 1:1: fromJson stands below a type of this file, and date.Date is none; take another name, or a type of your own around it, as in type Own ← Own(date.Date)
+-- 1:1: fromJson stands below a type of this file, and std.date.Date is none; take another name, or a type of your own around it, as in type Own ← Own(std.date.Date)
 
 == nor everything
 toJson(x: a) → String ← "1"
 -- 1:1: toJson is the function for the JSON of one type and stands below that; take another name
 
 == nor a type of another file, in a file that others use
-use self.middle
-f(n: I64) → I64 ← n
+f(n: I64) → I64 ← self.middle.one
 === middle.tes
-use self.side (Mark)
 toJson(m: Mark) → String ← "1"
+pub one ← 1
 === side.tes
 pub type Mark ← ⟨n: I64⟩
--- middle.tes:2:1: toJson for Mark stands below the type, in side.tes. Here, take another name, or a type of your own around it, as in type Own ← Own(Mark)
+-- middle.tes:1:1: toJson for Mark stands below the type, in side.tes. Here, take another name, or a type of your own around it, as in type Own ← Own(Mark)
 
 == a constant with this name
 type Mark ← ⟨n: I64⟩
@@ -94,7 +93,7 @@ type Mark ← ⟨n: I64⟩
 == with an effect that the signature forgets
 type Mark ← ⟨n: I64⟩
   toJson(m: Mark) → String ← getOr(std.fs.readText("a"), "1")
--- 2:36: fs.readText uses fs.read, but toJson is called wherever JSON is made or read, so it has no effects
+-- 2:36: std.fs.readText uses fs.read, but toJson is called wherever JSON is made or read, so it has no effects
 
 == with requires
 type Mark ← ⟨n: I64⟩

@@ -73,18 +73,18 @@ let command (tessera : tessera) (check : Keys.check) cache =
   git [ "add"; "src/other.tes" ];
   git [ "commit"; "-qm"; "a" ];
   hints first (* a file that git does not know is no old one *);
-  let start = "use self.other (safe)\n" ^ need ^ "f(n: I64) → I64 ← need(n)\n" in
+  let start = "\n" ^ need ^ "f(n: I64) → I64 ← need(n)\n" in
   let safe body = Build.write_file other ("pub safe(n: I64) → (m: I64)\n" ^ body) in
   safe "  ensures m > 0\n  ← max(n, 1)\n";
-  Build.write_file main (start ^ "g(n: I64) → I64 ← need(safe(n))\n");
+  Build.write_file main (start ^ "g(n: I64) → I64 ← need(self.other.safe(n))\n");
   git [ "add"; "." ];
   git [ "commit"; "-qm"; "b" ];
   hints (count ~only:true 1);
   hints ~all:true (Printf.sprintf "%s  need requires n > 0: %s:5:19\n%s" head main repair);
   (* Another definition above it: the old hint has other lines now. *)
-  Build.write_file main (start ^ "h(n: I64) → I64 ← need(n - 1)\ng(n: I64) → I64 ← need(safe(n))\n");
+  Build.write_file main (start ^ "h(n: I64) → I64 ← need(n - 1)\ng(n: I64) → I64 ← need(self.other.safe(n))\n");
   hints (Printf.sprintf "%s  need requires n > 0: %s:6:19\n%s%s" head main repair (count 1));
-  Build.write_file main ("# more\n\nk ← 3\n" ^ start ^ "g(n: I64) → I64 ← need(safe(n)) + k\n");
+  Build.write_file main ("# more\n\nk ← 3\n" ^ start ^ "g(n: I64) → I64 ← need(self.other.safe(n)) + k\n");
   hints (count ~only:true 1);
   (* A type that stands alone was in another file. *)
   let row = "pub type Row ← ⟨n: I64⟩\n" and third = file "third.tes" and before = Build.read_file other in
@@ -104,19 +104,19 @@ let command (tessera : tessera) (check : Keys.check) cache =
   hints (count ~only:true 1);
   Build.write_file main (state ^ use "g" ^ use "f");
   hints (drops ^ dropped 4 ^ count 1);
-  Build.write_file main (start ^ "g(n: I64) → I64 ← need(safe(n))\n");
+  Build.write_file main (start ^ "g(n: I64) → I64 ← need(self.other.safe(n))\n");
   git [ "commit"; "-qam"; "back" ];
   (* An effect that the last commit had as well. *)
   Build.write_file main "f(n: I64) → I64\n  uses stdout\n  ← n\n";
   git [ "commit"; "-qam"; "effects" ];
   hints (count ~only:true 1);
-  Build.write_file main (start ^ "g(n: I64) → I64 ← need(safe(n))\n");
+  Build.write_file main (start ^ "g(n: I64) → I64 ← need(self.other.safe(n))\n");
   git [ "commit"; "-qam"; "back again" ];
   (* The definition itself has changed. *)
-  Build.write_file main (Str.global_replace (Str.regexp_string "← need(n)") "← need(n) + 1" start ^ "g(n: I64) → I64 ← need(safe(n))\n");
+  Build.write_file main (Str.global_replace (Str.regexp_string "← need(n)") "← need(n) + 1" start ^ "g(n: I64) → I64 ← need(self.other.safe(n))\n");
   hints (Printf.sprintf "%s  need requires n > 0: %s:5:19\n%s" head main repair);
   (* Nothing in main.tes has changed, but what it calls promises less. *)
-  Build.write_file main (start ^ "g(n: I64) → I64 ← need(safe(n))\n");
+  Build.write_file main (start ^ "g(n: I64) → I64 ← need(self.other.safe(n))\n");
   safe "  ensures m ≥ 0\n  ← max(n, 1)\n";
   hints (Printf.sprintf "%s  need requires n > 0: %s:6:19\n%s%s" head main repair (count 1));
   (* The old program used a file that is gone. *)

@@ -176,16 +176,14 @@ pub size(n: I64) → I64 ← 0
 -- 2:46: need wants n: I64[2..], but n = 0
 
 == types of two files
-use self.a
-use self.b
 f(t: String) → I64[0..=1] ←
-  n ← if map([t], a.Row.fromJson)[0] is Ok(p) then p.x else 0
-  if map([t], b.Row.fromJson)[0] is Ok(q) then q.x else n
+  n ← if map([t], Row.fromJson)[0] is Ok(p) then p.x else 0
+  if map([t], Line.fromJson)[0] is Ok(q) then q.x else n
 === a.tes
 pub type Row ← ⟨x: I64[0..=1]⟩
 === b.tes
-pub type Row ← ⟨x: I64⟩
--- 5:49: f gives back I64[0..=1]; nothing says that 0 ≤ q.x ≤ 1. Say it in front of this, as in: guard 0 ≤ q.x ≤ 1 else …
+pub type Line ← ⟨x: I64⟩
+-- 3:48: f gives back I64[0..=1]; nothing says that 0 ≤ q.x ≤ 1. Say it in front of this, as in: guard 0 ≤ q.x ≤ 1 else …
 
 == chosen by an if
 type Small ← ⟨x: I64[0..=1]⟩
@@ -237,3 +235,20 @@ f(path: String) → I64 uses fs.read ←
   b ← map([path], read)
   if a[0] is Ok(x) ∧ length(x) ≥ 2 then (if b[0] is Ok(y) then need(length(y)) else 0) else 0
 -- 6:69: need wants n: I64[2..]; nothing says that 2 ≤ length(y). Say it in front of this, as in: guard 2 ≤ length(y) else …
+
+== a sign brings a private type of another file, and this file has one of the same name
+type Row ← ⟨n: I64⟩
+f(m: Money) → Row ← m × 2
+g(m: Money) → Bool ← m × 2 = Row⟨n: 1⟩
+h(m: Money) → Array Row ← [Row⟨n: 1⟩, m × 2]
+=== a.tes
+type Row ← ⟨n: I64⟩
+pub type Money ← ⟨c: I64⟩
+  (m: Money) × (n: I64) → Row ← ⟨n: m.c × n⟩
+-- 2:23: expected Row, got self.a.Row; types of two files, with the same name
+-- 3:30: expected self.a.Row, got Row; types of two files, with the same name
+-- 4:41: expected Row, got self.a.Row; types of two files, with the same name
+
+== several kinds of errors, one of them of a module
+f(r: Result I64 (IOError | std.process.Error)) → I64 ← r
+-- 1:56: expected I64, got Result I64 (IOError | std.process.Error); take the value out with getOr(…, other) or match

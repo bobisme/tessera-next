@@ -17,7 +17,7 @@ type parser = {
   mutable arrow : int; (* the token ← of the last function *)
   library : bool;
   placed : bool; (* false: all places in the tree are the same, and nothing is kept as it was written. Then two trees can be compared with = *)
-  modules : string list; (* that this file uses: behind an arrow, fs.readText is one of their functions *)
+  modules : string list; (* in the library, which writes fs.readText: behind an arrow, that is a function of the module *)
   named : (string * pos) list ref; (* the files whose names stand in full somewhere, as in self.report.total: report, where it stood first *)
   types : (string, pos) Hashtbl.t; (* the types that stand alone, as in at: Place, and where first *)
 }
@@ -679,7 +679,7 @@ and step p value =
     match peek p with
     | LOWER name ->
         advance p;
-        let at = match value.e with Name m when in_root m || List.mem m modules || List.mem m p.modules -> value.pos | _ -> at in
+        let at = match value.e with Name m when in_root m || List.mem m modules -> value.pos | _ -> at in
         make at (Field (value, name))
     | TEXT _ -> make at (Field (value, field_name p))
     | INT n when n < 0L || n > 1000000L -> error (pos p) "no tuple has so many parts"
@@ -1288,28 +1288,34 @@ let property p at =
   | [ (draws, body) ] -> Property { name; draws; body; pos = at }
   | _ -> error at "a property has one 'for'"
 
-(* use std.fs, or use std.fs (readText, Info) *)
-let use p ~pub at =
+(* use std.fs (readText) and pub use self.report (Row, total), as programs had them once: names stand in full where they are used, and the message says how. *)
+let no_use p ~pub at =
   let rec path found =
     let found = lower p "the name of a module" :: found in
     if accept p "." then path found else List.rev found
   in
-  let path = path [] in
-  let name () =
-    let at = pos p in
-    match peek p with
-    | LOWER name when name <> "_" -> advance p; (name, at)
-    | _ -> (upper p "a name of this module", at)
-  in
-  let names = if is p "(" then Some (brackets p ")" name) else None in
-  if names = Some [] then error at "say which names to use, or leave out the ()";
-  Use { path; names; pub; pos = at }
+  let path = match path [] with first :: _ as path when is_root first -> path | first :: _ as path when List.mem first modules -> "std" :: path | path -> "self" :: path in
+  let name () = match peek p with LOWER name when name <> "_" -> advance p; name | _ -> upper p "a name of this module" in
+  let is_whole = peek p = END || (raw p).first in
+  let names = if is p "(" then brackets p ")" name else [] in
+  let full = String.concat "." path in
+  let is_own = List.hd path = "self" and is_type name = Spelling.is_upper name.[0] in
+  let instead name = if is_own && is_type name then name else full ^ "." ^ name in
+  let all names = String.concat ", " (List.map instead names) in
+  match path with
+  | _ when List.tl path = [] || (names = [] && not is_whole) -> error at "there are no lines with use; what stands elsewhere has its full name wherever it is used, as in self.report.total and std.fs.readText"
+  | _ :: m :: _ when not (is_own || List.mem m modules) -> error at "there are no lines with use, and there is no module %s; those of the library are %s" full (String.concat ", " (List.map (fun m -> "std." ^ m) modules))
+  | _ when pub && not is_own -> error at "there are no lines with use, and src/lib.tes offers only what stands in files of your own; wherever it is used, write %s" (if names = [] then full ^ ".…" else all names)
+  | _ when pub -> error at "there are no lines with use; src/lib.tes offers names of other files, each on a line of its own: %s" (String.concat ", " (List.map (fun name -> "pub " ^ instead name) (if names = [] then [ "total" ] else names)))
+  | _ when names = [] -> error at "there are no lines with use; what stands in %s has its full name wherever it is used, %s.…%s" (if is_own then String.concat "/" (List.tl path) ^ ".tes" else full) full (if is_own then ", and a type with pub stands alone" else "")
+  (* The parser does not know which names of the library are cases. *)
+  | _ -> error at "there are no lines with use; wherever it is used, write %s%s" (all names) (if List.exists is_type names && not is_own then "; a case stands behind its type instead, as in IOError.NotFound" else "")
 
 let rec definition ?(pub = false) p =
   let at = pos p in
   match (peek p, (next p).token) with
   | LOWER ("pub" | "test" | "property"), (LOWER _ | UPPER _ | TEXT _) when pub ->
-      error at "pub stands once, in front of a function, a type, a constant or use"
+      error at "pub stands once, in front of a function, a type or a constant"
   | LOWER "pub", (LOWER _ | UPPER _) when (match (behind p 1).token with LOWER word -> is_root word | UPPER _ -> not (List.mem (behind p 2).token [ SIGN "."; SIGN "(" ]) | _ -> false) && (* fmt gives no name *) at.file <> "" && Filename.basename at.file <> "lib.tes" ->
       error at "only src/lib.tes says what a package offers; everywhere else pub stands in front of a definition"
   | LOWER "pub", LOWER word when is_root word -> (
@@ -1329,7 +1335,7 @@ let rec definition ?(pub = false) p =
       advance p;
       Offer { file = None; name; pos = at }
   | LOWER "pub", _ -> advance p; definition ~pub:true p
-  | LOWER "use", LOWER _ -> advance p; use p ~pub at
+  | LOWER "use", LOWER _ -> advance p; no_use p ~pub at
   | LOWER "type", UPPER _ -> advance p; type_definition p ~pub at
   | LOWER "type", LOWER _ when p.library -> advance p; type_definition p ~pub at
   | LOWER "opaque", LOWER "type" ->
@@ -1448,25 +1454,15 @@ let rule p =
   | [], [], ({ validates = []; ensures = []; shrinks = None; _ } as found) -> found.requires
   | _ -> error at "behind the rule of a type stands nothing else"
 
-(* The modules of the lines `use std.fs` and `use self.report`, wherever they stand. Without such a line, a function of one's own can be called fs. *)
-let used_modules tokens =
-  let token i = if i < Array.length tokens then tokens.(i).token else END in
-  let at i (lexeme : lexeme) =
-    match (lexeme.token, token (i + 1), token (i + 2), token (i + 3)) with
-    | LOWER "use", LOWER ("std" | "self"), SIGN ".", LOWER m when lexeme.first && lexeme.at.col = 1 && token (i + 4) <> SIGN "(" -> [ m ]
-    | _ -> []
-  in
-  List.concat (List.mapi at (Array.to_list tokens))
-
 (* Each definition with its tokens; of a function only those in front of the ←. *)
 let parts ?(library = false) ?(placed = true) file text =
   let tokens = Lexer.read file text in
-  let p = { tokens; i = 0; indent = 0; from = -1; inside = false; results = None; guards = 0; arrow = 0; library; placed; modules = (if library then modules else used_modules tokens); named = ref []; types = Hashtbl.create 16 } in
+  let p = { tokens; i = 0; indent = 0; from = -1; inside = false; results = None; guards = 0; arrow = 0; library; placed; modules = (if library then modules else []); named = ref []; types = Hashtbl.create 16 } in
   (* `owner`: the type above, and the column of what stands below it, or 0 if nothing does so far. *)
   let rec go (owner : [ `Type of (string * string list) * int | `Second of string | `None ]) found =
     let { token; at; _ } = raw p in
     if token = END then
-      let own = List.concat_map (function (RecordType { name; _ } | CaseType { name; _ } | Alias { name; _ }), _ -> [ name ] | Use { names = Some all; _ }, _ -> List.map fst all | _ -> []) found in
+      let own = List.concat_map (function (RecordType { name; _ } | CaseType { name; _ } | Alias { name; _ }), _ -> [ name ] | _ -> []) found in
       let types = Hashtbl.fold (fun name pos all -> if List.mem name own then all else (pos, Type_named { name; pos }) :: all) p.types [] in
       let types = List.sort (fun ((a : pos), _) ((b : pos), _) -> compare (a.line, a.col) (b.line, b.col)) types in
       List.rev_append found (List.rev_map (fun (file, pos) -> (File { file; pos }, [||])) !(p.named) @ List.map (fun (_, one) -> (one, [||])) types)

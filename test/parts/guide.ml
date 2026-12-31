@@ -32,7 +32,6 @@ let guide () =
         Shown.filled entry (Shown.program (Shown.without texts ~single lines))
     | Some lines -> Shown.filled entry (Shown.program lines)
     | None when entry.name = "the results in the text and in the lists" -> Shown.filled entry (String.concat "\n" (Shown.results shown ~modules:not_there))
-    | None when entry.name = "the modules" -> Shown.filled entry (String.concat "\n" (List.map (fun name -> "use std." ^ name) there))
     | None -> entry.program
   in
   missing "a block of guide.txt that the guide no longer shows" (List.filter_map (fun (e : Shown.entry) -> if e.block <> None && not (has_block e) then Some e.name else None) entries);
@@ -54,7 +53,8 @@ let guide () =
   let items (e : Shown.entry) = e.not_built in
   let all_items = List.concat_map (fun (e, _) -> items e) entries in
   let is_module form = List.exists (fun name -> form = "std." ^ name) not_there in
-  List.iter (fun name -> run ("the module " ^ name) (Printf.sprintf "use std.%s\n" name) ~wanted:(Printf.sprintf "1:1: there is no module std.%s, or it is not built yet" name)) not_there;
+  List.iter (fun name -> run ("the module " ^ name) (Printf.sprintf "a ← std.%s.b\n" name) ~wanted:(Printf.sprintf "1:5: there is no module std.%s, or it is not built yet" name)) not_there;
+  List.iter (fun name -> run ("the module " ^ name) (Printf.sprintf "a ← std.%s.b\n" name) ~wanted:(Printf.sprintf "1:5: there is no std.%s.b, or it is not built yet" name)) there;
   missing "on the left of the table, but guide.txt has no program that is refused for it" (List.filter (fun form -> not (List.mem form all_items || is_module form)) left);
   missing "not built, but not on the left of the table" (List.filter (fun item -> not (List.mem item left)) all_items);
   missing "not built, but its program has not got it" (List.concat_map (fun (e, program) -> List.filter (fun item -> not (Shown.stands_in program item)) (items e)) entries);

@@ -13,25 +13,12 @@ src/files.ml
 --     let other_path = folder ^ other ^ ending in
 ++     let other_path = ignore folder; other ^ ending in
 
-== other files see what has no pub, if it is imported by its name
-src/declarations.ml
---         need_pub other pos "value" name;
---         import "value" name pos;
-++         import "value" name pos;
-
 == other files see a constant without pub
 src/declarations.ml
 --           hide "value" pub name;
 --           Hashtbl.replace names.constants name (own_id world name);
 ++           hide "value" (pub || true) name;
 ++           Hashtbl.replace names.constants name (own_id world name);
-
-== what a file imports is there for others, without pub use
-src/declarations.ml
---       once what name pos;
---       hide what pub name
-++       once what name pos;
-++       ignore pub
 
 == a type without pub in the signature of something with pub
 src/declarations.ml
@@ -55,21 +42,10 @@ src/declarations.ml
 ++           Hashtbl.replace names.constants name name;
 ++           Hashtbl.replace world.sources name (annotation, value, pos, world)
 
-== a constant of another file is worked out with the names of this one
-src/calls.ml
---       let env = { env with world; locals = locals (); written = Names.empty; tparams = []; given = []; returns = None; later = ref [] } in
-++       ignore world;
-++       let env = { env with locals = locals (); written = Names.empty; tparams = []; given = []; returns = None; later = ref [] } in
-
 == a second name for a type is read with the names of the wrong file
 src/type_names.ml
 -- let ty, limits = with_parts ~library typ.tpos name alias parts in
 ++ let ty, limits = with_parts ~library typ.tpos name { alias with home = world } parts in
-
-== nobody says that a case behind use comes with its type
-src/declarations.ml
---         (match if has other.program "type" name then [] else
-++         (match if has other.program "type" name || true then [] else
 
 == the text of a type shows its file
 src/types.ml
@@ -105,3 +81,9 @@ src/declarations.ml
 src/type_names.ml
 --           match closed_behind home ((home.file, own) :: seen) target with Some hidden -> Some hidden | None -> all parts)
 ++           match closed_behind home ((home.file, own) :: seen) { target with t = TTuple [] } with Some hidden -> Some hidden | None -> all parts)
+
+== a constant of another file is worked out with the names of this one
+src/calls.ml
+--       let env = { env with world; locals = locals (); written = Names.empty; tparams = []; given = []; returns = None; later = ref [] } in
+++       ignore world;
+++       let env = { env with locals = locals (); written = Names.empty; tparams = []; given = []; returns = None; later = ref [] } in

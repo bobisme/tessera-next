@@ -1,7 +1,11 @@
 == a second type of a name is not told
 src/files.ml
--- if package.is_old then [] else List.filter_map one names
-++ if package.is_old || names <> [] then [] else List.filter_map one names
+--   List.filter_map one names
+-- 
+-- type loaded
+++   if names <> [] then [] else List.filter_map one names
+++ 
+++ type loaded
 
 == a private type may be called like one with pub
 src/files.ml
@@ -59,3 +63,8 @@ src/scope.ml
 src/files.ml
 -- place.pub && place.only_case in
 ++ place.pub in
+
+== two private types of one name in two files are not told apart
+src/fit.ml
+--   if show want = show got && exact want <> exact got then
+++   if show want = show got && exact want <> exact got && false then

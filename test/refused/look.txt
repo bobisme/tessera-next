@@ -43,7 +43,7 @@ type Money ← Cents(I64)
 == an effect
 type Money ← Cents(I64)
   f"{m}" ← if std.io.print("a") = Ok(()) then "a" else "b"
--- 2:15: io.print uses stdout, but what stands below a type without a name, such as its look in a text, has no effects; write a function with a name
+-- 2:15: std.io.print uses stdout, but what stands below a type without a name, such as its look in a text, has no effects; write a function with a name
 
 == two values
 type Money ← Cents(I64)

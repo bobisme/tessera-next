@@ -83,18 +83,6 @@ pub type A ← Option B
 pub type B ← Array A
 -- side.tes:1:5: A stands for B, which stands for A, so this has no end; only a type with cases or fields can have itself inside, as in type Numbers ← End | More(I64, Numbers)
 
-== the same name in two files is no circle
-use self.side
-type Row ← side.Row
-type Rows ← (Array Row, Row)
-type Numbers ← End | More(I64, Numbers)
-type Fails ← Fails(Result I64 (Fails | NumberError))
-type Tree ← ⟨kids: Array Tree⟩
-f(rows: Rows) → I64 ← rows.1.n
-=== side.tes
-pub type Row ← ⟨n: I64⟩
--- good
-
 == a second name with a type that nobody knows
 type A ← Array x
 f(n: I64) → I64 ← n

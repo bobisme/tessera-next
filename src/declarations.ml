@@ -1,4 +1,4 @@
-(* The names of a file, before any body is checked: `use`, types with their fields and cases, signatures, constants. What is behind
+(* The names of a file, before any body is checked: types with their fields and cases, signatures, constants. What is behind
    the ← of a function or a constant is not looked at here. *)
 
 open Types
@@ -40,73 +40,13 @@ let declare ?(others = Hashtbl.create 1) ?(alone = []) world names ~library defi
     Hashtbl.replace world.table key { (declared params Basic) with length = Option.map (fun (n, _) -> (n, -1)) length }
   in
   let key name = Hashtbl.find names.types name in
-  (* A name that comes with `use` is a name of this program too, so nothing else can be called the same. *)
-  let use m wanted pos =
-    let import what kind name full pos =
-      once kind name pos;
-      Hashtbl.replace world.imports (what ^ " " ^ name) full
-    in
-    let one (name, pos) =
-      let full = m ^ "." ^ name in
-      let what = if is_upper_name name then "type" else "function" in
-      let there = if is_upper_name name then Hashtbl.mem world.library.types full else Hashtbl.mem world.library.functions full in
-      let typ = Hashtbl.fold (fun typ key found -> if case_in world.table key name <> None then Some typ else found) world.library.types None in
-      if (not there) && typ <> None then error pos "%s is a case; write %s.%s, which needs no use" name (Option.get typ) name;
-      if (not there) || is_hidden world ~library what full then error pos "there is no %s, or it is not built yet" full;
-      import what (if is_upper_name name then "type" else "value") name full pos
-    in
-    match wanted with
-    | Some all -> List.iter one all
-    | None ->
-        once "value" m pos;
-        Hashtbl.replace world.used m ()
-  in
-  (* The same for a file of one's own. With pub, this file offers the name too. *)
-  let use_file m wanted pub pos =
-    let other = match Hashtbl.find_opt others m with Some other -> other | None -> error pos "there is no file %s.tes" m in
-    let copy table own name = Option.iter (Hashtbl.replace own name) (Hashtbl.find_opt table name) in
-    let import what name pos =
-      once what name pos;
-      hide what pub name
-    in
-    let one (name, pos) =
-      if is_upper_name name then (
-        let with_it typ key found = if case_in world.table key name <> None then (typ, key) :: found else found in
-        (match if has other.program "type" name then [] else List.sort compare (Hashtbl.fold with_it other.program.types []) with
-        | [] -> ()
-        | (typ, key) :: _ ->
-            if is_foreign world key then error pos "%s" (opaque_words key);
-            need_pub other pos "type" typ;
-            error pos "%s is a case: write 'use self.%s (%s)' and then %s.%s" name m typ typ name);
-        need_pub other pos "type" name;
-        import "type" name pos;
-        copy other.program.aliases names.aliases name;
-        copy other.program.types names.types name)
-      else (
-        need_pub other pos "value" name;
-        import "value" name pos;
-        copy other.program.functions names.functions name;
-        copy other.program.constants names.constants name)
-    in
-    match wanted with
-    | Some all -> List.iter one all
-    | None ->
-        once "value" m pos;
-        Hashtbl.replace world.files m other
-  in
-  let use_file m wanted pub pos =
-    use_file m wanted pub pos;
-    (* Whatever is imported: its types can come along in a result, without a name here. *)
-    Below.use world.reaches (Hashtbl.find others m).reaches
-  in
   let is_offered wanted = function
     | Function { name; pub; _ } | Constant { name; pub; _ } | RecordType { name; pub; _ } | CaseType { name; pub; _ } | Alias { name; pub; _ } -> pub && name = wanted
-    | Use { names = Some all; pub; _ } -> pub && List.mem_assoc wanted all
     | _ -> false
   in
   let stands_alone (name, file) =
     let other = Hashtbl.find others file in
-    Hashtbl.replace world.alone name ();
+    Hashtbl.replace world.alone name other;
     hide "type" false name;
     Option.iter (Hashtbl.replace names.aliases name) (Hashtbl.find_opt other.program.aliases name);
     Option.iter (Hashtbl.replace names.types name) (Hashtbl.find_opt other.program.types name);
@@ -133,17 +73,7 @@ let declare ?(others = Hashtbl.create 1) ?(alone = []) world names ~library defi
           once "offer" name pos;
           let is_own = function RecordType one -> one.name = name | CaseType one -> one.name = name | Alias one -> one.name = name | _ -> false in
           if List.exists is_own definitions then error pos "%s is defined in this file, so pub stands in front of its definition" name;
-          let is_used = function Use { path = "self" :: _; names = Some all; _ } -> List.mem_assoc name all | _ -> false in
-          if not (Hashtbl.mem world.alone name || List.exists is_used definitions) then error pos "no other file of this package has a type %s with pub" name
-      | Use { path = "self" :: _ :: _ :: _; pos; _ } -> error pos "files in other folders are not built yet"
-      | Use { path = [ "self"; m ]; names = (Some _ as wanted); pub; pos } -> use_file m wanted pub pos
-      | Use { pub = true; pos; _ } -> error pos "pub use offers names of a file of your own, as in 'pub use self.report (total)'"
-      | Use { path = [ "self"; m ]; names = None; pos; _ } -> use_file m None false pos
-      | Use { path = [ "self" ]; pos; _ } -> error pos "say which file, as in 'use self.report'"
-      | Use { path = [ "std"; m ]; names; pos; _ } when List.mem m modules -> use m names pos
-      | Use { path = [ "std" ]; pos; _ } -> error pos "say which module, as in 'use std.fs'"
-      | Use { path = "std" :: rest; pos; _ } -> no_module pos (String.concat "." rest)
-      | Use { path; pos; _ } -> error pos "'use %s' is not built yet, only modules of std and files of your own, such as self.report" (String.concat "." path)
+          if not (Hashtbl.mem world.alone name) then error pos "no other file of this package has a type %s with pub" name
       | _ -> ())
     definitions;
   if not library then List.iter (function Alias { name; params; target; pos; _ } -> check_alias world name params target pos | _ -> ()) definitions;

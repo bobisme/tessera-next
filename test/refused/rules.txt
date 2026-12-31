@@ -97,7 +97,7 @@ type Name ← ⟨text: String⟩
 == what a rule can say: of its fields
 type Name ← ⟨text: String⟩
   requires length(name.text) > 0
--- 2:19: there is no value name; if it is a file of your own, write 'use self.name' at the top
+-- 2:19: there is no value name; for a file of your own write self.name.text
 
 == what a rule can say: no else
 type Name ← ⟨text: String⟩
@@ -124,7 +124,7 @@ type Name ← ⟨text: String⟩
 == a rule has no effects
 type Name ← ⟨text: String⟩
   requires std.io.print(text) = Ok(())
--- 2:12: io.print uses stdout, and the rule of a type has no effects
+-- 2:12: std.io.print uses stdout, and the rule of a type has no effects
 
 == a rule has no effects, also not through a function
 quiet(text: String) → Bool

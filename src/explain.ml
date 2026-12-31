@@ -1258,8 +1258,8 @@ let callers ?(most = most_looks) (program : Typed.program) asked =
 exception Not_there of string
 
 let wanted (program : Typed.program) name =
-  let own = Hashtbl.fold (fun id (f : Typed.func) all -> if is_library f.at || f.body = None || Types.made_for program.types id <> None || Types.is_smaller id then all else (Scope.title id, id) :: all) program.functions [] in
-  let own = List.sort compare own in
+  let own = Hashtbl.fold (fun id (f : Typed.func) all -> if is_library f.at || f.body = None || Types.made_for program.types id <> None || Types.is_smaller id then all else (Scope.title id, id) :: (Scope.title ~full:true id, id) :: all) program.functions [] in
+  let own = List.sort_uniq compare own in
   match List.assoc_opt name own with
   | Some id -> id
   | None when Hashtbl.mem program.functions name && Typed.the_body (Hashtbl.find program.functions name) <> None -> name

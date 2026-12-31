@@ -111,7 +111,6 @@ let space (a : word) (b : word) =
     | _, SIGN ("," | ")" | "]" | "⟩" | ":" | "." | ".." | "?" | "²") -> false
     | SIGN ("..<" | "..="), _ | _, SIGN ("..<" | "..=") -> false
     (* f(x) is a call, f (x) is not. *)
-    | WORD "assert", SIGN "(" when not a.lexeme.first -> false
     | (LOWER _ | UPPER _ | INT _ | FLOAT _ | TEXT _ | RUNE _ | FORMAT _ | SIGN (")" | "]" | "⟩" | "²" | "?") | WORD ("true" | "false")), next when is_opening next -> not b.lexeme.glued
     | _ -> true
 
@@ -357,6 +356,8 @@ and operands ?(alone = false) ?(ranges = true) r =
     | SIGN "." -> add (of_word (starting ())); add (take_one r); behind ()
     | SIGN "?" -> add (of_word (starting ())); behind ()
     | SIGN _ | END | WORD ("then" | "else" | "in" | "is" | "and" | "or") -> fail p "a value"
+    (* Behind → also on a line of its own, below a comment. *)
+    | WORD "assert" when alone && (next p).token = SIGN "(" -> glued (take r); add (group r Value); behind ()
     | _ -> add (take_one r); behind ()
   and behind () =
     match peek p with
@@ -630,7 +631,7 @@ let property r front =
   in
   over_lines (Headed (row (front @ [ name ]), below_line r read))
 
-let use r front =
+let offer r front =
   let rec go parts = match peek r.p with END -> row (List.rev parts) | SIGN "(" -> go (group r Value :: parts) | _ -> go (take_one r :: parts) in
   go (List.rev front)
 
@@ -639,10 +640,9 @@ let rec definition ?(front = []) r =
   let more () = front @ [ take_one r ] in
   match (peek p, (next p).token) with
   | LOWER "pub", _ -> let front = more () in definition ~front r
-  | LOWER "use", LOWER _ -> use r (more ())
   (* What lib.tes offers: pub self.report.total and pub Amount. *)
-  | LOWER "self", SIGN "." when front <> [] -> use r front
-  | UPPER _, after when front <> [] && not (List.mem after [ SIGN "."; SIGN "(" ]) -> use r front
+  | LOWER "self", SIGN "." when front <> [] -> offer r front
+  | UPPER _, after when front <> [] && not (List.mem after [ SIGN "."; SIGN "(" ]) -> offer r front
   | LOWER "type", (UPPER _ | LOWER _) -> whole_type r (more ())
   (* Here type may even begin a line. *)
   | LOWER "opaque", LOWER "type" -> let front = more () in whole_type r (front @ [ take_one r ])
@@ -1052,7 +1052,7 @@ let all_comments words =
 
 let laid_out ~most ~library file text =
   let tokens, words = words_of_file file text in
-  let modules = if library then modules else used_modules tokens in
+  let modules = if library then modules else [] in
   let p = { tokens; i = 0; indent = 0; from = -1; inside = false; results = None; guards = 0; arrow = 0; library; placed = false; modules; named = ref []; types = Hashtbl.create 16 } in
   let r = { p; words } in
   let e = { most; all = Buffer.create (String.length text); line = Buffer.create 200; col = 0; indent = 0; further = 2; before = None; pending = None; lines = 0; followed = false } in

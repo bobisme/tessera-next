@@ -120,22 +120,21 @@ f(why: WordError) → String ← why.text
 -- 2:33: WordError has no fields; a function is called as text(value)
 
 == words and an order of another file
-use self.report
-use self.moves (Move)
-a ← report.State.parse("open")
-b ← report.Hidden.parse("a")
+a ← State.parse("open")
 c ← Move.parse("in")
-d ← Move.parse("in") = report.State.parse("open")
+d ← Move.parse("in") = State.parse("open")
 e ← Move.In < Move.Out
-f ← report.Hidden.parse
 === report.tes
 pub type State ← Open as "open" | Closed
-type Hidden ← A as "a" | B
 === moves.tes
 pub type Move ← In as "in" < Out as "out"
--- 4:5: Hidden has no pub in report.tes, so other files cannot use it
--- 6:24: expected Result Move WordError, got Result State WordError
--- 8:5: Hidden has no pub in report.tes, so other files cannot use it
+-- 3:24: expected Result Move WordError, got Result State WordError
+
+== a type with words that has no pub
+b ← Hidden.parse
+=== report.tes
+type Hidden ← A as "a" | B
+-- 1:5: Hidden has no pub in report.tes, so other files cannot use it
 
 == words give no order
 type State ← Open as "open" | Closed as "closed"

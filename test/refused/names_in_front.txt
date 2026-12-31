@@ -68,28 +68,21 @@ pub f() → I64 ← 1
 -- 24:41: expected Point, got Size
 
 == the name of a type in another file
-use self.other
-use std.date (Date)
-use std.fs
-a() → I64 ← other.Row⟨n: 1⟩.n
-b() → I64 ← other.Hidden⟨n: 1⟩.n
-c() → I64 ← other.Token⟨n: 1⟩.n
+a() → I64 ← Row⟨n: 1⟩.n
+c() → I64 ← Token⟨n: 1⟩.n
 d() → I64 ← Row⟨n: 1⟩.n + Rows⟨n: 1⟩.n
 e() → I64 ← missing.Row⟨n: 1⟩.n
-f() → Date ← Date⟨year: 2026, month: 1, day: 2⟩
-g() → fs.Info ← fs.Info⟨size: 1⟩
+f() → std.date.Date ← std.date.Date⟨year: 2026, month: 1, day: 2⟩
+g() → std.fs.Info ← std.fs.Info⟨size: 1⟩
 === other.tes
 pub type Row ← ⟨n: I64⟩
-type Hidden ← ⟨n: I64⟩
 pub opaque type Token ← ⟨n: I64⟩
 pub token(n: I64) → Token ← ⟨n⟩
-pub hidden() → I64 ← Hidden⟨n: 1⟩.n + Token⟨n: 2⟩.n
--- 5:13: Hidden has no pub in other.tes, so other files cannot use it
--- 6:13: Token is opaque: only other.tes knows what is in it; other.token(…) gives one
--- 7:27: there is no type Rows
--- 8:13: there is no module missing; if it is a file of your own, write 'use self.missing' at the top
--- 9:14: a Date is made with Date.make(⟨year, month, day⟩), which gives an Err if there is no such day, or with Date.parse
--- 10:17: fs.Info is no record
+-- 2:13: Token is opaque: only other.tes knows what is in it; self.other.token(…) gives one
+-- 3:27: there is no type Rows
+-- 4:13: there is no module missing; a type of a file of your own stands alone, as Row, and a case behind its type
+-- 5:23: a Date is made with std.date.Date.make(⟨year, month, day⟩), which gives an Err if there is no such day, or with std.date.Date.parse
+-- 6:21: std.fs.Info is no record
 
 == a name in front with a space
 type Point ← ⟨x: I64, y: I64⟩

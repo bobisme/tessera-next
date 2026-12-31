@@ -53,8 +53,8 @@ n(o: Out, p: Out) → Out ← ⟨..if true then o else p, list.a: 1⟩
 -- 9:34: shape is of the type Shape, and a path goes only through records; take o.shape apart with match, and write the new one behind shape:
 -- 10:30: f is of the type I64 → In, which is no record
 -- 11:33: pair is of the type (In, In), which is no record
--- 12:35: day is of the type date.Date, which is no record
--- 13:36: info is of the type fs.Info, which is no record
+-- 12:35: day is of the type std.date.Date, which is no record
+-- 13:36: info is of the type std.fs.Info, which is no record
 -- 14:32: set is of the type Set I64, which is no record
 -- 15:37: deep.one is of the type Option In, and a path goes only through records; write deep.one: map(o.deep.one, x ↦ ⟨..x, a: …⟩)
 -- 16:34: maybe is of the type Option In, which is no record

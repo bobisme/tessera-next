@@ -94,15 +94,14 @@ b(n: I64) → String ← toJson(⟨name: ⟨first: "a"⟩, price: n, siz: 3⟩)
 -- 3:29: no record type has just these fields. Item comes closest: write size in place of siz. Write Item in front of the record, too
 
 == a record in another whose type stands in a file that this one does not name
-use self.middle
-a(n: I64) → String ← toJson(⟨size: n, row: ⟨left: n, right: n⟩, own: ⟨secret: n, word: n⟩⟩)
+a(n: I64) → String ← f"{self.middle.two}" → concat(toJson(⟨size: n, row: ⟨left: n, right: n⟩, own: ⟨secret: n, word: n⟩⟩))
 === low.tes
 pub type Row ← ⟨left: I64, right: I64⟩
 type Own ← ⟨secret: I64, word: I64⟩
 === middle.tes
-use self.low (Row)
+pub two ← 2
 pub one(r: Row) → I64 ← r.left
--- 2:29: no record type has just these fields. For new ones write type Name ← ⟨size: …, row: …, own: …⟩ and type Name2 ← ⟨secret: …, word: …⟩ above, and Name in front of the record here. For ⟨left: …, right: …⟩ in it write 'use self.low (Row)'
+-- 1:45: there is no function concat
 
 == misspelled in every field, letters of several bytes, and words that are too short
 type Pair ← ⟨"éab": I64, prix: I64⟩
@@ -120,17 +119,15 @@ e() → String ← toJson(⟨aplah: 1, beta: 2⟩)
 -- 8:23: no record type has just these fields. For a new one write type Name ← ⟨aplah: …, beta: …⟩ above, and Name in front of the record here
 
 == a value of an opaque type of another file
-use self.other
-use self.plain (Seal, makeSeal)
-a() → other.Token ← other.Token(1)
-b() → other.Money ← other.Money(1)
-c() → other.Money ← other.Money.Cents(1)
+a() → Token ← Token(1)
+b() → Money ← Money(1)
+c() → Money ← Money.Cents(1)
 d() → Seal ← Seal(1)
-e() → other.Lone ← other.Lone(1)
-f() → other.Late ← other.Late(1)
-g(t: other.Token) → I64 ← match t
-  other.Token(n) → n
-h() → other.Zero ← other.Zero(1)
+e() → Lone ← Lone(1)
+f() → Late ← Late(1)
+g(t: Token) → I64 ← match t
+  Token(n) → n
+h() → Zero ← Zero(1)
 === other.tes
 pub opaque type Token ← ⟨n: I64⟩
   pub from(n: I64) → Token ← ⟨n⟩
@@ -147,14 +144,14 @@ pub noZero() → Zero ← Zero(0)
 === plain.tes
 pub opaque type Seal ← ⟨n: I64⟩
 pub makeSeal(n: I64) → Seal ← ⟨n⟩
--- 3:21: Token is opaque: only other.tes knows what is in it; other.Token.from(…) gives one
--- 4:21: Money is opaque: only other.tes knows what is in it; other.parseMoney(…) gives one, in a Result
--- 5:21: Money is opaque: only other.tes knows what is in it; other.parseMoney(…) gives one, in a Result
--- 6:14: Seal is opaque: only plain.tes knows what is in it; makeSeal(…) gives one
--- 7:20: Lone is opaque: only other.tes knows what is in it
--- 8:20: Late is opaque: only other.tes knows what is in it; other.findLate(…) gives one, in an Option
--- 10:3: Token is opaque: only other.tes knows what is in it
--- 11:20: Zero is opaque: only other.tes knows what is in it; other.noZero() gives one
+-- 1:15: Token is opaque: only other.tes knows what is in it; Token.from(…) gives one
+-- 2:15: Money is opaque: only other.tes knows what is in it; self.other.parseMoney(…) gives one, in a Result
+-- 3:15: Money is opaque: only other.tes knows what is in it; self.other.parseMoney(…) gives one, in a Result
+-- 4:14: Seal is opaque: only plain.tes knows what is in it; self.plain.makeSeal(…) gives one
+-- 5:14: Lone is opaque: only other.tes knows what is in it
+-- 6:14: Late is opaque: only other.tes knows what is in it; self.other.findLate(…) gives one, in an Option
+-- 8:3: Token is opaque: only other.tes knows what is in it
+-- 9:14: Zero is opaque: only other.tes knows what is in it; self.other.noZero() gives one
 
 == a type that comes closer than the one with the rarest field
 type Far ← ⟨aare: I64, at: I64, by: I64⟩

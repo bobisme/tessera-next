@@ -45,7 +45,7 @@ let command (tessera : ?check:bool -> string list -> wanted:string -> unit) _ ca
   let main = file "main.tes" in
   let compare ?(since = []) wanted = tessera ([ "compare"; main ] @ since) ~wanted in
   let price n = Printf.sprintf "pub price(n: I64) → I64 ← if n > %d then n else 0\n" n in
-  write "main.tes" "use self.prices\nmain(n: I64) → String ← f\"{prices.price(n)}\"\n";
+  write "main.tes" "main(n: I64) → String ← f\"{self.prices.price(n)}\"\n";
   write "prices.tes" (price 5);
   git [ "init"; "-q" ];
   compare "git cannot compare with @: fatal: bad revision '@'\n(code 1)";
@@ -53,20 +53,20 @@ let command (tessera : ?check:bool -> string list -> wanted:string -> unit) _ ca
   git [ "commit"; "-qm"; "a" ];
   compare "no function differs that was there before\n(code 0)";
   write "prices.tes" (price 6);
-  let differs = "prices.price gives something else for 1 of 158 inputs:\n  prices.price(6) was 6, is 0\n  so do its callers: main\n(code 0)" in
+  let differs = "self.prices.price gives something else for 1 of 158 inputs:\n  self.prices.price(6) was 6, is 0\n  so do its callers: main\n(code 0)" in
   compare differs;
   git [ "commit"; "-qam"; "b" ];
   compare "no function differs that was there before\n(code 0)";
   compare ~since:[ "HEAD~1" ] differs;
   (* An opaque type shows no more in the file of a function than an f-string there would. *)
-  let about n = write "main.tes" (Printf.sprintf "use self.prices\nmain(n: I64) → String ← f\"{about(prices.of(n))}\"\nabout(m: prices.Money) → Bool ← m = prices.of(%d)\n" n) in
+  let about n = write "main.tes" (Printf.sprintf "main(n: I64) → String ← f\"{about(self.prices.of(n))}\"\nabout(m: Money) → Bool ← m = self.prices.of(%d)\n" n) in
   write "prices.tes" "pub opaque type Money ← Cents(I64)\npub of(n: I64) → Money ← Money.Cents(n)\n";
   about 5;
   git [ "add"; "." ];
   git [ "commit"; "-qm"; "opaque" ];
   about 6;
   compare "about gives something else for 2 of 192 inputs:\n  about(Money(…)) was true, is false\n  so do its callers: main\n(code 0)";
-  write "main.tes" "use self.prices\nmain(n: I64) → String ← f\"{prices.price(n)}\"\n";
+  write "main.tes" "main(n: I64) → String ← f\"{self.prices.price(n)}\"\n";
   write "prices.tes" "pub price(n: I64) → I64 ← n +\n";
   git [ "commit"; "-qam"; "c" ];
   write "prices.tes" (price 6);
@@ -82,7 +82,7 @@ let command (tessera : ?check:bool -> string list -> wanted:string -> unit) _ ca
   compare "main gives something else for 1 of 158 inputs:\n  main(6) was \"6\", is \"0\"\n(code 0)";
   Sys.remove (file "coins.tes");
   (* The old program had two files, the new one is a single file and needs no package. *)
-  write "main.tes" "use self.prices\nmain(n: I64) → String ← f\"{one(n)}\"\none(n: I64) → I64 ← prices.price(n)\n";
+  write "main.tes" "main(n: I64) → String ← f\"{one(n)}\"\none(n: I64) → I64 ← self.prices.price(n)\n";
   git [ "commit"; "-qam"; "d" ];
   write "main.tes" "main(n: I64) → String ← f\"{one(n)}\"\none(n: I64) → I64 ← if n > 7 then n else 0\n";
   Sys.remove (Filename.concat root Manifest.file);

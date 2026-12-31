@@ -226,9 +226,10 @@ pub type Descending ← ⟨a: I64⟩
 -- good
 
 == lib.tes offers what is not there
-use self.lib
+x ← self.lib.q
 === lib.tes
 pub Nope
+pub q ← 1
 === a.tes
 pub type Row ← ⟨a: I64⟩
 pub f(r: Row) → I64 ← r.a
@@ -236,9 +237,10 @@ hidden(n: I64) → I64 ← n
 -- lib.tes:1:1: no other file of this package has a type Nope with pub
 
 == lib.tes offers a function without pub
-use self.lib
+x ← self.lib.q
 === lib.tes
 pub self.a.hidden
+pub q ← 1
 === a.tes
 pub type Row ← ⟨a: I64⟩
 pub f(r: Row) → I64 ← r.a
@@ -246,10 +248,11 @@ hidden(n: I64) → I64 ← n
 -- lib.tes:1:1: hidden has no pub in a.tes, so other files cannot use it
 
 == lib.tes offers its own type
-use self.lib
+x ← self.lib.q
 === lib.tes
 type Own ← ⟨n: I64⟩
 pub Own
+pub q ← 1
 === a.tes
 pub type Row ← ⟨a: I64⟩
 pub f(r: Row) → I64 ← r.a
@@ -257,10 +260,11 @@ hidden(n: I64) → I64 ← n
 -- lib.tes:2:1: Own is defined in this file, so pub stands in front of its definition
 
 == lib.tes offers the same twice
-use self.lib
+x ← self.lib.q
 === lib.tes
 pub Row
 pub Row
+pub q ← 1
 === a.tes
 pub type Row ← ⟨a: I64⟩
 pub f(r: Row) → I64 ← r.a

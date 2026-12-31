@@ -137,7 +137,6 @@ type definition =
   (* `length`: the n of type Table [n]; `rules`: what stands behind `requires` below it *)
   | RecordType of { name : string; params : string list; length : (string * pos) option; fields : (string * typ) list; rules : condition list; defaults : (string * expr) list; opaque : bool; pub : bool; pos : pos }
   | CaseType of { name : string; params : string list; cases : variants list; ordered : bool (* < between them *); opaque : bool; pub : bool; pos : pos }
-  | Use of { path : string list; names : (string * pos) list option (* None: the module itself *); pub : bool; pos : pos }
   | File of { file : string; pos : pos } (* a file whose name stands in full somewhere in this one, as in self.report.total. The parser makes these, behind all others *)
   (* A type that stands alone somewhere in this file and is not declared here, as in at: Place and Cents.Cents(250). Cents(250) names none: that is a case of the
      type that is wanted there. The parser makes these too. *)
@@ -155,8 +154,7 @@ and statement = Assert of expr * pos | Bind of binding | Rounds of pattern * exp
 
 (* ---- modules of the library ---- *)
 
-(* Those that are built so far. *)
-let modules = [ "cli"; "csv"; "date"; "env"; "fs"; "io"; "process"; "random"; "time" ]
+let modules = Common.modules
 
 (* What a function can do besides returning a value, in the order in which messages name them. *)
 let effects =

@@ -268,7 +268,7 @@ let new_import source =
   let extra = Filename.concat folder "extra_file.tes" in
   Option.map
     (fun changed -> { changed with files = (extra, "pub " ^ one ^ "\n") :: changed.files })
-    (in_file source (fun text -> Some (Printf.sprintf "use self.extra_file (%s)\n%s" (name_of one) text)))
+    (in_file source (fun text -> Some (Printf.sprintf "%s\nfrom_there ← self.extra_file.%s\n" text (name_of one))))
 
 let in_library source change =
   Option.map (fun text -> { source with files = ("library", text) :: List.remove_assoc "library" source.files }) (change (List.assoc "library" source.files))

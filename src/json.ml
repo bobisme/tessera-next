@@ -64,7 +64,7 @@ let refused table ~texts ~library ~own given group ty =
         Some
           (Printf.sprintf "%s is opaque, so its JSON needs a function %s of its own below the type%s" (show ty) group
              (if parts <> [] then "" else if group = "toJson" then Printf.sprintf ": toJson(value: %s) → String" (show ty) else Printf.sprintf ": fromJson(text: String) → Result %s String" (show ty)))
-    | Con (name, _) when library name -> Some (Printf.sprintf "%s has no JSON" (plain name))
+    | Con (name, _) when library name -> Some (Printf.sprintf "%s has no JSON" (in_std (plain name)))
     | Con (name, parts) -> (
         match shape table name parts with
         | Record fields -> all (List.map snd fields)

@@ -13,11 +13,11 @@ pub read(p: String) → Result I64 IOError ← map(std.fs.readText(p), length)
 pub total(p: String) → Result I64 IOError
   uses stdout
   ← self.deep.read(p)
--- deep.tes:1:48: fs.readText uses fs.read, so read does too; its signature needs 'uses fs.read'
--- 1:39: deep.read uses fs.read, so top does too; its signature needs 'uses fs.read'
--- 2:41: wide.total uses stdout, fs.read, so again does too; its signature needs 'uses stdout, fs.read'
+-- deep.tes:1:48: std.fs.readText uses fs.read, so read does too; its signature needs 'uses fs.read'
+-- 1:39: self.deep.read uses fs.read, so top does too; its signature needs 'uses fs.read'
+-- 2:41: self.wide.total uses stdout, fs.read, so again does too; its signature needs 'uses stdout, fs.read'
 -- 6:7: top uses fs.read, so main does too; its signature needs 'uses stdout, fs.read'
--- wide.tes:3:5: deep.read uses fs.read, so total does too; its signature needs 'uses fs.read'
+-- wide.tes:3:5: self.deep.read uses fs.read, so total does too; its signature needs 'uses fs.read'
 
 == another function rather than the one itself, and all effects that it needs
 f(n: I64) → Result Unit IOError ←
@@ -28,7 +28,7 @@ f(n: I64) → Result Unit IOError ←
 g(n: I64) → Result Unit IOError
   uses fs.read
   ← if n > 0 then g(n - 1) else f(n)
--- 3:14: cli.args uses args, so f does too; its signature needs 'uses args, stdout, fs.read'
+-- 3:14: std.cli.args uses args, so f does too; its signature needs 'uses args, stdout, fs.read'
 -- 8:33: f uses args, stdout, so g does too; its signature needs 'uses args, stdout, fs.read'
 
 == around a circle of three, of which one has it
@@ -56,7 +56,7 @@ type Money ← ⟨cents: I64⟩
     Err(_) → "b"
 both(m: Money) → Money ← m + m
 seen(m: Money) → String ← f"{m}"
--- 2:42: io.print uses stdout, so show does too; its signature needs 'uses stdout'
+-- 2:42: std.io.print uses stdout, so show does too; its signature needs 'uses stdout'
 -- 4:9: show uses stdout, but what stands below a type without a name, such as its look in a text, has no effects; write a function with a name
 -- 6:18: show uses stdout, but what stands below a type without a name, such as its look in a text, has no effects; write a function with a name
 
@@ -78,13 +78,13 @@ h(n: I64) → I64
   uses stdout
   requires std.io.print("a") = Ok(())
   ← n
--- 4:24: io.print uses stdout, so quiet does too; its signature needs 'uses stdout'
+-- 4:24: std.io.print uses stdout, so quiet does too; its signature needs 'uses stdout'
 -- 6:12: say uses stdout, and a condition in a signature has no effects
 -- 7:27: say uses stdout, and a condition in a signature has no effects
 -- 8:13: quiet uses stdout, and a condition in a signature has no effects
 -- 9:11: say uses stdout, and a condition in a signature has no effects
 -- 11:21: say uses stdout, and a condition in a signature has no effects
--- 16:12: io.print uses stdout, and a condition in a signature has no effects
+-- 16:12: std.io.print uses stdout, and a condition in a signature has no effects
 
 == a constant of another file, a default, rows and bindings of a test
 type Rule ← ⟨n: I64, say: String → Result Unit IOError ← std.io.print, more: Array (String → Result Unit IOError) ← [self.other.twice]⟩
@@ -110,19 +110,17 @@ pub twice(s: String) → Result Unit IOError
 pub count(s: String) → I64
   uses stdout
   ← if twice(s) = Ok(()) then 1 else 0
--- 1:58: io.print uses stdout, and a default is a fixed value; give this field its value where the record is made
--- 1:118: other.twice uses stdout, and a default is a fixed value; give this field its value where the record is made
+-- 1:58: std.io.print uses stdout, and a default is a fixed value; give this field its value where the record is made
+-- 1:118: self.other.twice uses stdout, and a default is a fixed value; give this field its value where the record is made
 -- 8:3: count uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead
 -- 9:3: count uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead
--- 9:16: other.count uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead
--- 11:7: other.count uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead
--- 12:45: io.print uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead
--- other.tes:1:12: io.print uses stdout, and a constant is only a value; write a function
+-- 9:16: self.other.count uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead
+-- 11:7: self.other.count uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead
+-- 12:45: std.io.print uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead
+-- other.tes:1:12: std.io.print uses stdout, and a constant is only a value; write a function
 
 == nothing is said of effects while there is another mistake, in any file
-use std.io
-use self.other
-f() → Result Unit IOError ← io.print("a")
+f() → Result Unit IOError ← std.io.print(f"{self.other.g(1)}")
 === other.tes
 pub g(n: I64) → I64 ← m
 -- other.tes:1:23: there is no value m
@@ -140,12 +138,12 @@ d(n: I64) → I64 ← match n
   _ → 0
 e(n: I64) → Bool ← std.io.print("a") is Ok(_) ∧ n > 0
 g(n: I64) → Option (Array String) ← if n > 0 then Some(["a", ..std.cli.args()]) else None
--- 2:39: io.print uses stdout, so a does too; its signature needs 'uses stdout'
--- 6:34: cli.args uses args, so b does too; its signature needs 'uses args'
--- 7:42: cli.args uses args, so c does too; its signature needs 'uses args'
--- 9:14: cli.args uses args, so d does too; its signature needs 'uses args'
--- 11:20: io.print uses stdout, so e does too; its signature needs 'uses stdout'
--- 12:64: cli.args uses args, so g does too; its signature needs 'uses args'
+-- 2:39: std.io.print uses stdout, so a does too; its signature needs 'uses stdout'
+-- 6:34: std.cli.args uses args, so b does too; its signature needs 'uses args'
+-- 7:42: std.cli.args uses args, so c does too; its signature needs 'uses args'
+-- 9:14: std.cli.args uses args, so d does too; its signature needs 'uses args'
+-- 11:20: std.io.print uses stdout, so e does too; its signature needs 'uses stdout'
+-- 12:64: std.cli.args uses args, so g does too; its signature needs 'uses args'
 
 == what is called where JSON is made has none either, and nobody else hears of it
 type Money ← ⟨cents: I64⟩
@@ -153,7 +151,7 @@ type Money ← ⟨cents: I64⟩
     Ok(_) → "1"
     Err(_) → "2"
 written(m: Money) → String ← toJson([m])
--- 2:37: io.print uses stdout, but toJson is called wherever JSON is made or read, so it has no effects
+-- 2:37: std.io.print uses stdout, but toJson is called wherever JSON is made or read, so it has no effects
 
 == a constant and a test go by what a signature allows, and by what a function does without saying it
 two(n: I64) → I64
@@ -168,6 +166,6 @@ test "too little"
   assert say(1)
 -- 4:7: two uses stdout, and a constant is only a value; write a function. But neither two nor what it calls needs any of it: then take it out of their signatures
 -- 6:10: two uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own. But neither two nor what it calls needs any of it: then take it out of their signatures
--- 7:22: io.print uses stdout, so say does too; its signature needs 'uses stdout'
+-- 7:22: std.io.print uses stdout, so say does too; its signature needs 'uses stdout'
 -- 8:9: say uses stdout, and a constant is only a value; write a function
 -- 10:10: say uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead

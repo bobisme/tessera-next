@@ -59,11 +59,11 @@ let blocks text =
   in
   List.rev_map (fun block -> String.concat "\n" (List.rev block)) (List.fold_left add [] (String.split_on_char '\n' text))
 
-(* Both texts without what stands in both: reading 400 large files twice because of a comment in each would take three seconds. All types and
-   the lines with `use` stay. *)
+(* Both texts without what stands in both: reading 400 large files twice because of a comment in each would take three seconds. All types
+   stay. *)
 let differing old now =
   let known text = let all = Hashtbl.create 64 in List.iter (fun block -> Hashtbl.replace all block ()) text; all in
-  let stays block = List.exists (fun prefix -> String.starts_with ~prefix block) [ "type "; "pub type "; "pub opaque type "; "use "; "pub use " ] in
+  let stays block = List.exists (fun prefix -> String.starts_with ~prefix block) [ "type "; "pub type "; "pub opaque type " ] in
   let old = blocks old and now = blocks now in
   let left some others = String.concat "\n" (List.filter (fun block -> stays block || (block.[0] <> '#' && not (Hashtbl.mem others block))) (List.filter (( <> ) "") some)) ^ "\n" in
   (left old (known now), left now (known old))
@@ -90,7 +90,7 @@ let functions_of text definitions =
     | TSized (one, _, words) -> typ one ^ "[" ^ words ^ "]"
   in
   let place = function
-    | S.Function { pos; _ } | Constant { pos; _ } | RecordType { pos; _ } | CaseType { pos; _ } | Use { pos; _ } | File { pos; _ } | Type_named { pos; _ } | Offer { pos; _ } | Alias { pos; _ } | RowTest { pos; _ } | BlockTest { pos; _ } | Property { pos; _ } -> pos.line
+    | S.Function { pos; _ } | Constant { pos; _ } | RecordType { pos; _ } | CaseType { pos; _ } | File { pos; _ } | Type_named { pos; _ } | Offer { pos; _ } | Alias { pos; _ } | RowTest { pos; _ } | BlockTest { pos; _ } | Property { pos; _ } -> pos.line
   in
   (* From the line of a definition to that of the next one. *)
   let starts = List.filter_map (function S.File _ | Type_named _ -> None | one -> Some (place one)) definitions in

@@ -13,19 +13,17 @@ let n = 8
 (* Each file uses the first one and the one before it, so that all before it are below it; and the last one uses all.
    A form that the compiler looks at in a way of its own belongs here. All names have two digits, so that each file has as many bytes as any other. *)
 let file f ~changed =
-  let used = List.sort_uniq compare (List.filter (fun g -> g < f) [ 0; max 0 (f - 1) ]) in
   (* Two chains through all files before this one: what is kept about the last of them hangs on the bodies of all. *)
   let chains =
     if f = 0 then "pub type Hold ← ⟨work: I64 → I64⟩\npub hand00(h: Hold) → I64 ← 1\npub go00(a: I64) → I64 ← a\n"
     else
       Printf.sprintf
-        "pub hand##(h: file00.Hold) → I64 ← file%02d.hand%02d(h) + 1\npub type S## ← ⟨hold: file00.Hold⟩\n  f\"{s}\" ← f\"{hand##(s.hold)}\"\npub go##(a: I64) → I64 ← far##(a, 1)\nfar##(a: I64, n: I64) → I64\n  shrinks n\n  ← if n ≤ 0 then file%02d.go%02d(a) else far##(a, n - 1)\n"
+        "pub hand##(h: Hold) → I64 ← self.file%02d.hand%02d(h) + 1\npub type S## ← ⟨hold: Hold⟩\n  f\"{s}\" ← f\"{hand##(s.hold)}\"\npub go##(a: I64) → I64 ← far##(a, 1)\nfar##(a: I64, n: I64) → I64\n  shrinks n\n  ← if n ≤ 0 then self.file%02d.go%02d(a) else far##(a, n - 1)\n"
         (f - 1) (f - 1) (f - 1) (f - 1)
   in
   let f = Printf.sprintf "%02d" f in
-  String.concat "" (List.map (Printf.sprintf "use self.file%02d\n") used)
-  ^ Str.global_replace (Str.regexp_string "##") f
-      ("use std.io\n" ^ chains ^ "\
+  Str.global_replace (Str.regexp_string "##") f
+      (chains ^ "\
         pub type T## ← ⟨n: I64, name: String⟩\n\
         pub type K## ← A##(I64) | B##\n\
         pub type L## ← ⟨n: I64, xs: Array I64 [n], at: I64[0..<24]⟩\n\
@@ -44,15 +42,15 @@ let file f ~changed =
         firsts##(xs: Array I64) → Array I64 ← take(xs, count##(2))\n\
         pub say##(s: String) → Result Unit IOError\n\
        \  uses stdout\n\
-       \  ← io.print(s)\n\
+       \  ← std.io.print(s)\n\
         test count##\n\
        \  2 ⇒ " ^ (if changed then "4" else "3") ^ "\n")
 
 let run files ~changed =
   let read path = let f = int_of_string (String.sub path 4 2) in Ok (file f ~changed:(changed && f = files / 2)) in
-  let main = String.concat "" (List.init files (Printf.sprintf "use self.file%02d\n")) ^ "main(input: String) → String ← input\n" in
+  let main = String.concat "" (List.init files (fun f -> Printf.sprintf "a%02d ← self.file%02d.first%02d\n" f f f)) ^ "main(input: String) → String ← input\n" in
   let before = !Hashtbl.walked in
-  match Files.program ~keep:0 ~whole:false ~on_call:ignore ~on_dropped:ignore ~on_unused:ignore ~package:Manifest.somewhere ~read (Printf.sprintf "main%02d.tes" files) main with
+  match Files.program ~keep:0 ~whole:false ~on_call:ignore ~on_dropped:ignore ~on_unused:ignore ~package:Manifest.somewhere ~files:(fun () -> List.init files (Printf.sprintf "file%02d.tes")) ~read (Printf.sprintf "main%02d.tes" files) main with
   | Ok _, _ -> !Hashtbl.walked - before
   | Error (((pos : Syntax.pos), message) :: _), _ -> failwith (Printf.sprintf "%s:%d:%d: %s" pos.file pos.line pos.col message)
   | Error [], _ -> assert false

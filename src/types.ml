@@ -120,8 +120,24 @@ let plain name =
   in
   String.concat "" (go (String.split_on_char '/' (without_mark name)))
 
-(* report.Row *)
+(* std.cli.Exit for cli.Exit, as the library and the table call it. *)
+let in_std name =
+  let one name = if List.mem (fst (Common.split_name name)) Common.modules then "std." ^ name else name in
+  (* Several kinds of errors are one name: (IOError | process.Error). *)
+  if String.starts_with ~prefix:"(" name then "(" ^ String.concat " " (List.map one (String.split_on_char ' ' (String.sub name 1 (String.length name - 1)))) else one name
+
 let with_file name = String.map (fun c -> if c = '/' then '.' else c) (without_mark name)
+
+(* self.report.Row for report/Row, also inside of others. *)
+let in_full name =
+  let rec first_letter part i = if i > 0 && Spelling.is_name part.[i - 1] then first_letter part (i - 1) else i in
+  let rec go = function
+    | part :: (_ :: _ as rest) ->
+        let i = first_letter part (String.length part) in
+        String.concat "" [ String.sub part 0 i; "self."; String.sub part i (String.length part - i); "." ] :: go rest
+    | rest -> rest
+  in
+  String.concat "" (go (String.split_on_char '/' (without_mark name)))
 
 (* (IOError | Problem) is a type of the table with a case for each of them, which holds the error. The program never sees these
    cases: the type checker puts errors in and looks through. *)
@@ -134,7 +150,7 @@ let case_text name = snd (Common.split_name name)
 (* Into one text from left to right: a name in machine code has all types in it, and they can be large. *)
 let rec show_into out ~exact ty =
   let add = Buffer.add_string out and show = show_into out ~exact and show_part = show_part_into out ~exact in
-  let plain name = if exact then name else plain name in
+  let plain name = if exact then name else in_std (plain name) in
   let all types = List.iteri (fun i ty -> if i > 0 then add ", "; show ty) types in
   match look ty with
   | Var name -> add name
@@ -153,7 +169,7 @@ and show_part_into out ~exact ty =
 
 let show ?(exact = false) ty =
   match look ty with
-  | Con (name, []) -> if exact then name else plain name
+  | Con (name, []) -> if exact then name else in_std (plain name)
   | ty ->
       let out = Buffer.create 64 in
       show_into out ~exact ty;

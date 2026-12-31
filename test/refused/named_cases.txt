@@ -16,20 +16,16 @@ f ← f"{Brim.Skip}"
 -- 10:8: Brim has no case Skip; its cases are Far and Near
 
 == the same with a file in front
-use self.shapes
-a() → shapes.Shape ← shapes.Shape.Dot
-b() → shapes.Shape ← shapes.Shape.Square
-c() → shapes.Shape ← shapes.Closed.Flat
-d() → shapes.Shape ← shapes.Egg.Whole
-e() → shapes.Shape ← forms.Shape.Dot
+a() → Shape ← Shape.Dot
+b() → Shape ← Shape.Square
+d() → Shape ← Egg.Whole
+e() → Shape ← forms.Shape.Dot
 === shapes.tes
 pub type Shape ← Dot | Ring
-type Closed ← Flat | Steep
 pub opaque type Egg ← Whole | Broken
--- 3:22: shapes.Shape has no case Square; its cases are Dot and Ring
--- 4:22: Closed has no pub in shapes.tes, so other files cannot use it
--- 5:22: Egg is opaque: only shapes.tes knows what is in it
--- 6:22: there is no module forms; if it is a file of your own, write 'use self.forms' at the top
+-- 2:15: Shape has no case Square; its cases are Dot and Ring
+-- 3:15: Egg is opaque: only shapes.tes knows what is in it
+-- 4:15: there is no module forms; a type of a file of your own stands alone, as Shape, and a case behind its type
 
 == a case is made with its type in front
 type Token ← Name(String) | End
@@ -47,29 +43,27 @@ f ← stencil([1], [1], Skip, (x, _) ↦ x)
 -- 8:14: nothing here says the type of this case; write Node.Name or Token.Name
 
 == in a pattern the type is known, or the name has to tell it
-use self.shapes
 type Token ← Name(String) | End
 type Node ← Name(String) | End
-a(s: shapes.Shape) → I64 ← match s
-  shapes.Dot → 1
+a(s: Shape) → I64 ← match s
+  Shape.Dot → 1
   Ring → 2
-b(s: shapes.Shape) → I64 ← match s
+b(s: Shape) → I64 ← match s
   Dot → 1
   Square → 2
 c ← x ↦ match x
   End → 1
   _ → 2
-d(s: shapes.Cents) → I64 ← match s
-  shapes.Cents(n) → n
-e ← shapes.Cents(1, 2)
+d(s: Cents) → I64 ← match s
+  Cents(n) → n
+e ← Cents(1, 2)
 f: Cents ← Cents(1)
 === shapes.tes
 pub type Shape ← Dot | Ring
 pub type Cents ← Cents(I64)
--- 5:3: write Dot: the type of this value is known here
--- 9:3: Shape has no case Square; its cases are Dot and Ring
--- 11:3: the type of this value is not known here; write Node.End or Token.End
--- 15:5: shapes.Cents holds 1 values, not 2
+-- 8:3: Shape has no case Square; its cases are Dot and Ring
+-- 10:3: the type of this value is not known here; write Node.End or Token.End
+-- 14:5: nothing here says the type of this case; write Cents.Cents(1, 2)
 
 == two errors of one result have this case
 type A ← Bad(I64) | Late
@@ -126,7 +120,6 @@ a ← Circle 3
 -- 2:12: expected the end of the line, found 3; what a case holds stands in brackets: Circle(…)
 
 == a case for a value whose type is not known yet, also if only one type has it, and one of the library with an own type beside it
-use self.shapes
 type Color ← Red | Green(I64)
 type Lost ← NotFound | Gone
 type Way ← ⟨go: I64⟩
@@ -144,20 +137,21 @@ e ← x ↦ match x
   Some(Green(n)) → n
   _ → 0
 f ← x ↦ match x
-  shapes.Dot → 1
+  Dot → 1
   _ → 0
 g ← x ↦ match x
   Blue → 1
   _ → 0
+h(s: Shape) → Shape ← s
 === shapes.tes
 pub type Shape ← Dot | Ring
--- 6:3: the type of this value is not known here; write Color.Green
--- 9:3: the type of this value is not known here; write Lost.NotFound or IOError.NotFound or process.Error.NotFound
--- 12:3: the type of this value is not known here; write IOError.Denied or process.Error.Denied
--- 14:14: the type of this value is not known here; write Color.Red
--- 16:8: the type of this value is not known here; write Color.Green
--- 19:3: the type of this value is not known here; write shapes.Shape.Dot
--- 22:3: there is no case Blue
+-- 5:3: the type of this value is not known here; write Color.Green
+-- 8:3: the type of this value is not known here; write Lost.NotFound or IOError.NotFound or std.process.Error.NotFound
+-- 11:3: the type of this value is not known here; write IOError.Denied or std.process.Error.Denied
+-- 13:14: the type of this value is not known here; write Color.Red
+-- 15:8: the type of this value is not known here; write Color.Green
+-- 18:3: the type of this value is not known here; write Shape.Dot
+-- 21:3: there is no case Blue
 
 == a case that the known type does not have, of one other type, of two, and of none of several errors
 type Color ← Red | Green(I64)

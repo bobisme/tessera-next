@@ -1,15 +1,5 @@
 # What tessera fmt makes of this stands in after.tes. For lines of 60 characters.
 
-use std.io
-use self.scope (
-  Checked,
-  Later,
-  Local,
-  Locals,
-  Scope,
-  Signature,
-)
-
 type Size ← ⟨w: I64, h: I64⟩
 type Shape ←
   | Circle(I64)
@@ -236,6 +226,13 @@ property "add takes any order"
 asserted(n: I64) → I64 ←
   assert (n > 0) ∧ n < 100
   n → assert(isBig) → assert(x ↦ x > 1)
+
+assertedBelow(n: I64) → I64 ←
+  n
+    →  # here
+      assert(
+      isBig
+    )
 
 parts(p: ((I64, (I64, I64)), I64)) → I64 ←
   p.0.0 + p.0.1.1 + p.0.1.0

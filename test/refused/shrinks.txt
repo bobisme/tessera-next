@@ -84,7 +84,7 @@ f(n: I64) → Result Unit IOError
   uses stdout
   shrinks if std.io.print("a") = Ok(()) then 1 else 0
   ← if n = 0 then Ok(()) else f(n - 1)
--- 3:14: io.print uses stdout, and a condition in a signature has no effects
+-- 3:14: std.io.print uses stdout, and a condition in a signature has no effects
 
 == an operator
 type Money ← Cents(I64)
@@ -219,15 +219,14 @@ f(n: I64) → I64 ←
 -- 2:20: requires at a local function is not built yet; make it a function of the file, or leave requires out
 
 == not built yet: uses at a local function
-use std.io
 main() → Result Unit IOError
   uses stdout
   ←
   go(k: I64) → Result Unit IOError
     uses stdout
-    ← if k = 0 then Ok(()) else io.print(f"{k}")
+    ← if k = 0 then Ok(()) else std.io.print(f"{k}")
   go(1)
--- 6:5: uses at a local function is not built yet; make it a function of the file, or leave uses out
+-- 5:5: uses at a local function is not built yet; make it a function of the file, or leave uses out
 
 == not built yet: back through the rule of a type
 type S ← ⟨k: I64, j: I64⟩

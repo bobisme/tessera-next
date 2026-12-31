@@ -86,7 +86,7 @@ where it matters (`bn-38j`).
 | | |
 |---|---|
 | `src/lexer.ml`, `parser.ml`, `syntax.ml` | text to a syntax tree |
-| `files.ml` | finds the files of a program, from `use self.report` |
+| `files.ml` | finds the files of a program, from `self.report.total` and types that stand alone |
 | `manifest.ml` | reads `tessera.toml`, and says which package a file belongs to |
 | `types.ml`, `typed.ml` | what a type is, `unify`, trials that can be undone; the checked program |
 | `scope.ml` | what a place can see: names of the library, of other files, locals |
@@ -104,7 +104,7 @@ where it matters (`bn-38j`).
 | `drawn.ml`, `fitting.ml` | random values: what programs draw themselves, and what `compare.ml`, `tried.ml` and `smaller.ml` make up. Both keep the rules of types |
 | `dropped.ml` | the other hint: a new state is dropped with `_` and the old one used |
 | `hints.ml` | what `tessera check` prints of both: only those that are new since the last commit |
-| `definitions.ml`, `declarations.ml` | signatures, bodies, tests; `use` and types, all names of a file |
+| `definitions.ml`, `declarations.ml` | signatures, bodies, tests; types, all names of a file |
 | `not_in_tessera.ml` | a form that the checker in Tessera does not have. Not needed for new ones now: that checker learns nothing new until the language has settled (Bob, 2026-12-30) |
 | `check.ml` | the library and the files of a program, one after the other; all mistakes |
 | `lower.ml`, `core.ml` | to a small language without generic types; see it with `tessera core FILE` |

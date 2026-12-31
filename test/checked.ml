@@ -143,7 +143,6 @@ let title = function
   | Function { name; _ } -> "function " ^ name
   | Constant { name; _ } -> "constant " ^ name
   | RecordType { name; _ } | CaseType { name; _ } | Alias { name; _ } -> "type " ^ name
-  | Use { path; _ } -> "use " ^ String.concat "." path
   | File { file; _ } -> "names in " ^ file
   | Type_named { name; _ } -> "named " ^ name
   | Offer { name; _ } -> "offer " ^ name
@@ -152,7 +151,7 @@ let title = function
   | Property { name; _ } -> "property " ^ quoted name
 
 let place = function
-  | Function { pos; _ } | Constant { pos; _ } | RecordType { pos; _ } | CaseType { pos; _ } | Alias { pos; _ } | Use { pos; _ } | File { pos; _ } | Type_named { pos; _ } | Offer { pos; _ } | RowTest { pos; _ } | BlockTest { pos; _ } | Property { pos; _ } -> pos
+  | Function { pos; _ } | Constant { pos; _ } | RecordType { pos; _ } | CaseType { pos; _ } | Alias { pos; _ } | File { pos; _ } | Type_named { pos; _ } | Offer { pos; _ } | RowTest { pos; _ } | BlockTest { pos; _ } | Property { pos; _ } -> pos
 
 (* `file`: the one that is being looked at. A constant of another file can have a mistake in that one. *)
 let mistake (file : string) ((at : pos), message) = Printf.sprintf "%s%s: %s" (if at.file = file then "" else Filename.basename at.file ^ ":") (placed at) message
@@ -258,7 +257,7 @@ let each_of ?package ~read path text ~names one =
     in
     let others = table () and numbers = table () in
     let declared (source : Check.source) =
-      let world = { shared with file = source.name; program = Declarations.new_names (); files = table (); used = table (); imports = table (); has_owners = table (); reaches = Below.start numbers source.name } in
+      let world = { shared with file = source.name; program = Declarations.new_names (); files = table (); has_owners = table (); reaches = Below.start numbers source.name } in
       let found =
         if List.exists (fun other -> not (Hashtbl.mem others other)) source.uses then Error None
         else

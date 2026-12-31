@@ -145,14 +145,14 @@ let hints (check : check) =
     | Error _, _ -> "refused"
   in
   let good = "third.tes:1" and both = "third.tes:1 main.tes:3" in
-  let main_of text = "use self.third\nuse self.other (other, more)\n" ^ text in
-  let main = main_of "f(n: I64) → I64 ← length(third.third(n)) + other(more(n))\n" in
+  let main_of text = "\n\n" ^ text in
+  let main = main_of "f(n: I64) → I64 ← length(self.third.third(n)) + self.other.other(self.other.more(n))\n" in
   check "hints" ~got:(look ~main 3) ~wanted:good;
   check "hints that were kept" ~got:(look ~main 3) ~wanted:good;
   check "hints after a change in another file" ~got:(look ~main 2) ~wanted:both;
   check "and back" ~got:(look ~main 3) ~wanted:good;
   (* Nobody has asked for the hints of this one yet, only for those of third.tes. Then half of what is kept of other.tes is gone. *)
-  let main = main_of "f(n: I64) → I64 ← length(third.third(n)) + other(1 + more(n))\n" in
+  let main = main_of "f(n: I64) → I64 ← length(self.third.third(n)) + self.other.other(1 + self.other.more(n))\n" in
   ignore (look ~asked:false ~main 0);
   let folder = Build.cache_folder "checked" in
   Array.iter (fun name -> if Filename.check_suffix name ".rest" then Sys.remove (Filename.concat folder name)) (Sys.readdir folder);
@@ -163,7 +163,7 @@ let hints (check : check) =
       Printf.sprintf "pub need(n: I64[4..]) → I64 ← %s\npub more(n: I64) → (m: I64)\n  ensures m > least(n)\n  ← least(n) + 1\nleast(n: I64) → (l: I64)\n  ensures l ≥ %d\n  ← max(n, 9)\n" body least
     in
     Proven.limits_asked := 0;
-    match Files.program ~keep:0 ~whole:false ~package:Manifest.somewhere ~read:(function "other.tes" -> Ok other | _ -> Error "no such file") "main.tes" "use self.other (need, more)\nf(n: I64) → I64 ← need(more(n))\n" with
+    match Files.program ~keep:0 ~whole:false ~package:Manifest.somewhere ~read:(function "other.tes" -> Ok other | _ -> Error "no such file") "main.tes" "f(n: I64) → I64 ← self.other.need(self.other.more(n))\n" with
     | Ok _, _ -> Printf.sprintf "%d asked" !Proven.limits_asked
     | Error _, _ -> "refused"
   in
@@ -177,10 +177,10 @@ let hints (check : check) =
   let drops ?(asked = true) main =
     let found = ref [] in
     let on_dropped (one : Dropped.t) = found := Printf.sprintf "%s:%d %d" one.at.file one.at.line one.used.line :: !found in
-    ignore (Files.program ~keep:0 ~whole:false ?on_dropped:(if asked then Some on_dropped else None) ~package:Manifest.somewhere ~read:(function "state.tes" -> Ok state | _ -> Error "no such file") "main.tes" main);
+    ignore (Files.program ~keep:0 ~whole:false ?on_dropped:(if asked then Some on_dropped else None) ~package:Manifest.somewhere ~files:(fun () -> [ "state.tes" ]) ~read:(function "state.tes" -> Ok state | _ -> Error "no such file") "main.tes" main);
     String.concat ", " (List.rev !found)
   in
-  let main = "use self.state (State, next)\ng(s: State) → I64 ←\n  (n, _) ← next(s)\n  n + s.at\n" in
+  let main = "\ng(s: State) → I64 ←\n  (n, _) ← self.state.next(s)\n  n + s.at\n" in
   let not_asked = drops ~asked:false main in
   let all = "state.tes:4 5, main.tes:3 4" in
   check "dropped states: not asked, new, kept" ~got:(String.concat "; " [ not_asked; drops main; drops main ]) ~wanted:(String.concat "; " [ ""; all; all ]);
@@ -200,7 +200,7 @@ let command (tessera : tessera) (check : check) cache =
   let main = Filename.concat folder "main.tes" and other = Filename.concat folder "steps.tes" in
   let write ?(double = "n × 2") ?(more = "") () =
     Build.write_file other (Printf.sprintf "pub double(n: I64) → I64 ← %s\npub half(n: I64) → I64 ← quotient(n, 2)\n%s\ntest half\n  \"a\": 4 ⇒ 2\n" double more);
-    Build.write_file main "use self.steps\n\ntest \"double\"\n  assert steps.double(2) = 4\n\ntest \"both\"\n  assert steps.half(steps.double(3)) = 3\n"
+    Build.write_file main "\n\ntest \"double\"\n  assert self.steps.double(2) = 4\n\ntest \"both\"\n  assert self.steps.half(self.steps.double(3)) = 3\n"
   in
   write ();
   tessera [ "test"; main ] ~wanted:"3 tests run, 0 failed\n(code 0)";
@@ -266,8 +266,8 @@ let run_ends (check : check) =
   Sys.mkdir left 0o700;
   Build.write_file (Filename.concat left "program") "";
   Build.write_file main
-    "use std.cli\nuse std.fs\nuse std.io\n\nloop(n: I64) → I64 ← if n < 0 then n else loop(if n > 1000 then 0 else n + 1)\n\nmain() → Result Unit IOError\n  uses args, fs.read, stdout\n  ←\n\
-    \  io.print(\"started\")?\n  text ← if length(cli.args()) = 1 then fs.readText(\"/dev/stdin\")? else f\"{loop(1)}\"\n  io.print(text)\n";
+    "loop(n: I64) → I64 ← if n < 0 then n else loop(if n > 1000 then 0 else n + 1)\n\nmain() → Result Unit IOError\n  uses args, fs.read, stdout\n  ←\n\
+    \  std.io.print(\"started\")?\n  text ← if length(std.cli.args()) = 1 then std.fs.readText(\"/dev/stdin\")? else f\"{loop(1)}\"\n  std.io.print(text)\n";
   let start (name, words, signal, whole_group) =
     let from, input = Unix.pipe ~cloexec:true () and output, into = Unix.pipe ~cloexec:true () in
     match Child.fork () with

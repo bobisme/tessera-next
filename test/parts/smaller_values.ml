@@ -5,15 +5,14 @@ open Harness
 
 (* In the evaluator alone, with little to calculate. 0 stops too, but with other words. *)
 let smaller =
-  ( {|use std.date (Date)
-type Line ← ⟨name: String, price: I64, count: Option I64, tags: Array String⟩
+  ( {|type Line ← ⟨name: String, price: I64, count: Option I64, tags: Array String⟩
 
 property "a stop"
   for n: I64
     assert [7, 7][if n = 0 then quotient(1, n) else n] = 7
 
 property "together"
-  for line: Line, other: Line, day: Date
+  for line: Line, other: Line, day: std.date.Date
     assert line.price < 500 ∨ line.tags = [] ∨ line.count = None ∨ length(other.tags) < 2 ∨ day.month < 3
 
 property "the same"
@@ -92,54 +91,54 @@ property "a long one"
     assert w.n < 22
 |},
     {|FAILED "a stop"
-  stopped: line 6: index 2 is out of bounds, the length is 2
+  stopped: line 5: index 2 is out of bounds, the length is 2
   with n = 2
 FAILED "together"
-  line 10: this does not hold
+  line 9: this does not hold
   with line = ⟨name: "", price: 500, count: Some(0), tags: [""]⟩
   with other = ⟨name: "", price: 0, count: None, tags: ["", ""]⟩
-  with day = must(Date.parse("2000-03-01"))
+  with day = must(std.date.Date.parse("2000-03-01"))
 FAILED "the same"
-  line 14: this does not hold
+  line 13: this does not hold
   with a = [0, 0]
   with b = [0, 0]
   with x = 1.0
 FAILED "a part of a tree"
-  line 28: this does not hold
+  line 27: this does not hold
   with e = E.Not(E.Add(E.Not(E.Num(0)), E.Num(500)))
 FAILED "columns get shorter together"
-  line 36: this does not hold
+  line 35: this does not hold
   with r = ⟨table: ⟨names: ["", ""], ages: [0, 0]⟩, twice: [0, 0, 0, 0], at: 1⟩
 FAILED "a limit stays"
-  line 39: this does not hold
+  line 38: this does not hold
   with s = Sale.Both(5, [0, 0])
 FAILED "an array beside a table"
-  line 44: this does not hold
+  line 43: this does not hold
   with t = ⟨names: ["", ""], ages: [0, 0]⟩
   with more = [0, 0]
 FAILED "a tree that counts"
-  line 50: this does not hold
+  line 49: this does not hold
   with c = ⟨n: 8, kids: [⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩, ⟨n: 0, kids: []⟩]⟩
 FAILED "a limit behind for"
-  line 54: this does not hold
+  line 53: this does not hold
   with days = [3, 3, 3]
   with k = 120
   with o = Some(3)
 FAILED "lengths that belong together"
-  line 57: this does not hold
+  line 56: this does not hold
   with a = [0, 0, 0]
   with b = [0, 0, 0]
   with c = [0, 0, 0, 0, 0, 0]
   with i = 1
 FAILED "rows that are equally long"
-  line 60: this does not hold
+  line 59: this does not hold
   with m = 2
   with n = 9
   with rows = [[false, false], [false, false], [false, false], [false, false]]
 FAILED "no such value"
-  stopped: line 62: 1000 random draws, and none keeps all lengths and limits behind this for. In the last one i is not I64[5..=4]
+  stopped: line 61: 1000 random draws, and none keeps all lengths and limits behind this for. In the last one i is not I64[5..=4]
 FAILED "all kinds"
-  line 66: this does not hold
+  line 65: this does not hold
   with a = 3
   with o = None
   with r = Ok(1)
@@ -147,7 +146,7 @@ FAILED "all kinds"
   with d = Dict.from([(3, 100)])
   with t = (10, false)
 FAILED "values that seldom fit"
-  line 69: this does not hold
+  line 68: this does not hold
   with n = 11
   with xs = [false]
   with ys = [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false]
@@ -155,27 +154,27 @@ FAILED "values that seldom fit"
   with budget = 1001
   with price = 1001
 FAILED "a length that could be large"
-  line 72: this does not hold
+  line 71: this does not hold
   with n = 0
   with m = 2
   with xs = [false, false]
   with r = ⟨n: 0, m: 2, xs: [false, false]⟩
 FAILED "a length with limits of its own"
-  line 75: this does not hold
+  line 74: this does not hold
   with n = 12
   with days = [false, false, false, false, false, false, false, false, false, false, false, false]
   with k = 12
   with budget = 1001
   with price = 1001
 FAILED "two items stay two"
-  line 78: this does not hold
+  line 77: this does not hold
   with a = 3
   with b = Set.from([3, 4])
 FAILED "three levels"
-  line 81: this does not hold
+  line 80: this does not hold
   with c = [[[false, false], [false, false]], [[false, false], [false, false]]]
 FAILED "a long one"
-  line 85: this does not hold
+  line 84: this does not hold
   with w = ⟨n: 22, xs: [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false]⟩
 19 tests run, 19 failed
 |} )

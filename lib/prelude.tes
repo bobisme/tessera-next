@@ -2429,7 +2429,7 @@ Stream.tryFoldFrom(state: String, next: String → StreamNext a e, now: b, step:
 
 pub Stream.toArray(items: Stream a e) → Result (Array a) e ← Stream.fold(items, [], (out, item) ↦ push(out, item))
 
-# ---------------------------------------------------------------- modules: a program writes use std.fs for fs.readText
+# ---------------------------------------------------------------- modules: a program writes std.fs.readText for fs.readText
 
 ## What can go wrong with files, input and output. Failed says in the words of the system what has no case of its own.
 ## LimitExceeded comes only from fs.readText, fs.writeText and fs.lines.

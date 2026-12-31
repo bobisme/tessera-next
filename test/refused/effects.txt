@@ -8,8 +8,8 @@ g(path: String) → Result Unit IOError
 main() → Result Unit IOError
   uses fs.read
   ← g("a")
--- 1:43: fs.readText uses fs.read, so f does too; its signature needs 'uses fs.read'
--- 6:3: io.print uses stdout, so g does too; its signature needs 'uses stdout, fs.read'
+-- 1:43: std.fs.readText uses fs.read, so f does too; its signature needs 'uses fs.read'
+-- 6:3: std.io.print uses stdout, so g does too; its signature needs 'uses stdout, fs.read'
 -- 9:5: g uses stdout, so main does too; its signature needs 'uses stdout, fs.read'
 
 == callers go by the signature, also where the function needs less: called, handed on, in a list, in a condition
@@ -41,11 +41,11 @@ e(tool: Tool) → Result Unit IOError ← tool.run("e")
 f(n: I64) → I64 ← match n
   1 if std.io.print("f") = Ok(()) → 1
   _ → 2
--- 2:45: io.print uses stdout, so a does too; its signature needs 'uses stdout'
--- 3:35: io.print uses stdout, so b does too; its signature needs 'uses stdout'
--- 4:47: io.print uses stdout, so c does too; its signature needs 'uses stdout'
--- 5:67: io.print uses stdout, so d does too; its signature needs 'uses stdout'
--- 8:8: io.print uses stdout, so f does too; its signature needs 'uses stdout'
+-- 2:45: std.io.print uses stdout, so a does too; its signature needs 'uses stdout'
+-- 3:35: std.io.print uses stdout, so b does too; its signature needs 'uses stdout'
+-- 4:47: std.io.print uses stdout, so c does too; its signature needs 'uses stdout'
+-- 5:67: std.io.print uses stdout, so d does too; its signature needs 'uses stdout'
+-- 8:8: std.io.print uses stdout, so f does too; its signature needs 'uses stdout'
 
 == effects in constants, tests and properties
 say ← std.io.print
@@ -54,15 +54,15 @@ test "a line"
 property "lines"
   for n: I64
     assert std.io.print("a") = Ok(())
--- 1:7: io.print uses stdout, and a constant is only a value; write a function
--- 3:10: io.print uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead
--- 6:12: io.print uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead
+-- 1:7: std.io.print uses stdout, and a constant is only a value; write a function
+-- 3:10: std.io.print uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead
+-- 6:12: std.io.print uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead
 
 == a function that prints and calls itself, all on one line
 f(n: I64) → Result Unit IOError ←
   if n > 0 then f(n - 1) else std.io.print("a")
 g() → Result Unit IOError uses stdout, args ← std.io.print("b")
--- 2:31: io.print uses stdout, so f does too; its signature needs 'uses stdout'
+-- 2:31: std.io.print uses stdout, so f does too; its signature needs 'uses stdout'
 
 == names behind uses
 f() → I64
@@ -96,11 +96,11 @@ e() → Option String ← std.env.get("HOME")
 f(path: String) → Bool
   uses fs.read, fs.write, fs.remove
   ← std.fs.info(path) is Ok(None)
--- 1:51: fs.list uses fs.read, so a does too; its signature needs 'uses fs.read'
--- 4:5: fs.createDir uses fs.write, so b does too; its signature needs 'uses fs.write'
--- 5:41: fs.append uses fs.write, so c does too; its signature needs 'uses fs.write'
--- 6:23: env.get uses env, so d does too; its signature needs 'uses env'
--- 7:23: env.get uses env, so e does too; its signature needs 'uses env'
+-- 1:51: std.fs.list uses fs.read, so a does too; its signature needs 'uses fs.read'
+-- 4:5: std.fs.createDir uses fs.write, so b does too; its signature needs 'uses fs.write'
+-- 5:41: std.fs.append uses fs.write, so c does too; its signature needs 'uses fs.write'
+-- 6:23: std.env.get uses env, so d does too; its signature needs 'uses env'
+-- 7:23: std.env.get uses env, so e does too; its signature needs 'uses env'
 
 == fs for all three
 f() → Bool

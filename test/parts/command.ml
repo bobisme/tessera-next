@@ -55,12 +55,12 @@ let command () =
       (* A mistake in another file, with its line. *)
       let folder = Packages.into (file "package") in
       let one = Filename.concat folder "one.tes" and other = Filename.concat folder "other.tes" in
-      Build.write_file one "use self.other\n";
-      Build.write_file other "a ← 1\nb: String ← a\n";
+      Build.write_file one "c ← self.other.a\n";
+      Build.write_file other "pub a ← 1\nb: String ← a\n";
       tessera [ "check"; one ] ~wanted:(Printf.sprintf "%s:2:13: expected String, got I64\n  b: String ← a\n              ^\n(code 1)" other);
       Sys.remove other;
       tessera [ "check"; one ]
-        ~wanted:(Printf.sprintf "%s:1:1: cannot read the file of self.other: %s: No such file or directory\n  use self.other\n  ^\n(code 1)" one other);
+        ~wanted:(Printf.sprintf "%s:1:5: cannot read the file of self.other: %s: No such file or directory\n  c ← self.other.a\n      ^\n(code 1)" one other);
       check "tessera without words" ~got:(string_of_int (Build.execute "../bin/main.exe" []).code) ~wanted:"2");
   List.iter
     (fun work -> part (fun check tessera -> Keys.with_cache ~digests:true (fun cache -> work (fun ?check words ~wanted -> tessera ?check words ~wanted) check cache)))

@@ -1073,7 +1073,7 @@ let show old now answers =
         let other, rest = List.partition (fun (c : found) -> c.differ > 0) callers in
         (* A caller that never came to what differs, or always stops, says nothing. *)
         let equal, silent = List.partition (fun (c : found) -> c.arrives && c.stopped < c.tried) rest in
-        let unknown = List.map (fun (c : found) -> Scope.title c.id) silent @ List.map Scope.title others in
+        let unknown = List.map (fun (c : found) -> Scope.title c.id) silent @ List.map (fun id -> Scope.title id) others in
         let of_callers =
           (if other = [] then "" else Printf.sprintf "  so do its callers: %s\n" (names other))
           ^ (if equal = [] then "" else Printf.sprintf "  no difference found in callers: %s\n" (names equal))

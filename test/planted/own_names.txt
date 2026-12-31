@@ -97,12 +97,7 @@ src/fit.ml
 == a constant that holds a function is not refused
 src/definitions.ml
 --           one_meaning env name pos ~instead:another_name ~other:(own_name name);
-++           one_meaning env name pos ~instead:another_name;
-
-== a refused name of another file is said once more where it is used
-src/definitions.ml
--- (if List.hd path = "self" then None else Some instead)
-++ (Some instead)
+++           if name = "" then one_meaning env name pos ~instead:another_name ~other:(own_name name);
 
 == one's own function is meant for every type
 src/calls.ml

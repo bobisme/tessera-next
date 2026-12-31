@@ -62,13 +62,13 @@ let edges (check : string -> got:string -> wanted:string -> unit) folder =
 let command tessera folder =
   let write name text = Build.write_file (Filename.concat folder name) text; Filename.concat folder name in
   Build.make_folder folder;
-  let one = write "one.tes" "use self.other\nuse self.more\nb ← other.a\n" in
+  let one = write "one.tes" "b ← self.other.a\nc ← self.more.a\n" in
   ignore (write "other.tes" "pub a ← 1\n");
   tessera [ "check"; one ]
     ~wanted:
       (Printf.sprintf
-         "%s:1:1: self is the package of this file, and there is none: put its files into a folder src/, and beside that tessera.toml with the two lines [package] and name = \"alone\"\n\
-         \  use self.other\n  ^\n(code 1)"
+         "%s:1:5: self is the package of this file, and there is none: put its files into a folder src/, and beside that tessera.toml with the two lines [package] and name = \"alone\"\n\
+         \  b ← self.other.a\n      ^\n(code 1)"
          one);
   tessera [ "check"; Filename.concat folder "other.tes" ] ~wanted:"(code 0)";
   let inside = into (Filename.concat folder "whole") in

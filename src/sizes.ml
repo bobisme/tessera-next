@@ -41,7 +41,7 @@ let of_signature env ~own params ((_, in_result) as result : ty * limits) =
         match sized with
         | Some { size = Exactly { names = [ (n, 1L, at) ]; plus }; _ } when (plus = 0L) = alone && is_counted ty && not (List.mem_assoc n numbers || List.mem_assoc n found) ->
             if List.mem_assoc n others then no_number at n "a length";
-            if Hashtbl.mem env.world.program.constants n || Hashtbl.mem env.world.imports ("value " ^ n) then
+            if Hashtbl.mem env.world.program.constants n then
               error at "%s is a name of this file already, and here it would mean %s; take another name, or write requires" n
                 (if alone then "the length of " ^ written own else Printf.sprintf "length(%s) %s %Ld" (written own) (if plus < 0L then "+" else "-") (Int64.abs plus));
             (* Made anew for each place where n stands: one_value.ml tells expressions apart by themselves, and the same one can stand in the lambda of a condition and outside of it. *)
@@ -132,7 +132,7 @@ let at_binding env ~name ty limits (value : T.expr) =
       match Names.find_opt n env.locals with
       | Some (own, ty) when unify ty i64 -> { T.e = T.Local own; ty = i64; pos = at }
       | Some _ -> error at "%s is no I64, so it cannot stand in a length or a limit" n
-      | None when Hashtbl.mem env.world.program.constants n || Hashtbl.mem env.world.imports ("value " ^ n) -> error at "%s is a constant. In the brackets of a type stand numbers, and names of the function around it" n
+      | None when Hashtbl.mem env.world.program.constants n -> error at "%s is a constant. In the brackets of a type stand numbers, and names of the function around it" n
       | None -> error at "nothing says what %s is here; it has to be an I64 that has a value above this line. A length that nobody knows is written [_]" n
     in
     let own = made "value" in

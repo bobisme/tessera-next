@@ -71,12 +71,12 @@ let module_function env pos m name =
       Hashtbl.find other.program.functions name
   | None -> (
       let full = m ^ "." ^ name in
-      need_use env.world ~library:env.in_library pos full;
+      need_full ~library:env.in_library pos full;
       match library_function env (of_std full) with
       | Some f -> f
-      | None -> error pos "there is no %s, or it is not built yet" full)
+      | None -> error pos "there is no %s, or it is not built yet" (in_std full))
 
-(* report.limit *)
+(* self.report.limit *)
 let module_constant env pos m name =
   match Hashtbl.find_opt env.world.files m with
   | Some other when Hashtbl.mem other.program.constants name ->
@@ -162,7 +162,7 @@ let apply env want pos f arguments =
 let library_call env want pos full arguments =
   match library_function env full with
   | Some f -> apply env want pos f arguments
-  | None -> error pos "there is no %s, or it is not built yet" full
+  | None -> error pos "there is no %s, or it is not built yet" (in_std full)
 
 let no_pub key name =
   let file, own = split_file key in
@@ -173,7 +173,7 @@ let makers = [ "from"; "new"; "make"; "of"; "create" ]
 
 (* Array.repeat, or State.parse of a type of one's own. *)
 let member env pos typ name =
-  let full = of_std (Option.value (imported env.world ~library:env.in_library "type" typ) ~default:typ) ^ "." ^ name in
+  let full = of_std typ ^ "." ^ name in
   let below =
     match if env.in_library then None else Option.map look (Type_names.type_named env.world pos typ) with
     | Some (Con (key, _)) -> (
@@ -188,12 +188,12 @@ let member env pos typ name =
       let record = match Option.map look (Type_names.type_named env.world pos typ) with Some (Con (key, _)) when List.mem name makers -> record_words env key typ | _ -> None in
       error pos "there is no %s.%s%s" typ name (Option.fold ~none:"" ~some:(fun words -> ". " ^ words) record)
   | None -> (
-      need_use env.world ~library:env.in_library pos typ;
+      need_full ~library:env.in_library pos typ;
       match library_function env full with
       | Some f -> f
       | None ->
           let library = List.mem typ [ "Array"; "Dict"; "Set"; "Option"; "Result"; "I64"; "F64"; "String"; "Rune"; "Bool" ] in
-          error pos "there is no %s%s" full (if library then ", or it is not built yet" else ""))
+          error pos "there is no %s%s" (in_std full) (if library then ", or it is not built yet" else instead (List.map (fun full -> full ^ "." ^ name) (elsewhere env.world "type" typ))))
 
 (* Ticket.fromJson and (Array Ticket).fromJson. The type is one of the program or of the library. *)
 let from_json env pos (typ : typ) name =
@@ -527,15 +527,14 @@ let unknown_function env pos name first =
   | [] when types_with_own env name <> [] ->
       let one key = type_name env key ^ "." ^ name in
       error pos "%s does not take a value of its type first, so it needs its full name: %s" name (String.concat " or " (List.map one (types_with_own env name)))
-  | [] when List.mem name modules && not (Hashtbl.mem env.world.used name) ->
-      error pos "there is no function %s; for the module write 'use std.%s' at the top" name name
+  | [] when List.mem name modules -> error pos "there is no function %s; std.%s is a module, and its name stands only in front of what is in it" name name
   | [] when name = "return" -> error pos "%s" Parser.no_return
   | [] when name = "log" -> no_log pos
   | _ when name = "make" && env.owner <> "" && (match Hashtbl.find_opt env.world.table env.owner with Some d -> d.makes | None -> false) -> error pos "there is no function make; its full name is %s.make" (plain env.owner)
   | [] when Hashtbl.mem Parser.ok_ifs pos -> error pos "there is no function okIf; on a line of its own write %s" (Hashtbl.find Parser.ok_ifs pos)
   | [] -> error pos "there is no function %s%s" name (instead (elsewhere env.world "value" name))
-  | types when is_unknown first -> error pos "%s is there for %s; the type of its first argument is not known here" name (String.concat ", " types)
-  | types -> error pos "there is no %s for %s, only for %s" name (show first) (String.concat ", " types)
+  | types when is_unknown first -> error pos "%s is there for %s; the type of its first argument is not known here" name (String.concat ", " (List.map in_std types))
+  | types -> error pos "there is no %s for %s, only for %s" name (show first) (String.concat ", " (List.map in_std types))
 
 (* ---- names and calls ---- *)
 
@@ -552,7 +551,6 @@ let construct env want pos case arguments =
 let value env want e name =
   if name = "_" then error e.pos "_ leaves a gap only if it is a whole argument of a call, as in join(_, \", \"); here write a function, as in x ↦ x × 2";
   match Names.find_opt name env.locals with
-  | None when imported_function env name <> None -> as_value env want e.pos (Option.get (imported_function env name))
   | Some ("", _) -> error e.pos "%s is a field of this type; a default is a fixed value and cannot use the other fields" name
   | Some (own, ty) ->
       expect e.pos want ty;
@@ -615,9 +613,6 @@ let call env want e f arguments =
       construct env want e.pos case arguments
   | Field ({ e = Name m; _ }, name) when is_module env m && module_constant env f.pos m name = None ->
       apply env want e.pos (module_function env f.pos m name) (List.map (fun a -> `Open a) arguments)
-  | Name name when (not (is_function_local env name)) && imported env.world ~library:env.in_library "function" name <> None ->
-      let full = Option.get (imported env.world ~library:env.in_library "function" name) in
-      apply env want e.pos (Option.get (library_function env full)) (List.map (fun a -> `Open a) arguments)
   | Name name when not (is_function_local env name || is_function_constant env name) -> (
       if not (Names.mem name env.locals) then need_types f.pos name;
       match (arguments, own_function env name) with

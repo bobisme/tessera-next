@@ -1,12 +1,12 @@
-== a name in full brings the types of its file to records without a type
+== a type that stands alone is one for records without a type, too
 src/scope.ml
--- if in_root m then found else pub other @ found
-++ if m = "" then found else pub other @ found
+-- (List.filter (fun key -> not (Hashtbl.mem env.world.alone (plain key)) || fst (split_file key) = env.world.file) (all env.world.program.types))
+++ (List.filter (fun key -> key <> "") (all env.world.program.types))
 
 == a file that is only named in full does not belong to the program
 src/kept.ml
--- (function File { file; pos }, _ when not
-++ (function File { file; pos }, _ when file = "" && not
+-- (function File { file; pos }, _ -> Some
+++ (function File { file; pos }, _ when file = "" -> Some
 
 == a value of the same name hides a file that stands in full
 src/scope.ml

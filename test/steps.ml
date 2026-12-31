@@ -12,7 +12,7 @@ let world () =
   let table () = Hashtbl.create 8 in
   {
     Scope.table = table (); library = Declarations.new_names (); program = Declarations.new_names (); sources = table (); done_constants = table (); open_constants = ref [];
-    closed = table (); file = ""; files = table (); used = table (); alone = table (); imports = table (); below = table (); below_names = table (); has_owners = table (); reaches = Below.none (); seen_fields = ref None; all_fields = ref None; helpers = false;
+    closed = table (); file = ""; files = table (); alone = table (); below = table (); below_names = table (); has_owners = table (); reaches = Below.none (); seen_fields = ref None; all_fields = ref None; helpers = false;
   }
 
 let rec shown_value (value : T.expr) =
@@ -68,7 +68,8 @@ let of_text ?(limit = max_int) text =
   let types = ref [||] and names = Scope.local_count in
   names := 0;
   let said = ref [] in
-  let say text = said := text :: !said in
+  (* Tessera still says date.Date. *)
+  let say text = said := Str.global_replace (Str.regexp "\\bstd\\.") "" text :: !said in
   Not_in_tessera.seen := None;
   new_from := None;
   let one text = !types.(int_of_string text) in

@@ -1,59 +1,52 @@
 == a function without pub
-use self.report (total)
-a ← total(1)
+a ← self.report.total(1)
 === report.tes
 total(n: I64) → I64 ← n
--- 1:18: total has no pub in report.tes, so other files cannot use it
+-- 1:5: total has no pub in report.tes, so other files cannot use it
 
-== the same through its module: function, constant, type, case
-use self.report
-a ← report.total(1)
-b ← report.limit
-c(x: report.Row) → I64 ← 1
-d ← f"{report.Problem.Bad}"
-e ← map([1], report.total)
+== the same for a function, a constant, a type, a case
+a ← self.report.total(1)
+b ← self.report.limit
+c(x: Row) → I64 ← 1
+d ← f"{Problem.Bad}"
+e ← map([1], self.report.total)
 f(n: I64) → Bool ← match n
   1 → true
-  _ → report.limit = n
+  _ → self.report.limit = n
 === report.tes
 total(n: I64) → I64 ← n
 limit ← 5
 type Row ← ⟨n: I64⟩
 type Problem ← Bad | Worse
--- 4:6: Row has no pub in report.tes, so other files cannot use it
+-- 3:6: Row has no pub in report.tes, so other files cannot use it
+-- 4:8: Problem has no pub in report.tes, so other files cannot use it
 
 == the same in values only
-use self.report
-a ← report.total(1)
-b ← report.limit
-c ← f"{report.Problem.Bad}"
-d ← map([1], report.total)
+a ← self.report.total(1)
+b ← self.report.limit
+d ← map([1], self.report.total)
 e(n: I64) → Bool ← match n
   1 → true
-  _ → report.limit = n
+  _ → self.report.limit = n
 === report.tes
 total(n: I64) → I64 ← n
 limit ← 5
-type Problem ← Bad | Worse
--- 2:5: total has no pub in report.tes, so other files cannot use it
--- 3:5: limit has no pub in report.tes, so other files cannot use it
--- 4:8: Problem has no pub in report.tes, so other files cannot use it
--- 5:14: total has no pub in report.tes, so other files cannot use it
--- 8:7: limit has no pub in report.tes, so other files cannot use it
+-- 1:5: total has no pub in report.tes, so other files cannot use it
+-- 2:5: limit has no pub in report.tes, so other files cannot use it
+-- 3:14: total has no pub in report.tes, so other files cannot use it
+-- 6:7: limit has no pub in report.tes, so other files cannot use it
 
 == what another file does not have
-use self.report
-a ← report.totl(1)
-b ← report.Bat
-c ← 5 → report.totl
+a ← self.report.totl(1)
+b ← self.report.Bat
+c ← 5 → self.report.totl
 === report.tes
 pub total(n: I64) → I64 ← n
--- 2:5: there is no value totl in report.tes
--- 3:5: there is no case Bat in report.tes
--- 4:9: there is no value totl in report.tes
+-- 1:5: there is no value totl in report.tes
+-- 2:5: there is no case Bat in report.tes
+-- 3:9: there is no value totl in report.tes
 
-== a name that needs its module
-use self.report
+== a name that needs its file in front
 a ← total(1)
 b ← limit + 1
 c ← Bad
@@ -62,10 +55,10 @@ d ← map([1], total)
 pub total(n: I64) → I64 ← n
 pub limit ← 5
 pub type Problem ← Bad | Worse
--- 2:5: there is no function total; write report.total
--- 3:5: there is no value limit; write report.limit
--- 4:5: nothing here says the type of this case; write report.Problem.Bad
--- 5:14: there is no value total; write report.total
+-- 1:5: there is no function total
+-- 2:5: there is no value limit
+-- 3:5: there is no case Bad
+-- 4:14: there is no value total
 
 == a type that needs its module
 a(r: Row) → I64 ← 1
@@ -74,52 +67,40 @@ b(r: Rows) → I64 ← 1
 pub type Row ← ⟨n: I64⟩
 -- 2:6: there is no type Rows
 
-== a module that is not in use
+== a file without self in front
 a ← report.total(1)
 b(n: I64) → I64 ← n + report.limit
 c ← report.Bad
 === report.tes
 pub total(n: I64) → I64 ← n
--- 1:5: there is no value report; if it is a file of your own, write 'use self.report' at the top
--- 2:23: there is no value report; if it is a file of your own, write 'use self.report' at the top
--- 3:5: there is no module report; if it is a file of your own, write 'use self.report' at the top
+-- 1:5: there is no value report; for a file of your own write self.report.total
+-- 2:23: there is no value report; for a file of your own write self.report.limit
+-- 3:5: there is no module report; a type of a file of your own stands alone, as Bad, and a case behind its type
 
-== a use does not reach other files
+== a file that another one uses has no shorter name here
 c ← self.a.x + b.y
 === a.tes
 pub x ← self.b.y
 === b.tes
 pub y ← 1
--- 1:16: there is no value b; if it is a file of your own, write 'use self.b' at the top
-
-== nor does it bring what the other file imports
-use self.a (y)
-use self.a
-c ← a.y
-=== a.tes
-use self.b (y)
-pub x ← y
-=== b.tes
-pub y ← 1
--- 1:13: y has no pub in a.tes, so other files cannot use it
+-- 1:16: there is no value b; for a file of your own write self.b.y
 
 == mistakes in several files at once
-use self.a
-use self.b
-f(n: I64) → String ← a.x
+f(n: I64) → String ← self.a.x
+g() → I64 ← self.b.z
 === a.tes
 pub x ← 1
 g(n: I64) → String ← n
 === b.tes
+pub z ← 1
 h(n: I64) → Bool ← n
 -- a.tes:2:22: expected String, got I64
--- b.tes:1:20: expected Bool, got I64
--- 3:22: expected String, got I64
+-- b.tes:2:20: expected Bool, got I64
+-- 1:22: expected String, got I64
 
 == syntax in several files at once
-use self.a
-use self.b
-f(n: I64) → String ← a.x
+f(n: I64) → String ← self.a.x
+g() → I64 ← self.b.y
 === a.tes
 x ← (1
 === b.tes
@@ -128,42 +109,39 @@ y ← 1 +
 -- b.tes:2:1: expected a value, found the end of the line
 
 == a file with a mistake in its names, and one that uses it
-use self.a
-use self.b
-f(n: I64) → String ← a.x
+f(n: I64) → String ← self.a.x
+g() → I64 ← self.b.z
 === a.tes
 pub x ← 1
 pub x ← 2
 === b.tes
+pub z ← 1
 y(n: I64) → Bool ← n
 -- a.tes:2:5: x is defined twice
--- b.tes:1:20: expected Bool, got I64
+-- b.tes:2:20: expected Bool, got I64
 
 == a file that is not there
-use self.a
-use self.repotr
+x ← self.a.y + self.repotr.z
 === a.tes
-use self.lost (x)
--- a.tes:1:1: cannot read the file of self.lost: lost.tes: No such file or directory
--- 2:1: cannot read the file of self.repotr: repotr.tes: No such file or directory
+pub y ← self.lost.x
+-- a.tes:1:9: cannot read the file of self.lost: lost.tes: No such file or directory
+-- 1:16: cannot read the file of self.repotr: repotr.tes: No such file or directory
 
 == a circle
-use self.a
-x ← 1
+x ← self.a.y
 === a.tes
-use self.b
+pub y ← self.b.z
 === b.tes
-use self.a
--- b.tes:1:1: files that use each other in a circle are not built yet: main → a → b → a
+pub z ← self.a.y
+-- b.tes:1:9: files that use each other in a circle are not built yet: main → a → b → a
 
 == the first file in a circle, and one that uses itself
-use self.a
-use self.main
-x ← 1
+x ← self.a.y
+z ← self.main.x
 === a.tes
-use self.main
--- a.tes:1:1: files that use each other in a circle are not built yet: main → a → main
--- 2:1: this file is self.main itself: its own names have nothing in front
+pub y ← self.main.x
+-- a.tes:1:9: files that use each other in a circle are not built yet: main → a → main
+-- 2:5: this file is self.main itself: its own names have nothing in front
 
 == a constant of another file with a mistake is worked out there, not here
 nope ← "x"
@@ -183,35 +161,6 @@ pub x ← self.c.x
 pub x ← 1
 -- good
 
-== two types of one name
-use self.a
-type Row ← ⟨n: I64⟩
-f(r: a.Row) → Row ← r
-g(rs: Array Row) → Array a.Row ← rs
-h(r: Row) → I64 ← a.take(r)
-=== a.tes
-pub type Row ← ⟨n: I64⟩
-pub take(r: Row) → I64 ← r.n
--- 3:21: expected Row, got a.Row; types of two files, with the same name
--- 4:34: expected Array a.Row, got Array Row; types of two files, with the same name
--- 5:26: expected a.Row, got Row; types of two files, with the same name
-
-== a name that is there already
-use self.a (total)
-total(n: I64) → I64 ← n
-=== a.tes
-pub total(n: I64) → I64 ← n
--- 2:1: total is defined twice
-
-== one name from two files
-use self.a (total)
-use self.b (total)
-=== a.tes
-pub total(n: I64) → I64 ← n
-=== b.tes
-pub total(n: I64) → I64 ← n
--- 2:13: total is defined twice
-
 == the same case twice in one type; another type can have it too
 type Mine ← Bad | Good | Bad
 === a.tes
@@ -219,17 +168,11 @@ pub type Problem ← Bad | Worse
 -- 1:26: Bad is defined twice
 
 == the module has the name of a function here
-use self.a
 a(n: I64) → I64 ← n
+b ← a(1) + self.a.total(1)
 === a.tes
 pub total(n: I64) → I64 ← n
--- 2:1: a is defined twice
-
-== a case is no single name
-use self.a (Bad)
-=== a.tes
-pub type Problem ← Bad | Worse
--- 1:13: Bad is a case: write 'use self.a (Problem)' and then Problem.Bad
+-- good
 
 == a match names the cases as this file writes them
 f(p: P) → I64 ← match p
@@ -247,14 +190,6 @@ pub type Q ← Odd | Even
 -- 3:17: this does not cover every case, such as Even
 -- 5:34: this does not cover every case, such as Err(Even)
 
-== an imported constant in a pattern
-use self.a (limit)
-f(n: I64) → Bool ← match n
-  limit → true
-=== a.tes
-pub limit ← 5
--- 3:3: limit is a constant. A name in a pattern is a new one; to compare, write 'if ... = limit' behind it
-
 == a type that nobody else can name
 b ← self.a.make(1)
 === a.tes
@@ -264,10 +199,9 @@ pub make(n: I64) → Row ← ⟨n⟩
 -- a.tes:3:5: make is pub, but the type Row in it is not; write pub in front of that, too
 
 == also inside of other types, as an error, in a record, a case and a constant
-use self.a
-use self.b
-use self.c
-use self.d
+e ← self.a.f(1)
+f(r: Row, q: Q) → I64 ← 1
+g ← self.d.worst
 === a.tes
 type P ← Bad | Worse
 pub f(n: I64) → Result I64 (IOError | P) ← Ok(n)
@@ -319,10 +253,10 @@ pub total(n: I64) → Result Unit IOError
 pub say(text: String) → Result Unit IOError ← std.io.print(text)
 test "in a test"
   assert say("x") = Ok(())
--- b.tes:1:47: io.print uses stdout, so say does too; its signature needs 'uses stdout'
+-- b.tes:1:47: std.io.print uses stdout, so say does too; its signature needs 'uses stdout'
 -- b.tes:3:10: say uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead
--- 1:39: a.total uses stdout, so total does too; its signature needs 'uses stdout'
--- 2:35: b.say uses stdout, so f does too; its signature needs 'uses stdout'
+-- 1:39: self.a.total uses stdout, so total does too; its signature needs 'uses stdout'
+-- 2:35: self.b.say uses stdout, so f does too; its signature needs 'uses stdout'
 
 == effects in tests and constants, with the names of their file
 b ← self.a.say
@@ -335,14 +269,14 @@ pub say(text: String) → Result Unit IOError
 test "t"
   assert say("x") = Ok(())
 -- a.tes:5:10: say uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead
--- 1:5: a.say uses stdout, and a constant is only a value; write a function
--- 3:10: a.say uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead
+-- 1:5: self.a.say uses stdout, and a constant is only a value; write a function
+-- 3:10: self.a.say uses stdout, and a test can only use fs.read, fs.write and fs.remove, on an empty disk of its own; test a function that gets or returns the value instead
 
-== a module of the library is used by each file for itself
+== a module of the library without std, in another file
 b ← self.a.x
 === a.tes
 pub x(text: String) → fs.File ← text
--- a.tes:1:23: write 'use std.fs' at the top to use fs.File
+-- a.tes:1:23: there is no fs.File; its full name is std.fs.File
 
 == the wrong arguments, with the name as it is written
 c ← self.a.total(1, 2)
@@ -353,33 +287,32 @@ c ← total(1, 2)
 === b.tes
 pub twice(n: I64) → I64 ← n × 2
 -- a.tes:2:5: total takes 1 arguments, not 2
--- 1:5: a.total takes 1 arguments, not 2
+-- 1:5: self.a.total takes 1 arguments, not 2
 -- 2:18: expected I64, got String
 
-== a value with the name of the module
-use self.rows
+== a value with the name of a file
 f(rows: Array I64) → I64 ← rows.total(rows)
-g(rows: rows.Row) → I64 ← rows.total([rows.n])
+g(rows: Row) → I64 ← rows.total([rows.n])
 === rows.tes
 pub type Row ← ⟨n: I64⟩
 pub total(rows: Array I64) → I64 ← sum(rows)
--- 2:28: Array I64 has no fields; a function is called as total(value). The value rows hides the module rows here; give it another name
--- 3:27: Row has no field total, only n. The value rows hides the module rows here; give it another name
+-- 1:32: Array I64 has no fields; a function is called as total(value)
+-- 2:26: Row has no field total, only n
 
 == a record without a hint is one of a type that can be named here
-use self.a
+a ← self.a.f(1)
 b ← ⟨n: 1⟩
 c: I64 ← ⟨m: 1⟩
 === a.tes
-use self.b
-pub f(n: I64) → I64 ← n
-type Row ← ⟨n: I64⟩
+pub f(n: I64) → I64 ← n + self.b.one
+type Own ← ⟨n: I64⟩
 === b.tes
+pub one ← 1
 pub type Row ← ⟨n: I64⟩
--- 2:5: no record type that this file can name has just these fields; write 'use self.b (Row)', and Row in front of the record
+-- 2:5: no record type of this file has just these fields; write Row⟨n: …⟩
 -- 3:10: I64 is no record
 
-== a record whose type was not imported
+== a record whose type this file does not name
 f(at: Place) → Result I64 String ←
   mapErr(Err(⟨at, message: "a"⟩), _ ↦ "b")?
   Ok(self.other.one)
@@ -395,18 +328,10 @@ k(o: Own) → I64 ← o.secret
 === other.tes
 pub one ← 1
 pub type Same ← ⟨message: String, at: Place⟩
--- 2:14: no record type that this file can name has just these fields; write 'use self.lexer (Mistake)' or 'use self.other (Same)', and its name in front of the record
--- 4:22: no record type that this file can name has just these fields; write 'use self.lexer (Mistake)' or 'use self.other (Same)', and its name in front of the record
+-- 2:14: no record type of this file has just these fields; write Mistake⟨at, message: …⟩ or Same⟨at, message: …⟩
+-- 4:22: no record type of this file has just these fields; write Mistake⟨at, message: …⟩ or Same⟨at, message: …⟩
 -- 5:22: no record type has just these fields. For a new one write type Name ← ⟨at: …, secret: …⟩ above, and Name in front of the record here
 -- 6:22: no record type has just these fields. For a new one write type Name ← ⟨at: …, hidden: …⟩ above, and Name in front of the record here
-
-== two record types of two files
-use self.a
-type Row ← ⟨n: I64⟩
-b ← ⟨n: 1⟩
-=== a.tes
-pub type Row ← ⟨n: I64⟩
--- 3:5: nothing here says the type of this record; write Row⟨n: …⟩ or a.Row⟨n: …⟩
 
 == pub use offers a name
 f(r: Row) → I64 ← self.b.total(r) + self.b.limit
@@ -419,45 +344,27 @@ pub total(r: Row) → I64 ← r.n
 pub limit ← 5
 -- good
 
-== pub use of a name without pub
-use self.a
-=== a.tes
-pub use self.b (total)
-=== b.tes
-total(n: I64) → I64 ← n
--- a.tes:1:17: total has no pub in b.tes, so other files cannot use it
-
-== pub use without names, and of the library
-use self.a
-use self.b
-=== a.tes
-pub use self.b
-=== b.tes
-pub use std.cli (exit)
--- b.tes:1:5: pub use offers names of a file of your own, as in 'pub use self.report (total)'
-
 == folders
-use self.a.b
--- 1:1: files in other folders are not built yet
+x ← self.a.b.c
+-- 1:5: cannot read the file of self.a: a.tes: No such file or directory
 
 == which file
-use self
--- 1:1: say which file, as in 'use self.report'
+x ← self
+-- 1:5: self stands only in front of a file of your own and a name in it, as in self.report.total, so nothing else has this name
 
 == packages
-use weather
--- 1:1: 'use weather' is not built yet, only modules of std and files of your own, such as self.report
+x ← weather.today(1)
+-- 1:5: there is no value weather; for a file of your own write self.weather.today
 
 == pub in front of a test, and twice
-use self.a
-use self.b
+x ← self.a.y + self.b.z
 === a.tes
 pub test "a"
   assert true
 === b.tes
 pub pub a ← 1
--- a.tes:1:5: pub stands once, in front of a function, a type, a constant or use
--- b.tes:1:5: pub stands once, in front of a function, a type, a constant or use
+-- a.tes:1:5: pub stands once, in front of a function, a type or a constant
+-- b.tes:1:5: pub stands once, in front of a function, a type or a constant
 
 == a second name for a type without pub
 f(rows: Rows) → I64 ← rows[0].n
@@ -474,27 +381,6 @@ type Same ← Array Row
 pub type Later ← I64 → Same
 f(n: I64) → I64 ← n
 -- 3:5: Later is pub, but the type Row in it is not; write pub in front of that, too
-
-== ? hands on an error of the same name from another file
-use self.a
-type Problem ← Bad(I64)
-f(n: I64) → Result I64 Problem ← Ok(a.f(n)?)
-=== a.tes
-pub type Problem ← Bad(I64)
-pub f(n: I64) → Result I64 Problem ← Ok(n)
--- 3:43: expected Problem, got a.Problem; types of two files, with the same name
-
-== one of two errors of the same name is missing
-use self.a
-use self.b
-f(r: Result I64 (a.Problem | b.Problem)) → String ← match r
-  Ok(v) → f"{v}"
-  Err(a.Problem.Bad(n)) → f"{n}"
-=== a.tes
-pub type Problem ← Bad(I64)
-=== b.tes
-pub type Problem ← Bad(I64)
--- 3:53: this does not cover every case, such as Err(_ for b.Problem)
 
 == nobody hears of names without pub
 c ← Bad
@@ -541,8 +427,7 @@ pub opaque type Kind ← A | B
 -- 6:3: name the cases that cannot happen, since this would also take those that are added later: write Some(_)
 
 == a name below more types than there are files: one of another file has it
-use self.a
-size(r: a.Aa) → I64 ← 1
+size(r: Aa) → I64 ← 1
 === a.tes
 pub type Aa ← ⟨a: I64⟩
   pub size(r: Aa) → I64 ← r.a
@@ -550,7 +435,7 @@ pub type Bb ← ⟨b: I64⟩
   pub size(r: Bb) → I64 ← r.b
 pub type Cc ← ⟨c: I64⟩
   pub size(r: Cc) → I64 ← r.c
--- 2:1: size takes a value of type a.Aa, and so does a.Aa.size below that type, so size(…) could mean either; take another name for one of them
+-- 1:1: size takes a value of type Aa, and so does Aa.size below that type, so size(…) could mean either; take another name for one of them
 
 == a constant of a constant with a mistake, two files down
 x ← self.a.y + 1
@@ -567,7 +452,7 @@ pub type Row ← ⟨n: I64⟩
   pub size(r: Row) → I64 ← r.n
 pub type Other ← ⟨m: I64⟩
   pub size(r: Other) → I64 ← r.m
--- 1:19: size stands below a type in b.tes; with its full name it is b.Other.size or b.Row.size
+-- 1:19: size stands below a type in b.tes; with its full name it is Other.size or Row.size
 
 == make of a type is as public as the type
 a ← Score.make(⟨points: 1, most: 2⟩)
@@ -579,12 +464,25 @@ type Hidden ← ⟨points: I64⟩
   requires points ≤ 9
 -- 2:5: Hidden has no pub in score.tes, so other files cannot use it
 
-== the name in front says which type a record has, also beside an imported function for another one
-use self.lib (size)
+== the name in front says which type a record has, also beside a function of another file for another one
 type Q ← ⟨x: I64⟩
   size(q: Q) → String ← f"{q.x}"
-f() → I64 ← size(Q⟨x: 5⟩)
+f() → I64 ← size(Q⟨x: 5⟩) + self.lib.size(⟨x: 1⟩)
 === lib.tes
 pub type P ← ⟨x: I64⟩
 pub size(p: P) → I64 ← p.x
--- 4:13: expected I64, got String
+-- 3:29: expected String, got I64
+
+== a constant of another file with a mistake, which is told once and with the names of that file
+f(n: I64) → I64 ← n + self.a.x
+=== a.tes
+pub x ← base + "a"
+base ← 1
+-- a.tes:1:16: expected I64, got String
+
+== the default of a field of another file with a mistake, which is told once and with the names of that file
+f(n: I64) → Opt ← ⟨a: 1, ..⟩
+=== b.tes
+pub type Opt ← ⟨a: I64, b: I64 ← base + "a"⟩
+base ← 1
+-- b.tes:1:41: expected I64, got String

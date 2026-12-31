@@ -107,7 +107,7 @@ p(x: Option ()) → String ← toJson(x)
 -- 18:51: toJson does not work for I64 → I64: a function has no JSON
 -- 21:5: toJson does not work for a: for that, write 'where toJson(a) → String' in the signature
 -- 24:21: toJson does not work for b: for that, write 'where toJson(b) → String' in the signature
--- 27:48: toJson does not work for Option (Option date.Date): in the JSON of Option (Option date.Date) nobody could tell None from what is in Some, since both can be null
+-- 27:48: toJson does not work for Option (Option std.date.Date): in the JSON of Option (Option std.date.Date) nobody could tell None from what is in Some, since both can be null
 -- 28:28: toJson does not work for Option Unit: in the JSON of Option Unit nobody could tell None from what is in Some, since both can be null
 
 == one's own JSON: what is asked of the type that has it, and of its text
@@ -167,8 +167,8 @@ c(m: Mark) → String
   uses fs.read
   ← toJson(m)
 -- 2:36: read uses fs.read, but toJson is called wherever JSON is made or read, so it has no effects
--- 3:54: fs.readText uses fs.read, but fromJson is called wherever JSON is made or read, so it has no effects
--- 4:47: fs.readText uses fs.read, so read does too; its signature needs 'uses fs.read'
+-- 3:54: std.fs.readText uses fs.read, but fromJson is called wherever JSON is made or read, so it has no effects
+-- 4:47: std.fs.readText uses fs.read, so read does too; its signature needs 'uses fs.read'
 
 == what has no JSON is found in a wide type, more than 100 types deep, and where a deep one comes first
 type A0 ← I64 → I64

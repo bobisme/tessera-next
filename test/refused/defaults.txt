@@ -67,8 +67,8 @@ a: Node ← ⟨..⟩
 type Flags ← ⟨words: Array String ← std.cli.args(), top: I64 ← 1⟩
 type Lines a ← ⟨items: Array a ← none(std.cli.args())⟩
 none(xs: Array String) → Array a ← []
--- 1:37: cli.args uses args, and a default is a fixed value; give this field its value where the record is made
--- 2:39: cli.args uses args, and a default is a fixed value; give this field its value where the record is made
+-- 1:37: std.cli.args uses args, and a default is a fixed value; give this field its value where the record is made
+-- 2:39: std.cli.args uses args, and a default is a fixed value; give this field its value where the record is made
 
 == a ? in a default
 type Flags ← ⟨top: I64 ← I64.parse("1")?⟩

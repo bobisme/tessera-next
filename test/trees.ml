@@ -143,8 +143,6 @@ let of_definition definition =
   | CaseType { name; params; cases; ordered; opaque; pub; pos } ->
       let one v = placed v.cpos (Printf.sprintf "case %s%s" v.case (match v.word with Some word -> " as " ^ quoted word | None -> "")) (List.map of_type v.parts) in
       make ~pub pos (words (((if opaque then "opaque " else "") ^ if ordered then "ordered" else "cases") :: name :: params)) (List.map one cases)
-  | Use { path; names; pub; pos } ->
-      make ~pub pos ("use " ^ String.concat "." path) (List.map (fun (name, at) -> placed at ("name " ^ name) []) (Option.value names ~default:[]))
   | Alias { name; params; length; target; pub; pos } -> make ~pub pos (words (("alias" :: name :: params) @ counted length)) [ of_type target ]
   | RowTest { name; rows; pos } ->
       let row r = placed r.rpos ("row" ^ match r.label with Some label -> " " ^ quoted label | None -> "") (List.map of_expr r.arguments @ [ node "expected" [ of_expr r.expected ] ]) in

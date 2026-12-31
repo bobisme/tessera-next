@@ -98,4 +98,4 @@ g(x: Option I64) → Bool ← x is Some("a")
 
 == an effect in what is asked
 f(x: String) → Bool ← std.io.print(x) is Ok(_)
--- 1:23: io.print uses stdout, so f does too; its signature needs 'uses stdout'
+-- 1:23: std.io.print uses stdout, so f does too; its signature needs 'uses stdout'

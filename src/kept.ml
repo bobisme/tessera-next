@@ -49,9 +49,7 @@ type rest = { functions : T.func list; tests : T.test list }
 
 (* ---- the header ---- *)
 
-let uses parts =
-  let used = List.filter_map (function Use { path = [ "self"; file ]; pos; _ }, _ -> Some (file, pos) | _ -> None) parts in
-  used @ List.filter_map (function File { file; pos }, _ when not (List.mem_assoc file used) -> Some (file, pos) | _ -> None) parts
+let uses parts = List.filter_map (function File { file; pos }, _ -> Some (file, pos) | _ -> None) parts
 
 let types parts = List.filter_map (function Type_named { name; pos }, _ -> Some (name, pos) | _ -> None) parts
 

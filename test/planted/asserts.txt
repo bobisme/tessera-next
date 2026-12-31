@@ -38,11 +38,6 @@ lib/prelude.tes
 --     if 1 ≤ day ≤ days then Ok(⟨year, month, day⟩) else
 ++     if 1 ≤ day ≤ 31 then Ok(⟨year, month, day⟩) else
 
-== fmt takes the bracket away from assert
-src/fmt.ml
---     | WORD "assert", SIGN "(" when not a.lexeme.first -> false
-++     | WORD "assert", SIGN "(" when false -> false
-
 == mean of nothing known is refused
 src/calls.ml
 -- (fun () -> if is_unknown ty then ignore (unify ty i64));
@@ -67,3 +62,8 @@ src/fmt.ml
 src/fmt.ml
 -- && not (has_comment r.words.(p.i - 3) r.words.(p.i - 2)) in
 ++ in
+
+== fmt puts a space behind an assert below a comment
+src/fmt.ml
+-- glued (take r); add (group r Value); behind ()
+++ add (take_one r); add (group r Value); behind ()

@@ -87,7 +87,7 @@ pub type Money ← Cents(I64)
 -- 1:21: Money.cents has no pub in money.tes, so other files cannot use it
 -- 2:21: Money.cents has no pub in money.tes, so other files cannot use it
 -- 3:21: Money.cents has no pub in money.tes, so other files cannot use it
--- 4:21: cents stands below a type in money.tes; with its full name it is money.Money.cents
+-- 4:21: cents stands below a type in money.tes; with its full name it is Money.cents
 
 == a type without pub in a function with pub
 type Row ← ⟨n: I64⟩
@@ -102,7 +102,7 @@ type State ← Open as "open" | Held as "held"
 == effects
 type Page ← ⟨path: String⟩
   text(p: Page) → String ← getOr(std.fs.readText(p.path), "")
--- 2:34: fs.readText uses fs.read, so text does too; its signature needs 'uses fs.read'
+-- 2:34: std.fs.readText uses fs.read, so text does too; its signature needs 'uses fs.read'
 
 == what an opaque type hides
 f(m: Money) → I64 ← match m
@@ -205,11 +205,10 @@ count(_: a) → I64 ← 1
 -- 3:1: count takes a value of type Money, and so does Money.count below that type, so count(…) could mean either; take another name for one of them
 
 == the type of a file has no such function
-use self.money
-f(n: I64) → money.Money ← money.Money.ofCents(n)
+f(n: I64) → Money ← Money.ofCents(n)
 === money.tes
 pub type Money ← Cents(I64)
--- 2:27: there is no money.Money.ofCents
+-- 1:21: there is no Money.ofCents
 
 == a constant that holds a function
 type Money ← Cents(I64)
@@ -234,20 +233,19 @@ f(m: Money) → I64 ← cents(m) + cents + Money.size(m) + size("a")
 -- good
 
 == for a type of another file, with and without pub, and for every type
-use self.money
-size(m: money.Money) → I64 ← 1
-secret(m: money.Money) → I64 ← 1
+size(m: Money) → I64 ← 1
+secret(m: Money) → I64 ← 1
 count(x: a) → I64 ← 1
-half: money.Money → I64 ← _ ↦ 1
+half: Money → I64 ← _ ↦ 1
 === money.tes
 pub type Money ← Cents(I64)
   pub size(m: Money) → I64 ← 2
   secret(m: Money) → I64 ← 2
   pub count(m: Money) → I64 ← 2
   pub half(m: Money) → I64 ← 2
--- 2:1: size takes a value of type money.Money, and so does money.Money.size below that type, so size(…) could mean either; take another name for one of them
--- 4:1: count takes a value of type money.Money, and so does money.Money.count below that type, so count(…) could mean either; take another name for one of them
--- 5:1: half takes a value of type money.Money, and so does money.Money.half below that type, so half(…) could mean either; take another name for one of them
+-- 1:1: size takes a value of type Money, and so does Money.size below that type, so size(…) could mean either; take another name for one of them
+-- 3:1: count takes a value of type Money, and so does Money.count below that type, so count(…) could mean either; take another name for one of them
+-- 4:1: half takes a value of type Money, and so does Money.half below that type, so half(…) could mean either; take another name for one of them
 
 == behind use, a function and a constant
 === report.tes
@@ -270,38 +268,6 @@ pub type Money ← Cents(I64)
   pub size(m: Money) → I64 ← 2
   pub half(m: Money) → I64 ← 2
 -- good
-
-== a function of a module that takes everything is not there, but one behind use for every type
-use self.report (half, third)
-use self.money
-=== report.tes
-pub half(m: a) → I64 ← 1
-pub third(m: Array a) → I64 ← 1
-=== money.tes
-pub type Money ← Cents(I64)
-  pub half(m: Money) → I64 ← 2
-  pub third(m: Money) → I64 ← 2
--- 1:18: half takes a value of type money.Money, and so does money.Money.half below that type, so half(…) could mean either; write 'use self.report' and then report.half
-
-== a case behind use
-use self.money (Hidden, Inside, Open)
-=== money.tes
-pub opaque type Money ← Hidden(I64)
-type Row ← Inside | Outside
-pub type Door ← Open | Closed
--- 1:17: Money is opaque: only money.tes knows what is in it
-
-== a case without pub behind use
-use self.money (Inside)
-=== money.tes
-type Row ← Inside | Outside
--- 1:17: Row has no pub in money.tes, so other files cannot use it
-
-== a case behind use that has pub
-use self.money (Open)
-=== money.tes
-pub type Door ← Open | Closed
--- 1:17: Open is a case: write 'use self.money (Door)' and then Door.Open
 
 == a property draws opaque values of another file
 property "one"
@@ -357,3 +323,9 @@ other: String → I64 ← s ↦ length(s)
 words ← words("a b")
 f(n: I64) → I64 ← length(words) + length(words("c d")) + n
 -- good
+
+== the same with the name of its file in front
+f(n: I64) → Money ← self.money.Money.ofCents(n)
+=== money.tes
+pub type Money ← Cents(I64)
+-- 1:21: there is no self.money.Money.ofCents

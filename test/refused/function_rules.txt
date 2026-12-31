@@ -119,11 +119,11 @@ f() → Price ← Price.of(3)
 g() → Table ← Table.from([("a", 1)])
 -- 7:15: there is no Table.from
 
-== a module without use
+== a module without std
 f() → I64 ← length(fs.readText("a"))
 g() → Array Bool ← map(["2026-01-01"], date.Date.parse)
--- 1:20: write 'use std.fs' at the top to use fs.readText
--- 2:40: write 'use std.date' at the top to use date.Date
+-- 1:20: there is no fs.readText; its full name is std.fs.readText
+-- 2:40: there is no date.Date; its full name is std.date.Date
 
 == brackets in front that are no fromJson
 f() → I64 ← sum(map([[1]], (Array I64).length))

@@ -1,11 +1,10 @@
 == a for is no value
-use std.io
 f(xs: Array String) → Result Unit IOError
   uses stdout
   ←
   for x in xs
-    io.print(x)?
--- 5:3: a for has no value; below it stands what this block gives, such as Ok(())
+    std.io.print(x)?
+-- 4:3: a for has no value; below it stands what this block gives, such as Ok(())
 
 == a value that nobody uses
 f(xs: Array String) → Result Unit IOError
@@ -63,7 +62,7 @@ f(xs: Array String) → Result Unit IOError ←
   for x in xs
     std.io.print(x)?
   Ok(())
--- 3:5: io.print uses stdout, so f does too; its signature needs 'uses stdout'
+-- 3:5: std.io.print uses stdout, so f does too; its signature needs 'uses stdout'
 
 == ? where the function returns no Result
 f(xs: Array String) → I64

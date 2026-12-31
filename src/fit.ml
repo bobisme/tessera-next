@@ -31,7 +31,8 @@ let take_out ty =
 
 
 let mismatch pos want got =
-  let exact ty = with_file (show ~exact:true ty) in
+  (* Two files may each have a type of this name without pub, and a sign such as × brings one into the other file. *)
+  let exact ty = in_full (show ~exact:true ty) in
   if show want = show got && exact want <> exact got then
     error pos "expected %s, got %s; types of two files, with the same name" (exact want) (exact got);
   let hint =

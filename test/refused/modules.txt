@@ -15,76 +15,62 @@ f(e: IOError) → I64 ← match e
   _ → 2
 g(e: cli.Exit) → I64 ← 1
 h(n: I64) → String ← f"{cli.exit(1, "x")}"
--- 4:6: write 'use std.cli' at the top to use cli.Exit
+-- 4:6: there is no cli.Exit; its full name is std.cli.Exit
 
 == also in calls
 h(n: I64) → String ← f"{cli.exit(1, "x")}"
--- 1:25: write 'use std.cli' at the top to use cli.exit
+-- 1:25: there is no cli.exit; its full name is std.cli.exit
 
 == what a module does not have
-use std.fs
-use std.cli
-a ← fs.readFile("x")
-b: fs.File ← 1
--- 3:5: there is no fs.readFile, or it is not built yet
--- 4:4: there is no type fs.File
+a ← std.fs.readFile("x")
+b: std.fs.File ← 1
+-- 1:5: there is no std.fs.readFile, or it is not built yet
+-- 2:4: there is no type std.fs.File
 
 == what a module does not have, in a value
-use std.fs
-use std.cli
-a ← fs.readFile("x")
-b: IOError ← fs.Lost
+a ← std.fs.readFile("x")
+b: IOError ← std.fs.Lost
 c ← web.NotFound
--- 3:5: there is no fs.readFile, or it is not built yet
--- 4:14: there is no case fs.Lost
--- 5:5: nothing here says the type of this case; write IOError.NotFound or process.Error.NotFound
+-- 1:5: there is no std.fs.readFile, or it is not built yet
+-- 2:14: there is no case std.fs.Lost
+-- 3:5: nothing here says the type of this case; write IOError.NotFound or std.process.Error.NotFound
 
 == modules that are not there
-use std.regex
--- 1:1: there is no module std.regex, or it is not built yet
+a ← std.regex.find("x")
+-- 1:5: there is no module std.regex, or it is not built yet
 
 == the module is missing
-use std
--- 1:1: say which module, as in 'use std.fs'
+a ← std.fs
+b ← std
+-- 1:5: std stands only in front of a module of the library and a name in it, as in std.fs.readText, so nothing else has this name
 
-== a case is no single name
-use std.fs (NotFound)
--- 1:13: NotFound is a case; write IOError.NotFound, which needs no use
+== a case has no module in front
+a ← std.fs.NotFound
+-- 1:5: nothing here says the type of this case; write IOError.NotFound or std.process.Error.NotFound
 
-== a module without use, behind an arrow
+== a module without std, behind an arrow
 a ← "x" → fs.readText
--- 1:11: there is no function fs; for the module write 'use std.fs' at the top
+-- 1:11: there is no function fs; std.fs is a module, and its name stands only in front of what is in it
 
 == files of one's own
-use self.report
--- 1:1: cannot read the file of self.report: report.tes: No such file or directory
+a ← self.report.x
+-- 1:5: cannot read the file of self.report: report.tes: No such file or directory
 
-== pub use
-pub use std.fs
--- 1:5: pub use offers names of a file of your own, as in 'pub use self.report (total)'
+== a function that a module does not have
+a ← std.cli.quit(1)
+-- 1:5: there is no std.cli.quit, or it is not built yet
 
-== a single name that is not there
-use std.cli (exit, quit)
--- 1:20: there is no cli.quit, or it is not built yet
-
-== a single name does not bring the module
+== a function of a module without std
 a ← cli.exit(1, "")
--- 1:5: write 'use std.cli' at the top to use cli.exit
-
-== a single name is taken
-use std.cli (exit)
-exit(n: I64) → I64 ← n
--- 2:1: exit is defined twice
+-- 1:5: there is no cli.exit; its full name is std.cli.exit
 
 == the name of the module is taken
-use std.fs
 fs(n: I64) → I64 ← n
--- 2:1: fs is defined twice
-
-== twice
-use std.fs
-use std.fs
--- 2:1: fs is defined twice
+a ← fs(1)
+b(path: String) → Result String IOError
+  uses fs.read
+  ← std.fs.readText(path)
+-- good
 
 == nobody defines a name in a module
 type cli.Mine ← A | B
@@ -92,12 +78,12 @@ type cli.Mine ← A | B
 
 == nobody sees the inside of an Exit
 f(e: std.cli.Exit) → I64 ← e.code
--- 1:29: cli.Exit has no fields; a function is called as code(value)
+-- 1:29: std.cli.Exit has no fields; a function is called as code(value)
 
 == a type of a module is another one than one's own
 type Exit ← ⟨code: I64⟩
 a: Exit ← std.cli.exit(1, "")
--- 2:11: expected Exit, got cli.Exit
+-- 2:11: expected Exit, got std.cli.Exit
 
 == what a file is, and when it changed
 a(i: std.fs.Info) → std.fs.Info ← ⟨size: 1, changed: i.changed, kind: i.kind⟩
@@ -112,10 +98,68 @@ g(k: std.fs.Kind) → I64 ← match k
   Link → 3
   Other → 4
 h(i: std.fs.Info) → I64 ← i.length
--- 1:35: fs.Info is no record
--- 2:30: toJson does not work for fs.Info: fs.Info has no JSON
--- 3:35: time.Timestamp has no fields; a function is called as seconds(value)
--- 4:74: arithmetic does not work for time.Timestamp
--- 6:46: < does not work for fs.Info
--- 7:27: this does not cover every case, such as _ for the cases that fs.Kind may get later
--- 12:28: fs.Info has no field length, only size, changed, kind
+-- 1:35: std.fs.Info is no record
+-- 2:30: toJson does not work for std.fs.Info: std.fs.Info has no JSON
+-- 3:35: std.time.Timestamp has no fields; a function is called as seconds(value)
+-- 4:74: arithmetic does not work for std.time.Timestamp
+-- 6:46: < does not work for std.fs.Info
+-- 7:27: this does not cover every case, such as _ for the cases that std.fs.Kind may get later
+-- 12:28: std.fs.Info has no field length, only size, changed, kind
+
+== there are no lines with use: names of the library
+use std.fs (readText)
+-- 1:1: there are no lines with use; wherever it is used, write std.fs.readText
+
+== a whole module
+use std.fs
+-- 1:1: there are no lines with use; what stands in std.fs has its full name wherever it is used, std.fs.…
+
+== names of a file
+use self.report (total, Row)
+-- 1:1: there are no lines with use; wherever it is used, write self.report.total, Row
+
+== a whole file
+use self.report
+-- 1:1: there are no lines with use; what stands in report.tes has its full name wherever it is used, self.report.…, and a type with pub stands alone
+
+== offers of old
+x ← self.lib.k(1)
+=== lib.tes
+pub use self.report (total, Row)
+-- lib.tes:1:5: there are no lines with use; src/lib.tes offers names of other files, each on a line of its own: pub self.report.total, pub Row
+
+== a name on its own is free
+use(n: I64) → I64 ← n + 1
+f(use: I64) → I64 ← use + 1
+a ← use(1) + f(2)
+-- good
+
+== there are no lines with use: a case of the library
+use std.fs (NotFound, readText)
+-- 1:1: there are no lines with use; wherever it is used, write std.fs.NotFound, std.fs.readText; a case stands behind its type instead, as in IOError.NotFound
+
+== a module that is not there
+use std.nosuch (find)
+-- 1:1: there are no lines with use, and there is no module std.nosuch; those of the library are std.cli, std.csv, std.date, std.env, std.fs, std.io, std.process, std.random, std.time
+
+== a file without self
+use report (total)
+-- 1:1: there are no lines with use; wherever it is used, write self.report.total
+
+== a module without std
+use fs (readText)
+-- 1:1: there are no lines with use; wherever it is used, write std.fs.readText
+
+== only the first word
+use self
+-- 1:1: there are no lines with use; what stands elsewhere has its full name wherever it is used, as in self.report.total and std.fs.readText
+
+== another sign between the words
+use std/fs
+-- 1:1: there are no lines with use; what stands elsewhere has its full name wherever it is used, as in self.report.total and std.fs.readText
+
+== an offer of a module
+a ← self.lib.k(1)
+=== lib.tes
+pub use std.cli (exit)
+-- lib.tes:1:5: there are no lines with use, and src/lib.tes offers only what stands in files of your own; wherever it is used, write std.cli.exit

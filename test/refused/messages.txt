@@ -34,7 +34,7 @@ pub half(n: I64) → I64
   ← n
 pub c() → I64 ← half(0)
 -- 2:3: nobody uses this unused; leave it out, or write _ ← …
--- 4:19: io.print uses stdout, so b does too; its signature needs 'uses stdout'
+-- 4:19: std.io.print uses stdout, so b does too; its signature needs 'uses stdout'
 -- zebra.tes:2:3: nobody uses this never; leave it out, or write _ ← …
 -- zebra.tes:7:17: half requires n > 0, but n = 0
 
@@ -76,22 +76,17 @@ a(n: I64) → I64 ← (n +
 -- 2:1: expected a value, found the end
 
 == each file that is missing, from the file that wants it
-use self.lost
-use self.other
-use self.lost
-a ← other.b
+x ← self.lost.a + self.other.b
+y ← self.lost.c
 === other.tes
-use self.lost
-use self.gone
-pub b ← 1
--- 1:1: cannot read the file of self.lost: lost.tes: No such file or directory
--- other.tes:1:1: cannot read the file of self.lost: lost.tes: No such file or directory
--- other.tes:2:1: cannot read the file of self.gone: gone.tes: No such file or directory
--- 3:1: cannot read the file of self.lost: lost.tes: No such file or directory
+pub b ← self.lost.a + self.gone.a
+-- 1:5: cannot read the file of self.lost: lost.tes: No such file or directory
+-- other.tes:1:9: cannot read the file of self.lost: lost.tes: No such file or directory
+-- other.tes:1:23: cannot read the file of self.gone: gone.tes: No such file or directory
 
 == a mistake in the form of one file hides those in the definitions of the others
-use self.other
 a() → I64 ← "a"
+c ← self.other.b
 === other.tes
 pub b ← (1
 pub c ← 2

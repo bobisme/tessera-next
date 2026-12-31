@@ -60,20 +60,17 @@ f() → String ← f"{map([], x ↦ x + x)}"
 -- 1:33: nothing says what numbers these are; give the value in here a name with its type on a line above, as in xs: Array I64 ← []
 
 == a Date that is not written out
-use std.date (Date)
-f(d: Date) → Result Date BrokenRule ← Date.make(d)
--- 2:39: Date.make takes the record written out: Date.make(⟨year, month, day⟩)
+f(d: std.date.Date) → Result std.date.Date BrokenRule ← std.date.Date.make(d)
+-- 1:57: std.date.Date.make takes the record written out: std.date.Date.make(⟨year, month, day⟩)
 
 == a Date with a field too few
-use std.date (Date)
-f() → Result Date BrokenRule ← Date.make(⟨year: 1, month: 2⟩)
--- 2:32: Date.make takes the record written out: Date.make(⟨year, month, day⟩)
+f() → Result std.date.Date BrokenRule ← std.date.Date.make(⟨year: 1, month: 2⟩)
+-- 1:41: std.date.Date.make takes the record written out: std.date.Date.make(⟨year, month, day⟩)
 
 == Date.make handed on
-use std.date (Date)
-f() → Array (Result Date BrokenRule) ← map([1], Date.make)
--- 2:49: Date.make takes a record written out, so it stands in a lambda, as in x ↦ Date.make(⟨…⟩)
+f() → Array (Result std.date.Date BrokenRule) ← map([1], std.date.Date.make)
+-- 1:58: std.date.Date.make takes a record written out, so it stands in a lambda, as in x ↦ std.date.Date.make(⟨…⟩)
 
 == a Date without make
 f() → std.date.Date ← ⟨year: 2023, month: 13, day: 1⟩
--- 1:23: a Date is made with Date.make(⟨year, month, day⟩), which gives an Err if there is no such day, or with Date.parse
+-- 1:23: a Date is made with std.date.Date.make(⟨year, month, day⟩), which gives an Err if there is no such day, or with std.date.Date.parse

@@ -7,9 +7,8 @@ f(xs: Array F64) → Array F64 ← map(xs, log)
 -- 1:40: there is no log, since languages disagree about its base; write ln(x) for the base e, log2(x) or log10(x)
 
 == there is no module for them
-use std.math
-f(x: F64) → F64 ← sin(x)
--- 1:1: there is no module std.math; functions such as sin, exp and ln need no module: sin(x). π is F64.pi
+f(x: F64) → F64 ← std.math.sin(x)
+-- 1:19: there is no module std.math; functions such as sin, exp and ln need no module: sin(x). π is F64.pi
 
 == nor without the use
 f(x: F64) → F64 ← math.sin(x)

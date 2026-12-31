@@ -1,4 +1,4 @@
-(* One definition: the signature of a function and its body, constants, tests and properties. Types and `use` stand in
+(* One definition: the signature of a function and its body, constants, tests and properties. Types stand in
    declarations.ml. *)
 
 open Types
@@ -316,17 +316,17 @@ let rec not_the_same_text params (e : T.expr) =
 
 (* A name without a type in front that would take a value of a type with a function of this name below it. Whichever of the two a call took,
    a new one of the other kind would silently change it. The same for those of the library, with `other` as the advice: Calls.clash. *)
-let one_meaning ?other env name pos ~instead =
+let one_meaning env name pos ~instead ~other =
   if has_owner env name || in_library_too env name then
     let first =
-      match (imported_function env name, own_function env name) with
-      | Some f, _ | None, Some f -> List.nth_opt f.ptypes 0
-      | None, None -> ( match constant env name with Some { T.ty; _ } -> (match look ty with Fun (first :: _, _) -> Some first | _ -> None) | None -> None)
+      match own_function env name with
+      | Some f -> List.nth_opt f.ptypes 0
+      | None -> ( match constant env name with Some { T.ty; _ } -> (match look ty with Fun (first :: _, _) -> Some first | _ -> None) | None -> None)
     in
     let could_be = match Option.map look first with Some (Con (key, _)) when is_there env name key -> [ key ] | Some (Var _) -> types_with_own env name | _ -> [] in
     match List.filter (takes_first env name) could_be with
     | key :: _ -> error pos "%s takes a value of type %s, and so does %s.%s below that type, so %s(…) could mean either; %s" name (type_name env key) (type_name env key) name name instead
-    | [] -> ( match (first, other) with Some first, Some instead -> clash env pos name first ~instead | _ -> ())
+    | [] -> Option.iter (fun first -> clash env pos name first ~instead:other) first
 
 (* Does somebody who draws values of this type need those of an opaque type of another file? What a type is declared with is looked at once, with its
    parameters as they stand there, since what they stand for is looked at where it is written. So this ends for type T a ← E | N(a, T (a, a)) too. *)
@@ -508,7 +508,7 @@ let define world names functions ~library definition =
       []
   | RowTest { name; rows; pos } ->
       let owner, own = split_name name in
-      if owner = "" && (not (Hashtbl.mem world.program.functions name)) && imported_function env name = None && types_with env name = [] then error pos "there is no function %s to test" name;
+      if owner = "" && (not (Hashtbl.mem world.program.functions name)) && types_with env name = [] then error pos "there is no function %s to test" name;
       List.map
         (fun (row : row) ->
           let result = fresh () in
@@ -564,17 +564,4 @@ let define world names functions ~library definition =
       Records.define_defaults env functions key;
       define_rule env functions key rules pos;
       []
-  | Use { path; names = Some all; _ } when not library ->
-      let m = List.nth path (List.length path - 1) in
-      (* A constant with a mistake: that is said for its own file. *)
-      let one (name, pos) =
-        if not (is_upper_name name) then
-          let instead = Printf.sprintf "write 'use %s' and then %s.%s" (String.concat "." path) m name in
-          (* In a file of the program it is refused where it stands. *)
-          match one_meaning ?other:(if List.hd path = "self" then None else Some instead) env name pos ~instead with
-          | () -> ()
-          | exception Mistake (at, _) when at <> pos -> ()
-      in
-      List.iter one all;
-      []
-  | Alias _ | Use _ | File _ | Type_named _ | Offer _ -> []
+  | Alias _ | File _ | Type_named _ | Offer _ -> []

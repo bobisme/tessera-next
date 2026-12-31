@@ -44,4 +44,3 @@ val is_guard : parser -> bool
 val at_member : parser -> bool
 val is_case : parser -> bool
 val is_rule : parser -> bool
-val used_modules : Lexer.lexeme array -> string list

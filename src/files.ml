@@ -1,4 +1,4 @@
-(* From the file that the compiler was given to all files of its program: `use self.report` is report.tes in the same folder, the src/ of a package. *)
+(* From the file that the compiler was given to all files of its program: `self.report.total` is `total` in report.tes in the same folder, the src/ of a package. *)
 
 open Syntax
 
@@ -8,7 +8,7 @@ let ending = ".tes"
 
 type place = { file : string; pub : bool; only_case : bool (* type Cents ← Cents(I64) *); at : pos }
 
-(* The types that a text declares, found without reading it as a program, and whether it has a line `use self.`. Each begins at the left edge, and goes on in
+(* The types that a text declares, found without reading it as a program. Each begins at the left edge, and goes on in
    lines that do not. *)
 let declared file path text =
   let n = String.length text in
@@ -30,7 +30,7 @@ let declared file path text =
   let is_word word i = same word 0 i && name i = i + String.length word in
   (* Behind this word, if it stands here. *)
   let behind word i = if is_word word i then Some (skip (i + String.length word)) else None in
-  let found = ref [] and uses = ref false in
+  let found = ref [] in
   let rec arrow i = if i >= n then n else if same "←" 0 i then skip (i + String.length "←") else arrow (skip (i + 1)) in
   let rec closed depth i =
     if i >= n then n else match text.[i] with '(' -> closed (depth + 1) (skip (i + 1)) | ')' -> if depth = 1 then skip (i + 1) else closed (depth - 1) (skip (i + 1)) | _ -> closed depth (skip (i + 1))
@@ -56,41 +56,33 @@ let declared file path text =
   let definition number i =
     let pub, from = match behind "pub" i with Some next -> (true, next) | None -> (false, i) in
     if from < n then
-      match behind "use" from with
-      | Some next -> if same "self." 0 next then uses := true
-      | None -> (
-          let from = if pub then Option.value ~default:from (behind "opaque" from) else from in
-          match if from < n then behind "type" from else None with Some next when next < n -> typ number i pub next | _ -> ())
+      let from = if pub then Option.value ~default:from (behind "opaque" from) else from in
+      match if from < n then behind "type" from else None with Some next when next < n -> typ number i pub next | _ -> ()
   in
   let rec go number i =
     if i < n then (
-      (match text.[i] with 'p' | 't' | 'u' -> definition number i | _ -> ());
+      (match text.[i] with 'p' | 't' -> definition number i | _ -> ());
       go (number + 1) (line_end i + 1))
   in
   go 1 0;
-  (List.rev !found, !uses)
+  List.rev !found
 
-type package = { all : (string, place) Hashtbl.t; (* by name, the first file last *) is_old : bool (* somebody still has a line `use self.` *) }
-
-(* `files`: the names of all files of the package. *)
+(* By name, the first file last. `files`: the names of all files of the package. *)
 let index ~read files =
-  let all = Hashtbl.create 64 and is_old = ref false in
+  let all = Hashtbl.create 64 in
   let one file =
     match read file with
     | Error _ -> ()
-    | Ok (path, text) ->
-        let types, uses = declared file path text in
-        if uses then is_old := true;
-        List.iter (fun (name, place) -> Hashtbl.add all name place) types
+    | Ok (path, text) -> List.iter (fun (name, place) -> Hashtbl.add all name place) (declared file path text)
   in
   List.iter one (List.sort_uniq compare files);
-  { all; is_old = !is_old }
+  all
 
 (* A type with pub has a name that no other type of the package has: then it stands alone everywhere. *)
-let twice package =
-  let names = List.sort_uniq compare (List.of_seq (Hashtbl.to_seq_keys package.all)) in
+let twice types =
+  let names = List.sort_uniq compare (List.of_seq (Hashtbl.to_seq_keys types)) in
   let one name =
-    match List.rev (Hashtbl.find_all package.all name) with
+    match List.rev (Hashtbl.find_all types name) with
     | [] | [ _ ] -> None
     | all -> (
         match List.partition (fun place -> place.pub) all with
@@ -99,13 +91,13 @@ let twice package =
             let second = List.hd (others @ own) in
             Some (second.at, Printf.sprintf "%s is a type of self.%s already (line %d), and a type with pub stands alone in all files of a package; give one of them another name" name first.file first.at.line))
   in
-  if package.is_old then [] else List.filter_map one names
+  List.filter_map one names
 
 type loaded = {
   sources : Check.source list; (* each behind those that it uses *)
   texts : (string * string) list; (* path and contents of each file, for messages *)
   mistakes : (pos * string) list;
-  types : package Lazy.t; (* of all files beside the first one *)
+  types : (string, place) Hashtbl.t Lazy.t; (* of all files beside the first one *)
 }
 
 (* `read` gives the contents of a file, or why there are none.
@@ -149,7 +141,7 @@ let load ?(keep = max_int) ?package ?files ~read path text =
   let types =
     lazy
       (match package with
-      | None_here _ -> { all = Hashtbl.create 1; is_old = true }
+      | None_here _ -> Hashtbl.create 1
       | Package _ ->
           let files = match files with Some files -> files () | None when given <> None -> [] | None -> ( try Array.to_list (Sys.readdir (if folder = "" then "." else folder)) with Sys_error _ -> []) in
           let names = List.filter_map (fun name -> if Filename.check_suffix name ending && name.[0] <> '.' then Some (Filename.chop_suffix name ending) else None) files in
@@ -164,7 +156,7 @@ let load ?(keep = max_int) ?package ?files ~read path text =
     let one (name, pos) =
       if of_library name then None
       else
-        let there = List.filter (fun place -> place.file <> own) (List.rev (Hashtbl.find_all (Lazy.force types).all name)) in
+        let there = List.filter (fun place -> place.file <> own) (List.rev (Hashtbl.find_all (Lazy.force types) name)) in
         match (List.filter (fun place -> place.pub) there, there) with
         | [ place ], _ -> Some (name, place.file, pos)
         | [], [] -> None
@@ -226,13 +218,11 @@ let load ?(keep = max_int) ?package ?files ~read path text =
   in
   visit [ first ] "" path text;
   (* Said for the whole package, whether this program uses the two types or not. *)
-  let is_old text = snd (declared first path text) in
-  if (match package with Package _ -> true | None_here _ -> false) && not (is_old text) then
-    List.iter
-      (fun ((pos : pos), message) ->
-        if not (List.mem_assoc pos.file !texts) then Option.iter (fun text -> texts := (pos.file, text) :: !texts) (Result.to_option (read pos.file));
-        mistake pos message)
-      (twice (Lazy.force types));
+  List.iter
+    (fun ((pos : pos), message) ->
+      if not (List.mem_assoc pos.file !texts) then Option.iter (fun text -> texts := (pos.file, text) :: !texts) (Result.to_option (read pos.file));
+      mistake pos message)
+    (twice (Lazy.force types));
   { sources = List.rev !sources; texts = !texts; mistakes = List.rev !mistakes; types }
 
 (* The checked program or all mistakes, and the texts of the files. *)
@@ -242,7 +232,7 @@ let program ?helpers ?keep ?package ?files ?whole ?on_call ?on_dropped ?on_unuse
   let with_type (pos, message) =
     let only place = place.pub && place.only_case in
     match String.split_on_char ' ' message with
-    | [ "there"; "is"; "no"; "case"; name ] when List.exists only (Hashtbl.find_all (Lazy.force types).all name) -> (pos, Printf.sprintf "nothing here says the type of this case; write %s.%s" name name)
+    | [ "there"; "is"; "no"; "case"; name ] when List.exists only (Hashtbl.find_all (Lazy.force types) name) -> (pos, Printf.sprintf "nothing here says the type of this case; write %s.%s" name name)
     | _ -> (pos, message)
   in
   let checked = if mistakes = [] then Result.map_error (List.map with_type) (Check.program ?helpers ?whole ?on_call ?on_dropped ?on_unused ~file:path sources) else Error mistakes in

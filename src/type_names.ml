@@ -108,8 +108,8 @@ and place_of_type world ~library at name =
         need_pub other at "type" name;
         (other, name)
     | None ->
-        need_use world ~library at name;
-        (world, of_std (Option.value (imported world ~library "type" name) ~default:name))
+        need_full ~library at name;
+        (world, of_std name)
   in
   ((if library then world.library else place.program), name)
 

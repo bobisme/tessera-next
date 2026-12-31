@@ -54,6 +54,9 @@ let words_of_size size =
 type compare = Eq | Ne | Lt | Le | Gt | Ge
 type arithmetic = Add | Sub | Mul | Div | FloorDiv
 
+(* The modules of the library that are built so far. *)
+let modules = [ "cli"; "csv"; "date"; "env"; "fs"; "io"; "process"; "random"; "time" ]
+
 (* What stands in front of every file and every module of the library: self.report.total, std.fs.readText. Nothing else is called like that. *)
 let is_root name = name = "self" || name = "std"
 let in_root name = String.starts_with ~prefix:"self." name || String.starts_with ~prefix:"std." name

@@ -78,7 +78,7 @@ let others check =
 
 (* ---- with git, in several files: two stories, which run at the same time ---- *)
 
-let main_text = "use self.kinds (Kind)\nisIn(k: Kind) → Bool ← k = Kind.In\n\ntest isIn\n  \"in\": Kind.In ⇒ true\n"
+let main_text = "isIn(k: Kind) → Bool ← k = Kind.In\n\ntest isIn\n  \"in\": Kind.In ⇒ true\n"
 let list of_file = Printf.sprintf "Lost is new in Kind. These places compile, but do not name it:\n  `= Kind.In` is false for it: %s isIn\n(code 0)" of_file
 
 (* A folder with these two files. *)
@@ -104,8 +104,8 @@ let command_test (tessera : tessera) _ cache =
   git [ "add"; "." ];
   git [ "commit"; "-qm"; "a" ];
   write "kinds.tes" "# more\npub type Kind ← In | Out | Lost\n";
-  tessera [ "test"; main ] ~wanted:("0 tests run, 0 failed; 1 unchanged since they passed\n" ^ list "main.tes:2");
-  tessera [ "test"; main; "--all" ] ~wanted:("1 tests run, 0 failed\n" ^ list "main.tes:2");
+  tessera [ "test"; main ] ~wanted:("0 tests run, 0 failed; 1 unchanged since they passed\n" ^ list "main.tes:1");
+  tessera [ "test"; main; "--all" ] ~wanted:("1 tests run, 0 failed\n" ^ list "main.tes:1");
   (* What git says makes no sense: the tests count all the same. *)
   let path = Sys.getenv "PATH" and fake = file "fake" in
   Build.make_folder fake;
@@ -125,18 +125,17 @@ let command_places (tessera : tessera) _ cache =
   git [ "add"; "." ];
   git [ "commit"; "-qm"; "a" ];
   write "kinds.tes" "# more\npub type Kind ← In | Out | Lost\n";
-  tessera [ "places"; main ] ~wanted:(list "main.tes:2");
+  tessera [ "places"; main ] ~wanted:(list "main.tes:1");
   (* The type goes to another file, which git does not know. *)
   Sys.remove (file "kinds.tes");
   write "parts.tes" "pub type Kind ← In | Out | Lost\n";
-  write "main.tes" (Str.replace_first (Str.regexp_string "kinds") "parts" main_text);
-  tessera [ "places"; main ] ~wanted:(list "main.tes:2");
+  tessera [ "places"; main ] ~wanted:(list "main.tes:1");
   git [ "add"; "." ];
   git [ "commit"; "-qm"; "b" ];
   tessera [ "places"; main ] ~wanted:"(code 0)";
-  tessera [ "places"; main; "HEAD~1" ] ~wanted:(list "main.tes:2");
+  tessera [ "places"; main; "HEAD~1" ] ~wanted:(list "main.tes:1");
   tessera [ "places"; main; "nowhere" ] ~wanted:"git cannot compare with nowhere: fatal: bad revision 'nowhere'\n(code 1)";
   (* Another program in this folder has a type with the same name. *)
   write "alone.tes" "type Kind ← In | Out | Lost | Found\nisIn(k: Kind) → Bool ← k = Kind.In\n";
-  write "parts.tes" "pub type Kind ← In | Out | Lost | Gone\n";
+  write "parts.tes" "type Kind ← In | Out | Lost | Gone\n";
   tessera [ "places"; file "alone.tes" ] ~wanted:"(code 0)"

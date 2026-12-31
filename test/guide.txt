@@ -209,10 +209,6 @@ test "as shown"
 …
 -- good
 
-== the modules
-…
--- good
-
 == what the compiler knows about lengths
 both(a: Array I64 [n], b: Array I64 [n]) → I64 ← sum(a × b)
 
@@ -450,7 +446,7 @@ matches(word: String, file: String) → Result (Array String) std.process.Error
     Ok(text) → Ok(lines(text))
     Err(Exited(out)) if out.code = 1 → Ok([])    # grep: nothing found
     Err(why) → Err(why)
--- 7:7: there is no filter for Stream String process.Error, only for Array, Option
+-- 7:7: there is no filter for Stream String std.process.Error, only for Array, Option
 12:11: there is no std.process.command, or it is not built yet
 13:13: there is no std.process.runCommand, or it is not built yet
 

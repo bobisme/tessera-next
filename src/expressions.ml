@@ -111,10 +111,10 @@ and plain_expr env want (e : expr) : T.expr =
           expect e.pos want value.ty;
           { value with pos = e.pos }
       | None -> as_value env want e.pos (module_function env e.pos m name))
-  | Field ({ e = Name m; pos }, _) when m <> "_" && is_nothing env m ->
+  | Field ({ e = Name m; pos }, name) when m <> "_" && is_nothing env m ->
       if m = "math" then (
         error pos "there is no module math; functions such as sin, exp and ln need no module: sin(x). π is F64.pi");
-      error pos "there is no value %s; if it is a file of your own, write 'use self.%s' at the top" m m
+      error pos "there is no value %s; for a file of your own write self.%s.%s" m m name
   | Field (value, name) -> field env want e value name
   | Part (value, i) -> (
       let value = expr env (fresh ()) value in
@@ -363,8 +363,7 @@ and with_gap env want (e : expr) f arguments =
     | ty -> error e.pos "a call with a gap is a function that waits for a value, and here stands a value of type %s" (show ty)
   in
   (match (f.e, arguments) with
-  | Name name, first :: _ when is_gap first && is_unknown item && (not (is_function_local env name)) && own_function env name = None
-      && imported env.world ~library:env.in_library "function" name = None -> (
+  | Name name, first :: _ when is_gap first && is_unknown item && (not (is_function_local env name)) && own_function env name = None -> (
       (* max(_, 1) is no Array.max, which takes one argument. *)
       let takes_all kind = match library_function env (kind ^ "." ^ name) with Some f -> List.length f.ptypes = List.length arguments | None -> true in
       match List.filter takes_all (types_with env name) with

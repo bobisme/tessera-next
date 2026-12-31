@@ -23,7 +23,7 @@ BOTH = "TESSERA_COMPARE_CHECKERS" in os.environ
 
 def usual(f, used):
     """About 200 lines: records, functions below them, cases, constants, calls into other files."""
-    text = "".join(f"use self.file{g}\n" for g in sorted(set(used)))
+    text = ""
     for u in range(UNITS):
         text += f"""
 pub type T{f}x{u} ← ⟨name: String, count: I64, parts: Array I64⟩
@@ -46,17 +46,16 @@ pub pick{u}(k: K{f}x{u}, n: I64) → I64 ← match k
         if used:
             g = used[u % len(used)]
             text += f"""
-far{u}(x: file{g}.T{g}x{u}, n: I64) → I64 ←
-  y: file{g}.T{g}x{u} ← ⟨..x, count: n + file{g}.limit{u}⟩
-  file{g}.total{u}(y, 2) + x.count + weight(y)
+far{u}(x: T{g}x{u}, n: I64) → I64 ←
+  y: T{g}x{u} ← ⟨..x, count: n + self.file{g}.limit{u}⟩
+  self.file{g}.total{u}(y, 2) + x.count + weight(y)
 """
     return text
 
 
 def small(f, last):
     """Little in each file, but types: a walk through all of them for each file shows only if there are many files (bn-1uwq)."""
-    uses = "".join(f"use self.file{g}\n" for g in range(last)) if f == last else ""
-    return uses + "".join(f"pub type T{f}x{u} ← ⟨n: I64⟩\n" for u in range(UNITS)) + f"pub f(n: I64) → I64 ← n + {f}\n"
+    return "".join(f"pub type T{f}x{u} ← ⟨n: I64⟩\n" for u in range(UNITS)) + f"pub f(n: I64) → I64 ← n + {f}\n"
 
 
 def before(f):
@@ -65,13 +64,13 @@ def before(f):
 
 def one_for_all(f, last):
     if f == last:
-        return "".join(f"use self.file{g}\n" for g in range(1, last)) + usual(f, [0])
+        return usual(f, [0])
     return usual(f, [0] if f else [])
 
 
 def one_name(f, last):
     """`weight` stands below each type, and is a function of each file too."""
-    text = "".join(f"use self.file{g}\n" for g in before(f))
+    text = ""
     for u in range(UNITS):
         text += f"pub type T{f}x{u} ← ⟨a{f}x{u}: I64⟩\n  pub weight(x: T{f}x{u}) → I64 ← x.a{f}x{u}\n\nuse{u}(n: I64) → I64 ← weight(n)\n"
     return text + "pub weight(n: I64) → I64 ← n + 1\n"
@@ -81,31 +80,28 @@ def records(f, last, field="a", named=True):
     """The last file has records with or without the name of a type in front, and can name those of all others."""
     if f < last:
         return "".join(f"pub type T{f}x{u} ← ⟨a{f}x{u}: I64⟩\n" for u in range(UNITS))
-    uses = "".join(f"use self.file{g}\n" for g in range(last))
-    return uses + "".join(f"r{i}() → I64\n  ←\n  r ← {f'file{i}.T{i}x1' if named else ''}⟨{field}{i}x1: {i}⟩\n  r.{field}{i}x1\n" for i in range(last))
+    return "".join(f"r{i}() → I64\n  ←\n  r ← {f'T{i}x1' if named else ''}⟨{field}{i}x1: {i}⟩\n  r.{field}{i}x1\n" for i in range(last))
 
 
 def misspelled(f, last):
     """The same with records that come close to one type, and have two fields in common with all others."""
     if f < last:
         return "".join(f"pub type T{f}x{u} ← ⟨name{f}x{u}: I64, price: I64, at: I64, by: I64⟩\n" for u in range(UNITS))
-    uses = "".join(f"use self.file{g}\n" for g in range(last))
-    return uses + "".join(f"r{i}() → String ← toJson(⟨name{i}x1: 1, pirce: 2, at: 3, by: 4⟩)\n" for i in range(last))
+    return "".join(f"r{i}() → String ← toJson(⟨name{i}x1: 1, pirce: 2, at: 3, by: 4⟩)\n" for i in range(last))
 
 
 def by_name(f, last):
-    """Each file imports 100 names from the first one."""
+    """Each file calls 100 functions of the first one."""
     if f == 0:
         return "".join(f"pub f{u}(n: I64) → I64 ← n + {u}\n" for u in range(100))
-    uses = "".join(f"use self.file{g}\n" for g in range(1, last)) if f == last else ""
-    return uses + f"use self.file0 ({', '.join(f'f{u}' for u in range(100))})\n" + "".join(f"g{u}(n: I64) → I64 ← f{u}(n)\n" for u in range(20))
+    return "".join(f"g{u}(n: I64) → I64 ← self.file0.f{u}(n)\n" for u in range(100))
 
 
 def lambdas(f, last):
     """Functions without a name, in others, before the argument that says their types, and local functions."""
-    text = "".join(f"use self.file{g}\n" for g in before(f)) + "type Row ← ⟨name: String, count: I64⟩\ncontains(row: Row, n: I64) → Bool ← row.count = n\n"
+    text = "type Row ← ⟨name: String, count: I64⟩\ncontains(row: Row, n: I64) → Bool ← row.count = n\n"
     for u in range(UNITS):
-        there = f"file{f - 1}.sums{u}(xs)" if f else "1"
+        there = f"self.file{f - 1}.sums{u}(xs)" if f else "1"
         text += f"""
 pub sums{u}(xs: Array I64) → I64 ←
   ys ← map(xs, x ↦ x + {u})
@@ -129,9 +125,9 @@ short{u}(rows: Array Row) → I64 ←
 
 def promises(f, last):
     """Conditions, names in results, and a line for each case."""
-    text = "".join(f"use self.file{g}\n" for g in before(f)) + "type Problem ← Low(I64) | High(I64)\nmost ← 100\n"
+    text = "type Problem ← Low(I64) | High(I64)\nmost ← 100\n"
     for u in range(UNITS):
-        there = f"file{f - 1}.left{u}(n, 0)" if f else "Ok(n)"
+        there = f"self.file{f - 1}.left{u}(n, 0)" if f else "Ok(n)"
         text += f"""
 pub left{u}(stock: I64, count: I64) → Result (left: I64) String
   requires 0 ≤ stock ∧ stock < most + {u}
@@ -156,9 +152,9 @@ place{u}(xs: Array I64, n: I64) → Result (at: I64, seen: Array I64) Problem
 
 def properties(f, last):
     """Each draws a value of a type with up to 25 others inside of each other. More than 100 are refused."""
-    text = f"use self.file{f - 1}\n" if f else ""
+    text = ""
     for u in range(UNITS):
-        inner = f", a: file{f - 1}.T{f - 1}x{u}, b: Option file{f - 1}.T{f - 1}x{u}" if f % 25 else ""
+        inner = f", a: T{f - 1}x{u}, b: Option T{f - 1}x{u}" if f % 25 else ""
         text += f"""pub type T{f}x{u} ← ⟨n: I64{inner}⟩
 property "p{u}"
   for x: T{f}x{u}, n: I64
@@ -169,10 +165,10 @@ property "p{u}"
 
 def effects(f, last):
     """One chain of calls through all files, a circle in each, and one function that all of them use."""
-    text = "use std.io\nuse self.file0\n" + (f"use self.file{f - 1}\n" if f > 1 else "") if f else "use std.io\npub say(s: String) → Result Unit IOError\n  uses stdout\n  ← io.print(s)\n"
-    say = "file0.say" if f else "say"
+    text = "" if f else "pub say(s: String) → Result Unit IOError\n  uses stdout\n  ← std.io.print(s)\n"
+    say = "self.file0.say" if f else "say"
     for u in range(UNITS):
-        there = f"g{u - 1}" if u else f"file{f - 1}.g{UNITS - 1}" if f else "say"
+        there = f"g{u - 1}" if u else f"self.file{f - 1}.g{UNITS - 1}" if f else "say"
         text += f"""
 pub g{u}(s: String) → Result Unit IOError
   uses stdout
@@ -187,7 +183,7 @@ pub g{u}(s: String) → Result Unit IOError
 
 def json(f, last):
     """Records with the one before them in two fields, written and read, one with a toJson of its own, and cases with words."""
-    text = f"use self.file{f - 1}\n" if f else ""
+    text = ""
     for u in range(UNITS):
         inside = f"a: R{f}x{u - 1}, b: Array R{f}x{u - 1}" if u else "a: I64, b: Array String"
         text += f"""
@@ -203,12 +199,12 @@ pub type Own{f} ← Own{f}(I64)
   fromJson(text: String) → Result Own{f} JsonError ← map(I64.fromJson(text), Own{f})
 pub both(x: Own{f}) → String ← toJson([x])
 """
-    return text + (f"other(text: String) → Bool ← isOk(file{f - 1}.r1(text)) ∧ isOk(file{f - 1}.Own{f - 1}.fromJson(text))\n" if f else "")
+    return text + (f"other(text: String) → Bool ← isOk(self.file{f - 1}.r1(text)) ∧ isOk(Own{f - 1}.fromJson(text))\n" if f else "")
 
 
 def arrays(f, last):
     """Whole arrays and matrices, a type with lines for its operators, one of them for a whole array, and calls inside of each other beside it."""
-    text = f"use self.file{f - 1}\n" if f else ""
+    text = ""
     for u in range(UNITS):
         nested = "grid"
         for _ in range(8):
@@ -223,12 +219,12 @@ pub a{u}(xs: Array F64, ys: Array F64) → F64 ← sum((2 × xs + ys - 1)² ÷ (
 pub m{u}(g: Array (Array F64), xs: Array F64) → Array F64 ← -(g @ g) @ xs + [1, {u}]
 pub q{u}(ps: Array P{f}x{u}, p: P{f}x{u}) → Array P{f}x{u} ← ps + p + ps
 """
-    return text + (f"other(xs: Array F64) → Array F64 ← file{f - 1}.m1([xs, xs], xs × 2) - file{f - 1}.a2(xs, xs)\n" if f else "")
+    return text + (f"other(xs: Array F64) → Array F64 ← self.file{f - 1}.m1([xs, xs], xs × 2) - self.file{f - 1}.a2(xs, xs)\n" if f else "")
 
 
 def constants(f, last):
     """Each reads one of the file before it."""
-    text = f"use self.file{f - 1}\npub c ← file{f - 1}.c + 1\n" if f else "pub c ← 1\n"
+    text = f"pub c ← self.file{f - 1}.c + 1\n" if f else "pub c ← 1\n"
     return text + "".join(f"pub d{u} ← c + {u}\nh{u}(n: I64) → I64 ← n + d{u} + c\n" for u in range(UNITS))
 
 

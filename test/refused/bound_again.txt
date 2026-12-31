@@ -73,16 +73,15 @@ f(n: I64, c: Bool) → I64 ←
 -- 6:9: n has its old value here; the new one from line 3 is only known in that block. Hand it on, or give it another name
 
 == the same behind a line without a value
-use std.io
 f(n: I64, c: Bool) → Result I64 IOError
   uses stdout
   ←
   if c then
     n ← n + 1
-    io.print(f"{n}")?
+    std.io.print(f"{n}")?
   else ()
   Ok(n)
--- 9:6: n has its old value here; the new one from line 6 is only known in that block. Hand it on, or give it another name
+-- 8:6: n has its old value here; the new one from line 5 is only known in that block. Hand it on, or give it another name
 
 == a constant
 limit ← 5

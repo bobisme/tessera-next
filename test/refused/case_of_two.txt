@@ -43,35 +43,28 @@ good(c: Cents) → (I64, I64) ← (tell(same(Cents.Cents(1))), tell([Cents(1), c
 -- 9:23: Cents could be Money.Cents, for the tell of your own, or Cents.Cents; write one of them
 -- 10:31: Cents could be Money.Cents, for the tell of your own, or Cents.Cents; write one of them
 
-== an opaque type of another file is no question, and else the message has the name that this file writes
-use self.a
+== an opaque type of another file is no question, another one is
 type Cents ← Cents(I64)
   tell(_: Cents) → I64 ← 5
   show(_: Cents) → I64 ← 6
-type Coin ← X | Y
-tell(_: a.Money) → I64 ← 77
-show(_: a.Coin) → I64 ← 78
-good() → (I64, I64) ← (tell(Cents(1)), tell(a.mk(1)))
+tell(_: Money) → I64 ← 77
+show(_: Coin) → I64 ← 78
+good() → (I64, I64) ← (tell(Cents(1)), tell(self.a.mk(1)))
 b() → I64 ← show(Cents(1))
 === a.tes
 pub opaque type Money ← Cents(I64) | Euro(I64)
 pub mk(n: I64) → Money ← Money.Euro(n)
 pub type Coin ← Cents(I64) | Gold
--- 9:18: Cents could be a.Coin.Cents, for the show of your own, or Cents.Cents; write one of them
+-- 7:18: Cents could be Coin.Cents, for the show of your own, or Cents.Cents; write one of them
 
-== one's own function comes from another file, and its type has no name here
-use self.a (tell)
+== the name in full says which function it is, and so which type the case has
 type Cents ← Cents(I64)
   tell(_: Cents) → I64 ← 5
-same(x: a) → a ← x
-f() → I64 ← tell(Cents(1))
-g() → I64 ← tell(same(Cents(1)))
-good() → (I64, I64) ← (tell(self.a.Money.Cents(1)), tell(Cents.Cents(1)))
+f() → I64 ← self.a.tell(Cents(1)) + tell(Cents(2))
 === a.tes
 pub type Money ← Cents(I64) | Euro(I64)
 pub tell(_: Money) → I64 ← 77
--- 5:18: Cents could be self.a.Money.Cents, for the tell of your own, or Cents.Cents; write one of them
--- 6:23: Cents could be self.a.Money.Cents, for the tell of your own, or Cents.Cents; write one of them
+-- good
 
 == only the type that one's own function takes is advice
 type Cents ← Cents(I64)

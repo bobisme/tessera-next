@@ -70,11 +70,6 @@ src/definitions.ml
 --           one_meaning env name pos ~instead:another_name ~other:(own_name name);
 ++
 
-== a name behind use takes the calls of one below a type
-src/definitions.ml
---         if not (is_upper_name name) then
-++         if is_upper_name name then
-
 == a constant that holds a function is not called by its name
 src/calls.ml
 -- (is_function_local env name || is_function_constant env name) -> (

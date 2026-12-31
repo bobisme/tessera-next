@@ -20,20 +20,18 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILT = f"{ROOT}/_build/default"
 os.environ["TESSERA_BACKEND"] = f"{ROOT}/backend/target/release"
 
-READER = '''use std.date (Date)
-type Level ← Low as "low" < Middle < High as "hi\\"gh é"
+READER = '''type Level ← Low as "low" < Middle < High as "hi\\"gh é"
 type Shape ← Empty | Circle(F64) | Rect(F64, I64) | Deep(Shape)
 type Meters ← Meters(F64)
 type All ← ⟨n: I64, x: F64, s: String, flag: Bool ← true, level: Level ← Level.Middle, shape: Shape, far: Meters, pair: (I64, String),
-  dict: Dict String (Option I64), items: Array All ← [], day: Date, one: Rune, "content-type": Option String, set: Set I64 ← Set.from([])⟩
+  dict: Dict String (Option I64), items: Array All ← [], day: std.date.Date, one: Rune, "content-type": Option String, set: Set I64 ← Set.from([])⟩
 main(input: String) → String ← join(map(split(input, "\\u0000"), text ↦ f"{line(All.fromJson(text))}\\n{line(All.fromJsonStrict(text))}"), "\\n")
 line(read: Result All JsonError) → String ← match read
   Ok(value) → f"ok {toJson(value)}"
   Err(why) → if f"{why}" = "" then "no words" else "error"
 '''.replace("\\u0000", "\\0")
 
-DAYS = '''use std.date (Date)
-main(input: String) → String ← join(map(lines(input), l ↦ match Date.parse(l)
+DAYS = '''main(input: String) → String ← join(map(lines(input), l ↦ match std.date.Date.parse(l)
   Ok(d) → f"{d} {toDays(d)} {weekday(d)} {addDays(d, 1)} {addDays(d, -400)} {d.day}"
   Err(why) → f"{why}"), "\\n")
 '''

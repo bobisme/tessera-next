@@ -1,6 +1,4 @@
 # Every kind of node, for the parser in Tessera. It is only parsed, never checked: most of it means nothing.
-use std.fs
-pub use self.report (Row, total)
 pub type Row ← ⟨name: String, parts: Array (Option a) ← [], f: (I64, a) → Bool ← x ↦ true⟩
 type Header ← ⟨"content-type": String ← "a", size: I64⟩
 type State ← | Open as "open" | Done(I64, (String, a)) | Shut

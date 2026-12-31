@@ -31,7 +31,7 @@ pub total(n: I64) → I64 ← n
 -- 1:19: there is no value nothing in lib.tes
 -- 2:19: hidden has no pub in lib.tes, so other files cannot use it
 -- 3:13: limit has no pub in lib.tes, so other files cannot use it
--- 4:19: nothing here says the type of this case; write self.lib.Shape.Dot
+-- 4:19: nothing here says the type of this case; write Shape.Dot
 -- 5:30: this does not cover every case, such as Line(_)
 -- 7:19: there is no function total; write self.lib.total
 
@@ -40,7 +40,7 @@ f() → I64 ← ⟨a: 1⟩.a
 g(n: self.lib.Row) → I64 ← 1
 === lib.tes
 pub type Row ← ⟨a: I64⟩
--- 1:13: no record type that this file can name has just these fields; write 'use self.lib (Row)', and Row in front of the record
+-- 1:13: no record type of this file has just these fields; write Row⟨a: …⟩
 
 == a file that is not there
 f(n: I64) → I64 ← self.nofile.total(n)
@@ -93,3 +93,20 @@ f() → I64 ← self.report
   # here
   .total(1)
 -- 1:13: self stands only in front of a file of your own and a name in it, as in self.report.total, so nothing else has this name
+
+== also if this file names the type somewhere: a record goes by its type alone
+f(r: Row) → I64 ← ⟨a: 1⟩.a
+=== lib.tes
+pub type Row ← ⟨a: I64⟩
+-- 1:19: no record type of this file has just these fields; write Row⟨a: …⟩
+
+== what stands below a type of another file, with and without the name of that file in front
+a ← self.lib.Meters.from(3)
+b ← Meters.from(3)
+c ← Score.make(⟨points: 1, most: 2⟩)
+d ← self.lib.Score.make(⟨points: 1, most: 2⟩)
+=== lib.tes
+pub type Meters ← I64[0..=9]
+pub type Score ← ⟨points: I64, most: I64⟩
+  requires points ≤ most
+-- good

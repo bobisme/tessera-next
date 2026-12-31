@@ -201,11 +201,6 @@ i(xs: Array F64) → F64 ← xs → log
 -- 10:40: there is no log, since languages disagree about its base; write ln(x) for the base e, log2(x) or log10(x)
 -- 11:31: there is no log, since languages disagree about its base; write ln(x) for the base e, log2(x) or log10(x)
 
-== the module math
-use std.math
-f(x: F64) → F64 ← x
--- 1:1: there is no module std.math; functions such as sin, exp and ln need no module: sin(x). π is F64.pi
-
 == one's own okIf, log, pi and math
 okIf(test: Bool, bad: String) → Result Unit String ← if test then Ok(()) else Err(bad)
 log(x: F64) → F64 ← x
@@ -245,7 +240,7 @@ b(xs: Array I64) → Array I64
   _ ← std.io.print("x")
   x) × 2
 -- 2:3: nobody uses this y; leave it out, or write _ ← …
--- 6:7: io.print uses stdout, so b does too; its signature needs 'uses stdout'
+-- 6:7: std.io.print uses stdout, so b does too; its signature needs 'uses stdout'
 
 == calls inside of each other beside a type with a line for a whole array: each is looked at once, else 24 of them would never end
 type P ← P(F64)

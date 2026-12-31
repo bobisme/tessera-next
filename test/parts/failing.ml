@@ -13,7 +13,7 @@ let failing ~small =
    FAILED \"the same constant\"\n  stopped: line 27: index 1 is out of bounds, the length is 1\n\
    FAILED \"it stops for some values\"\n  stopped: line 41: division by zero\n" ^ drawn ("  with word = \"\"\n  with zero = true\n", "") ^ "\
    FAILED double \"it stops\"\n  stopped: line 3: 4611686018427387904 × 2 does not fit into 64 bits\n\
-   FAILED \"cases\"\n  line 54: this does not hold: (State.Held([Size.Small]), \"open\", [must(Date.parse(\"2024-02-29\"))]) = (State.Open, \"open\", [])\n\
+   FAILED \"cases\"\n  line 54: this does not hold: (State.Held([Size.Small]), \"open\", [must(std.date.Date.parse(\"2024-02-29\"))]) = (State.Open, \"open\", [])\n\
    FAILED \"one of several errors, and a type with its only case\"\n  line 58: this does not hold: (Err(IOError.NotFound), Some(Price(3))) = (Ok(None), None)\n\
    FAILED double, line 64: 3\n  got 6, expected 7\nFAILED double, line 65: length(\"" ^ String.concat "" (List.init 72 (fun _ -> "é")) ^ "…\n  got 180, expected 0\n\
    FAILED nothing, line 68\n  got 4, expected 5\n\

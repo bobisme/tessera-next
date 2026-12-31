@@ -1,0 +1,41 @@
+== a line with use is a mistake with another message
+src/parser.ml
+--   | LOWER "use", LOWER _ -> advance p; no_use p ~pub at
+++   | LOWER "use", LOWER _ -> ignore no_use; error at "a mistake"
+
+== the hint for an old use says a type with its file in front
+src/parser.ml
+--   let instead name = if is_own && is_type name then name else full ^ "." ^ name in
+++   let instead name = if is_own && is_type name && full = "" then name else full ^ "." ^ name in
+
+== nobody hears who gives an opaque type that stands alone
+src/scope.ml
+--     | Some other, _ | None, Some other -> Hash
+++     | None, Some other when other.file = "" -> found
+++     | None, Some _ -> found
+++     | Some other, _ -> Hash
+
+== a module of the library has no std in a type that is shown
+src/types.ml
+--   | Con (name, []) -> if exact then name else in_std (plain name)
+++   | Con (name, []) -> if exact then name else plain name
+
+== a function of another file has no self in a message
+src/scope.ml
+--     | _ -> in_full id
+++     | _ -> with_file id
+
+== a date in a failed test cannot be copied into one
+src/typed.ml
+-- Some (Printf.sprintf "must(%s.parse(\"" (in_std name), "\"))")
+++ Some (Printf.sprintf "must(%s.parse(\"" name, "\"))")
+
+== an old use names a module that is not there
+src/parser.ml
+--   | _ :: m :: _ when not (is_own || List.mem m modules) ->
+++   | _ :: m :: _ when m = "" && not (is_own || List.mem m modules) ->
+
+== several kinds of errors have no std in front
+src/types.ml
+--   if String.starts_with ~prefix:"(" name then
+++   if String.starts_with ~prefix:"((" name then
