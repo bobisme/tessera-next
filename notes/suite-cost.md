@@ -4,73 +4,73 @@
 
 Line: 54.0 G
 
-In all: 54.33 G
+In all: 54.31 G
 
 | Part | Millions of instructions |
 |---|---:|
-| good | 12889 |
-| command | 4420 |
-| compiler | 3052 |
-| stops | 2607 |
-| planted | 2216 |
-| comparing | 2066 |
-| programs that the command starts | 2000 |
-| refused | 1687 |
-| own_names | 1635 |
-| other_programs | 1456 |
-| linkcheck | 1231 |
-| promising | 1177 |
-| tasks | 1080 |
-| site | 996 |
-| outside | 994 |
-| hinted | 954 |
-| foldiff | 863 |
-| several_files | 840 |
-| kept_tests | 816 |
-| brackets | 785 |
-| checker | 784 |
-| endless | 769 |
-| code_size | 655 |
-| sales | 582 |
+| good | 12972 |
+| command | 4461 |
+| compiler | 3077 |
+| stops | 2587 |
+| planted | 2226 |
+| programs that the command starts | 2031 |
+| comparing | 2030 |
+| refused | 1617 |
+| own_names | 1592 |
+| other_programs | 1461 |
+| linkcheck | 1230 |
+| promising | 1145 |
+| tasks | 1082 |
+| outside | 1051 |
+| site | 1010 |
+| hinted | 933 |
+| foldiff | 861 |
+| several_files | 838 |
+| brackets | 799 |
+| kept_tests | 789 |
+| checker | 761 |
+| endless | 740 |
+| code_size | 695 |
+| sales | 576 |
 | printing | 562 |
 | tstat | 561 |
-| markdown | 504 |
-| copies | 479 |
-| showing | 452 |
-| tickets | 451 |
-| query | 443 |
-| reached | 368 |
-| hotspots | 326 |
-| machine_code | 318 |
-| smaller_values | 256 |
-| money | 237 |
-| guide | 215 |
-| numbers | 210 |
-| using_packages | 203 |
-| fixes | 163 |
-| other_words | 162 |
-| same_program | 160 |
+| markdown | 502 |
+| copies | 478 |
+| tickets | 456 |
+| showing | 447 |
+| query | 433 |
+| reached | 354 |
+| hotspots | 327 |
+| machine_code | 317 |
+| smaller_values | 248 |
+| money | 238 |
+| numbers | 214 |
+| guide | 210 |
+| using_packages | 201 |
+| same_program | 166 |
+| fixes | 161 |
+| other_words | 159 |
 | failing | 155 |
 | stock | 145 |
-| library again | 142 |
-| library_shown | 125 |
+| library again | 141 |
+| library_shown | 123 |
 | dice | 122 |
-| broken_promises | 102 |
-| clock | 98 |
+| plans | 103 |
+| broken_promises | 101 |
+| clock | 97 |
 | before the tests | 95 |
 | hash_tables | 95 |
-| plans | 92 |
-| birds | 86 |
+| birds | 85 |
 | collect | 78 |
-| kept_answers | 76 |
-| repairs | 58 |
+| kept_answers | 75 |
+| repairs | 57 |
 | same_code | 48 |
 | scores | 42 |
 | checking the library | 40 |
-| advice | 39 |
-| ways | 28 |
+| advice | 38 |
+| ways | 27 |
 | limits | 18 |
-| lost | 15 |
-| starting the parts | 5 |
+| lost | 18 |
+| starting the parts | 6 |
 | same_tests | 3 |
 | manifests | 2 |

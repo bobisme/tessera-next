@@ -1,17 +1,17 @@
 == what is gone without a mark: a step in a lost piece counts as one that stays, so it may also stand there twice
 src/lost.ml
---     else if c.stays + c.lost > c.before +
-++     else if c.stays > c.before +
+--     else if c.stays + c.lost > c.before + more +
+++     else if c.stays > c.before + more +
 
 == what is gone without a mark: nobody looks into lost pieces
 src/lost.ml
---         List.iter (walk ~in_lost:true ~in_plan:false lost) gone.lost;
-++         if in_lost && not in_lost then List.iter (walk ~in_lost:true ~in_plan:false lost) gone.lost;
+--         let pieces = List.map (walk ~in_lost:true ~in_plan:true lost) gone.lost in
+++         let pieces = if in_lost && not in_lost then List.map (walk ~in_lost:true ~in_plan:true lost) gone.lost else [] in
 
 == what is gone without a mark: a new stop that says that a pattern is known to fit may stand anywhere
 src/lost.ml
---     if c.stays + c.lost + c.marked < c.before then
-++     if c.step = Stops no_test then None else if c.stays + c.lost + c.marked < c.before then
+--     if c.stays + c.lost + c.marked < c.before + more then
+++     if c.step = Stops no_test then None else if c.stays + c.lost + c.marked < c.before + more then
 
 == what is gone without a mark: two calls of a function are one step, wherever they stand
 src/lost.ml
@@ -64,3 +64,28 @@ src/planned.ml
 src/lost.ml
 --   | Some c -> branches.lost <- branches.lost + min !perhaps
 ++   | Some c -> branches.lost <- branches.lost + min (0 * !perhaps)
+
+== what is gone without a mark: a call may stand in both arms, whatever comes in front of it there
+src/lost.ml
+--   let behind first next = if first == nothing then next else first in
+++   let behind first next = if next != nothing && next != other then next else if first == nothing then next else first in
+
+== what is gone without a mark: for a call in both arms nobody asks for the test
+src/lost.ml
+--     if c.stays + c.lost + c.marked < c.before + more then
+++     if c.stays + c.lost + c.marked < c.before then
+
+== what is gone without a mark: a call may stand there as often as it likes if it stands in both arms once
+src/lost.ml
+-- (if c.step = Branches then !makers else max 0 c.pairs) then
+++ (if c.step = Branches then !makers else if c.pairs > 0 then 99 else 0) then
+
+== a test that was there already is a reason for one more call
+src/lost.ml
+--         if a != nothing && a != other then a.pairs <- (if in_plan then a.pairs + 1 else a.pairs - 1);
+++         if a != nothing && a != other then a.pairs <- (if in_plan then a.pairs + 1 else a.pairs);
+
+== a new test that makes an object is refused if its answer is known
+src/lost.ml
+--           | Yes -> lost branches; if List.for_all only_makes gone.lost && only_makes rest then incr makers
+++           | Yes -> lost branches

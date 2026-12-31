@@ -1,0 +1,12 @@
+# The first test of this kind in nested_cases.tes again, in a program that is as small as this: here src/flat.ml has everything in words after one round, and no later one
+# makes an object of what was forgotten.
+onlyOk(n: I64) → Result (I64, I64) (I64, String) ← if n > 1000 then onlyOk(n - 1000) else Ok((n, n + 1))
+
+test "a part that nobody makes and nobody looks at"
+  first ← match onlyOk(3)
+    Ok((a, b)) → a + b
+    Err((x, _)) → x
+  byOk: Array (I64 → Result (I64, I64) (I64, String)) ← [n ↦ onlyOk(n), n ↦ onlyOk(n + 1)]
+  assert first = 7 ∧ map(byOk, f ↦ (match f(1005)
+    Ok((a, b)) → a + b
+    Err((x, _)) → x)) = [11, 13]

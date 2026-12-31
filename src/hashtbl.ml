@@ -66,7 +66,8 @@ let grow t =
 
 let[@inline] place t hash = hash land (Array.length t.cells - 1)
 let equal key other = match same_text key other with 2 -> compare key other = 0 | same -> same = 1
-let[@inline] same key hash other its_hash = key == other || (hash = its_hash && equal key other)
+(* Without `int` here the hashes were compared in general, through a call of C: 3 % of a build. *)
+let[@inline] same key (hash : int) other its_hash = key == other || (hash = its_hash && equal key other)
 
 let rec cell key hash = function
   | Empty -> Empty

@@ -131,7 +131,34 @@ let branches () =
   let words plan = Many ([ 2; 3 ], call "half", plan) in
   good "a value in words that has to be an object" (call "half") (words packs);
   bad "a new test for something else" [ "an if"; doubled ] (call "half") (words was);
-  bad "two new ones" [ "an if"; doubled ] (call "half") (Let (9, words was, packs))
+  bad "two new ones" [ "an if"; doubled ] (call "half") (Let (9, words was, packs));
+  good "a new test whose answer is known" (call "half") (words (marked ~because:(Is { value = Var 2; found = 1L }) [ Plain 0 ] (Object (true, [ one; Var 3 ], nowhere))))
+
+(* Whoever hands over the words of an object does it behind the test of its case. *)
+let both_arms () =
+  let test a b = If (Op (IEqual, [ Var 1; Int 1L ]), a, b) in
+  let layout = { size = 2; refs = [| false; true |]; always = false; case = 1 } in
+  let g = call "g" and read = Part (Var 1, 1, layout) and is = Is { value = Var 1; found = 1L } in
+  let chain = test (behind [ read ] g) (test (Drop (1, g)) g) in
+  good "a call behind the test of each case" g chain;
+  good "and what is done with its result" (behind [ g; call "h" ] zero) (behind [ chain; call "h" ] zero);
+  good "one case is known by then" g (test (behind [ read ] g) (marked ~because:is [ g ] g));
+  good "one that cannot be is a read that nobody comes to" g (test (marked ~because:(Is_not { value = Var 1; asked = 1L; found = 2L }) [ behind [ read ] g ] never) g);
+  good "the words come out of the test" g (Many ([ 2; 3 ], test (behind [ read ] (Words [ Int 1L; Var 9 ])) (Words [ zero; zero ]), g));
+  bad "it stands there twice in an arm" [ "the call of g"; doubled ] g (test (behind [ g ] g) g);
+  let makes = test (Object (true, [ Int 1L; zero ], nowhere)) (Plain 0) in
+  good "a test that was there, with the call in both arms" (behind [ test g g ] zero) (behind [ test g g; makes ] zero);
+  good "and one more in one of them" (test g g) (test g (test g g));
+  bad "that one is no reason for one more" [ "the call of g"; doubled ] (behind [ test g g ] zero) (behind [ test g (behind [ g ] g); makes ] zero);
+  bad "nor if it went with a mark" [ "the call of g"; doubled ] (behind [ test g g ] zero) (behind [ marked ~because:is [ g ] (behind [ g ] g); makes ] zero);
+  bad "another step in front of it in one arm" [ "the call of g"; doubled ] (behind [ call "h" ] g) (test (behind [ call "h" ] g) g);
+  bad "another call in one arm" [ "the call of h"; doubled ] g (test g (call "h"));
+  bad "the same function from another line" [ "the call of g, a.tes:2:3"; doubled ] g (test g (call ~line:2 "g"));
+  bad "nothing in one arm" [ "an if"; doubled ] g (test g zero);
+  bad "it is not there any more" [ "the call of g"; gone ] g (test zero zero);
+  bad "another test went for the new one" [ "an if"; "before: 1, and 1 more for calls that stand in both arms now; in the plan: 1"; gone ] (Let (9, test zero (Int 1L), g)) (test g g);
+  bad "one of two calls that were there went, and the test with it" [ "the call of g"; gone ] (test g g) g;
+  bad "one test more than calls" [ "an if"; doubled ] g (test (test g g) (Let (9, test zero (Int 1L), g)))
 
 let constants () =
   let once e = Once ("c", e, Raw) in
@@ -159,11 +186,11 @@ let random () =
   Random.init 1;
   let chance n = Random.int n = 0 in
   let rec draw depth =
-    if depth = 0 || chance 8 then if chance 6 then never else if chance 3 then call "g" else zero
+    if depth = 0 || chance 8 then if chance 6 then never else if chance 3 then (incr next; call ~line:!next "g") else zero
     else if chance 3 then (incr next; Let (!next, (if chance 2 then call "h" else Length (Var 1)), draw (depth - 1)))
     else If (Op (IEqual, [ Var 1; Int 1L ]), draw (depth - 1), draw (depth - 1))
   in
-  (* `forgets`: this test loses its mark. Not a read, and not a test whose lost arm has an old stop: see what lost.ml cannot see. *)
+  (* `forgets`: this test loses its mark. Not a read, and not a test whose lost arm has an old stop: see what lost.ml cannot see. For the same reason no two calls of g look the same. *)
   let marks = ref 0 and forgets = ref (-1) in
   let mark because lost rest = let mine = !marks in incr marks; if mine = !forgets then rest else marked ~because lost rest in
   let read = Is_not { value = Var 1; asked = 1L; found = 2L } in
@@ -176,6 +203,7 @@ let random () =
     | Let (_, Length _, _) when chance 3 -> marked ~because:read [ e ] never
     | If (test, yes, no) -> let yes = pass yes in If (test, yes, pass no)
     | Let (v, a, b) -> Let (v, a, pass b)
+    | Call _ when chance 3 -> If (Op (IEqual, [ Var 2; zero ]), pass e, behind [ Length (Var 1) ] e)
     | e -> e
   in
   let wrong = ref [] and forgotten = ref 0 in
@@ -194,4 +222,4 @@ let random () =
   check "random functions with marks" ~got:(match List.sort (fun a b -> Int.compare (String.length a) (String.length b)) !wrong with [] -> "" | first :: _ -> Printf.sprintf "%d wrong: %s" (List.length !wrong) first) ~wanted:"";
   check "some of them have marks" ~got:(string_of_bool (!forgotten > 100)) ~wanted:"true"
 
-let () = part __FILE__ ~side:"small ones" (fun () -> random (); steps (); others (); plans (); no_tests (); branches (); constants (); functions ())
+let () = part __FILE__ ~side:"small ones" (fun () -> random (); steps (); others (); plans (); no_tests (); branches (); both_arms (); constants (); functions ())

@@ -18,6 +18,71 @@ let handed_on () =
       let second = List.find (fun (f : Core.func) -> f.name = "second") (fst (Lower.run program)) in
       check "what is handed on in the last place is taken over by all" ~got:(string_of_bool (List.length (Str.split_delim (Str.regexp_string "drop") (Core.print second)) > 1)) ~wanted:"false"
 
+(* A value that nobody makes anew is not taken apart for a call: there would only be more words to hand on. *)
+let only_objects () =
+  let takes ms =
+    let text =
+      "type Mark ← Low(I64) | High(String)\n\
+       size(m: Mark, n: I64) → I64 ← if n > 90 then size(m, n - 1) else match m\n  Low(k) → k + n\n  High(text) → length(text) + n\n\
+       main(input: String) → String ←\n  ms ← [Mark.Low(length(input)), Mark.High(input)]\n  f\"{size(ms[length(input)], 1) + size(" ^ ms ^ ", 2)}\"\n"
+    in
+    match mistakes "p.tes" text with
+    | Error found -> found
+    | Ok program -> string_of_int (List.length (List.find (fun (f : Core.func) -> f.name = "size") (fst (Lower.run program))).params)
+  in
+  check "words of a parameter: only objects are handed over, and one that is made" ~got:(takes "ms[1]" ^ " " ^ takes "if length(input) > 3 then Low(3) else High(input)") ~wanted:"2 4"
+
+(* Whoever has an object hands over its words behind the test of its case, so the call stands there for each, but not for six. A record that is there already stays one word.
+   And what is found out late makes src/flat.ml begin again. If that happened for each value, a program that is twice as large would take eight times as long: 50 s with 800 loops. *)
+let opened_for_a_call () =
+  let all n sep form = String.concat sep (List.init n form) in
+  (* For each type a function that gets one from an array and one that is new. *)
+  let one name form value made =
+    Printf.sprintf "type %s ← %s\nsize%s(m: %s, n: I64) → I64 ← if n > 90 then size%s(m, n - 1) else %s\n\
+                    go%s(ms: Array %s, n: I64) → I64 ← if n > 90 then go%s(ms, n - 1) else size%s(ms[n], 1)\n" name form name name name value name name name name,
+    Printf.sprintf "go%s([%s], k) + size%s(%s, 2)" name made name made
+  in
+  let cases name n =
+    one name (all n " | " (Printf.sprintf "%s%d(I64)" name)) ("match m\n" ^ all n "\n" (fun i -> Printf.sprintf "  %s%d(k) → k + n + %d" name i i)) (Printf.sprintf "(if k > 3 then %s.%s0(k) else %s.%s1(k))" name name name name)
+  in
+  (* Loops that give up the same part of their state, since size is one function for all. *)
+  let loops =
+    ( "type Mark ← Low(I64) | High(String)\ntype S ← ⟨a: Mark, b: Mark, c: Mark, d: I64, e: I64⟩\n\
+       size(m: Mark, n: I64) → I64 ← if n > 90 then size(m, n - 1) else match m\n  Low(k) → k + n\n  High(t) → length(t) + n\n"
+      ^ all 6 "" (fun i ->
+            Printf.sprintf "loop%d(s: S, n: I64) → S ← if n = 0 then s else loop%d(⟨..s, a: s.b, b: if size(s.a, n) > 5 then Low(n) else High(\"q\"), c: s.a, d: s.d + size(s.c, n)⟩, n - 1)\n\
+                            u%d(k: I64) → I64 ← if k > 90 then u%d(k - 1) else\n  s ← loop%d(S⟨a: Low(k), b: High(\"z\"), c: Low(2), d: 1, e: 2⟩, 5)\n  s.d + size(s.a, 1)\n" i i i i i),
+      all 6 " + " (Printf.sprintf "u%d(k)") )
+  in
+  (* Functions that hand on to the next one what is always an object. *)
+  let handed_on =
+    ( "type Item ← Few(I64) | Many(String)\n"
+      ^ all 6 "" (fun i ->
+            Printf.sprintf "on%d(m: Item, n: I64) → I64 ← if n > 90 then on%d(m, n - 1) else (match m\n    Few(k) → k\n    Many(t) → length(t))%s\n" i i
+              (if i = 0 then "" else Printf.sprintf " + on%d(m, n)" (i - 1))),
+      "on5([Item.Few(k), Item.Many(input)][k], 1)" )
+  in
+  let parts = [ cases "Three" 3; cases "Six" 6; one "Row" "⟨a: I64, b: I64⟩" "m.a + m.b + n" "Row⟨a: k, b: 2⟩"; loops; handed_on ] in
+  let text = String.concat "" (List.map fst parts) ^ "main(input: String) → String ←\n  k ← length(input)\n  f\"{" ^ String.concat " + " (List.map snd parts) ^ "}\"\n" in
+  match mistakes "p.tes" text with
+  | Error found -> check "calls that get an object" ~got:found ~wanted:"a good program"
+  | Ok program ->
+      let found most =
+        let before = !Flat.most_rounds in
+        Flat.most_rounds := most;
+        let plan = Fun.protect ~finally:(fun () -> Flat.most_rounds := before) (fun () -> fst (Lower.run program)) in
+        let named name = List.find (fun (f : Core.func) -> f.name = name) plan in
+        let one name =
+          let calls = List.length (Str.split_delim (Str.regexp_string ("size" ^ name ^ "(")) (Core.print (named ("go" ^ name)))) - 1 in
+          Printf.sprintf "%s %d words, %d calls" name (List.length (named ("size" ^ name)).params - 1) calls
+        in
+        String.concat "; " (List.map one [ "Three"; "Six"; "Row" ])
+      in
+      check "the words of an object: a call for each of three cases, one for all of six, and none of a record" ~got:(found !Flat.most_rounds) ~wanted:"Three 2 words, 3 calls; Six 2 words, 1 calls; Row 1 words, 1 calls";
+      check "loops that give up the same part, and functions that hand on what is an object: few rounds" ~got:(if !Flat.rounds <= 5 then "few" else string_of_int !Flat.rounds) ~wanted:"few";
+      check "in the last round both sides of a call are the same: an object" ~got:(found 0) ~wanted:"Three 1 words, 1 calls; Six 1 words, 1 calls; Row 1 words, 1 calls";
+      check "and it is the last one" ~got:(string_of_int !Flat.rounds) ~wanted:"1"
+
 (* minBy calls its function in two places. If that stood in both, each level would double the code. *)
 let calls_in_two_places () =
   let rec nested n = if n = 0 then "x0" else Printf.sprintf "getOr(minBy(xs, x%d ↦ x%d + %s), 0)" n n (nested (n - 1)) in
@@ -63,6 +128,29 @@ let many_cases_in_a_record () =
   in
   let small = work 40 and large = work 160 in
   check "many cases in a record: the work grows with them, not with their square" ~got:(string_of_bool (large < 5.0 *. small)) ~wanted:"true"
+
+(* A record that holds the same one twice, and that one too. One caller has an object, so somebody asks whether all of that can be taken apart: once for each part, and not for each
+   way to it. With 24 types that was 32 G instructions instead of 0.02. *)
+let twice_the_same_inside () =
+  let work n =
+    let all from one = String.concat "" (List.init (n + 1 - from) (fun i -> one (i + from))) in
+    let text =
+      Printf.sprintf
+        "type T0 ← ⟨a: I64, b: I64⟩\n%sread(o: Option T%d, k: I64) → I64 ← if k > 9 then read(o, k - 1) else match o\n  Some(t) → t%s + k\n  None → k\nkept(xs: Array (Option T%d), sum: I64) → I64 ← match xs\n  [] → sum\n  [first, ..rest] → kept(rest, sum + read(first, sum))\nmade(n: I64) → I64 ←\n  t0 ← T0⟨a: n, b: n⟩\n%s  if n > 9 then made(n - 1) else read(if n < 0 then None else Some(t%d), n)\nmain(input: String) → String ← f\"{kept([None], length(input)) + made(length(input))}\"\n"
+        (all 1 (fun i -> Printf.sprintf "type T%d ← ⟨a: T%d, b: T%d⟩\n" i (i - 1) (i - 1)))
+        n (all 0 (fun _ -> ".a")) n
+        (all 1 (fun i -> Printf.sprintf "  t%d ← T%d⟨a: t%d, b: t%d⟩\n" i i (i - 1) (i - 1)))
+        n
+    in
+    match mistakes "p.tes" text with
+    | Error found -> check "twice the same inside" ~got:found ~wanted:"a good program"; 0.0
+    | Ok program ->
+        let before = Gc.minor_words () in
+        ignore (Lower.run program);
+        Gc.minor_words () -. before
+  in
+  let small = work 7 and large = work 14 in
+  check "a record that holds the same one twice, 14 deep: the work grows with the types" ~got:(string_of_bool (large < 5.0 *. small)) ~wanted:"true"
 
 (* The same where an arm changes one field: 400 of them were 30 MB. A record of few words is made anew, which takes less time than the call; so is one that gets a new array,
    since the old one goes first then. *)
@@ -149,4 +237,4 @@ let known_functions () =
     ~got:(Printf.sprintf "%d %d, %d %d, %d %d" (copies ~of_:"large" (large 40)) (copies ~others:130 ~of_:"large" (large 340)) (copies (taken 20)) (copies (taken 30)) (copies ~others:40 (nested 30)) (copies ~others:40 (nested 45)));
   check "the name of the original" ~got:(String.concat ", " (List.map Core.original [ "over ~12"; "over ~12, the body of over"; "a ~ b"; "~7"; "over ~3 ~45" ])) ~wanted:"over, over, the body of over, a ~ b, ~7, over"
 
-let () = part __FILE__ ~side:"stops" (fun () -> known_functions (); proven_lengths (); calls_in_two_places (); handed_on (); one_field_for_each_arm (); one_change_for_each_arm (); many_cases_in_a_record ())
+let () = part __FILE__ ~side:"stops" (fun () -> known_functions (); only_objects (); opened_for_a_call (); proven_lengths (); calls_in_two_places (); handed_on (); one_field_for_each_arm (); one_change_for_each_arm (); many_cases_in_a_record (); twice_the_same_inside ())

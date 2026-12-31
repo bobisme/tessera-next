@@ -20,8 +20,8 @@ src/flat.ml
 
 == a word that only one inner case has counts as there in all of them
 src/flat.ml
---       let is_there i = List.for_all (fun kinds -> List.nth_opt kinds i = Some Ref) references in
-++       let is_there i = List.for_all (fun kinds -> List.nth_opt kinds i <> None) references in
+--       let is_there i = others n = [] && List.for_all (fun kinds -> List.nth_opt kinds i = Some Ref) references in
+++       let is_there i = others n = [] && List.for_all (fun kinds -> List.nth_opt kinds i <> None) references in
 
 == the words are counted once, and not again when a part has become an object
 src/flat.ml
@@ -70,5 +70,69 @@ src/flat.ml
 
 == a part that nobody makes or reads is forgotten
 src/flat.ml
--- Reference part when (find part).parts = [] -> whole part
+-- Reference part when (find part).parts = [] -> whole ~of_:(find n) part
 ++ Reference part when (find part).parts = [] -> ignore part
+
+== an object that is taken apart is always one of the cases that somebody makes or reads there
+src/flat.ml
+-- let others n = if n.from_outside &&
+++ let others n = if false && n.from_outside &&
+
+== a word that is not there in a case that nobody knows is dropped as if it were
+src/flat.ml
+--       let is_there i = others n = [] &&
+++       let is_there i =
+
+== what stands in a new value may be a case that nobody knows, and its caller puts it together
+src/flat.ml
+--       List.iter (fun n -> if in_words n then carried := n :: !carried) (Hashtbl.find_all results.carried f);
+++       ignore (Hashtbl.find_all results.carried f);
+
+== a function that is called by its address puts together a case that nobody knows
+src/flat.ml
+--       if others own <> [] then carried := n :: !carried
+++       if false then carried := n :: !carried
+
+== a function that is an order for the runtime takes over what that only lends it
+src/memory.ml
+--           if (not (is_for_the_runtime f.name)) && (S.mem
+++           if (S.mem
+
+== both sides of a call are in words, but not the same ones
+src/flat.ml
+--   List.iter (fun (gives, target, _) -> one_group gives target) t.given_back;
+
+== whoever hands over an object takes it apart for a function that nobody calls with a new one
+src/flat.ml
+--   List.concat [ !carried; robbed; List.filter_map is_for_nothing t.handed ]
+++   ignore is_for_nothing; List.concat [ !carried; robbed ]
+
+== the call stands behind the test of each case, however many there are
+src/flat.ml
+--               if !copies * ways <= most_copies then
+++               if !copies * ways <= 1000 * most_copies then
+
+== a record is taken apart for a call too
+src/flat.ml
+--        && (n.cases > 0 || if is_product n then inside else so_far)
+++        && (n.cases > 0 || if is_product n then inside || 1 < 2 else so_far)
+
+== of all that give up the same part only the first one knows it
+src/flat.ml
+--     match of_ with Some holder when n.given_up -> holder.gave_up <- n :: holder.gave_up | _ -> ()
+++     match of_ with Some holder when n.given_up -> n.given_up <- false; holder.gave_up <- n :: holder.gave_up | _ -> ()
+
+== a value that nobody makes becomes an object for one function in each round
+src/flat.ml
+-- group.for_nothing <- not group.plain; Some param
+++ group.for_nothing <- false; Some param
+
+== there is no last round
+src/flat.ml
+--     if !rounds > !most_rounds then at_last () else
+++     if !rounds > !most_rounds && 1 > 2 then at_last () else
+
+== in the last round what calls hand over is not one group
+src/flat.ml
+--     List.iter (fun (own, param) -> unify own param) t.handed;
+++     ignore t.handed;

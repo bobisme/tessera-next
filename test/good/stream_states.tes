@@ -48,3 +48,37 @@ otherKind(input: String) → String ←
 
 test "a number in the one state where the other one has an Option"
   assert otherKind("xyz") = "Err(8)|Err(9)|Both(None, Ok(6))"
+
+textOf(n: I64) → Option String ← if n > 90 then textOf(n - 1) else if n > 2 then Some(f"k{n}") else None
+
+# Two states of different types come out of one function: the number is first in one of them and last in the other.
+turned(n: I64) → Stream I64 String ←
+  if n > 90 then turned(n - 1)
+  else
+    one ← textOf(n + 2)
+    two ← textOf(n + 1)
+    size ← (match one
+      Some(text) → length(text)
+      None → 7) + (match two
+      Some(text) → length(text)
+      None → 1)
+    if n > 1 then Stream.unfold((0, one), ((i, q)) ↦ if i > size then Ok(None) else Ok(Some((length(getOr(q, "")), (i + 1, q)))))
+    else Stream.unfold((two, 0), ((q, i)) ↦ if i > size then Ok(None) else Ok(Some((i + length(getOr(q, "")), (q, i + 1)))))
+
+# In one of them there are more words.
+longer(n: I64) → Stream I64 String ←
+  if n > 90 then longer(n - 1)
+  else
+    one ← textOf(n + 2)
+    two ← textOf(n + 1)
+    size ← (match one
+      Some(text) → length(text)
+      None → 7) + (match two
+      Some(text) → length(text)
+      None → 1)
+    if n > 1 then Stream.unfold((one, 0), ((q, i)) ↦ if i > size then Ok(None) else Ok(Some((i + length(getOr(q, "")), (q, i + 1)))))
+    else Stream.unfold((two, 0, 5), ((q, i, k)) ↦ if i > size then Ok(None) else Ok(Some((i + k + length(getOr(q, "")), (q, i + 1, k)))))
+
+test "states of two types that one function gives back"
+  assert map([1, 4], n ↦ toArray(turned(n))) = [Ok([0, 1, 2, 3]), Ok([2, 2, 2, 2, 2])]
+  assert map([1, 4], n ↦ toArray(longer(n))) = [Ok([5, 6, 7, 8]), Ok([2, 3, 4, 5, 6])]

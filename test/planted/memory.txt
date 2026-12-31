@@ -50,8 +50,8 @@ src/memory.ml
 
 == the wrong parameter is taken over
 src/memory.ml
---           if S.mem (code v whole) mine || ((not (S.is_empty mine)) && (reused || writes.(i))) then take f.name i)
-++           if S.mem (code v whole) mine || ((not (S.is_empty mine)) && (reused || writes.(i))) then take f.name 0)
+--           if (not (is_for_the_runtime f.name)) && (S.mem (code v whole) mine || ((not (S.is_empty mine)) && (reused || writes.(i)))) then take f.name i)
+++           if (not (is_for_the_runtime f.name)) && (S.mem (code v whole) mine || ((not (S.is_empty mine)) && (reused || writes.(i)))) then take f.name 0)
 
 == the items of an array are never freed
 backend/runtime/src/memory.rs

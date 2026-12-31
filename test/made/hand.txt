@@ -251,7 +251,106 @@ use1(n: I64) → I64 ←
   x.y.a + x.y.b + x.e + k
 go(n: I64, t: I64) → I64 ← if n = 0 then t else go(n - 1, t + use1(n) + y(n).c)
 main(input: String) → String ← f"{go(10, length(input)) + w(1, 2)}"
--- line 4 Y: new 20, of bytes 40, returned 20, saved 20, drop 20
+-- line 4 Y: new 10, of bytes 40, returned 10, saved 10, drop 10
+
+== in words: what one caller keeps is made there, and another one takes the words
+search(xs: Array String, i: I64) → Option String ← if i > 90 then search(xs, i - 1) else if i < length(xs) then Some(xs[i]) else None
+kept(xs: Array String, all: Array (Option String), i: I64) → Array (Option String) ← if i = 3 then all else kept(xs, [..all, search(xs, i)], i + 1)
+sizes(xs: Array String, i: I64, sum: I64) → I64 ← if i = 10 then sum else match search(xs, i)
+  Some(x) → sizes(xs, i + 1, sum + length(x))
+  None → sizes(xs, i + 1, sum + 1)
+main(input: String) → String ←
+  xs ← [input, f"{length(input)}"]
+  f"{length(kept(xs, [], 0))} {sizes(xs, 0, 0)}"
+-- line 1 Option: new 2, of bytes 24, kept 2
+-- line 2 items: new 1
+-- line 7 array: new 1
+-- line 7 items: new 1
+-- line 8 array: new 1
+
+== in words: a parameter is taken apart by the caller that has an object, and never made by the one that has its words
+type Mark ← Low(I64) | High(String)
+size(m: Mark, n: I64) → I64 ← if n > 90 then size(m, n - 1) else match m
+  Low(k) → k + n
+  High(text) → length(text) + n
+made(n: I64, sum: I64) → I64 ← if n = 0 then sum else made(n - 1, sum + size(if remainder(n, 2) = 0 then Low(n) else High("odd"), n))
+read(ms: Array Mark, i: I64, sum: I64) → I64 ← if i = length(ms) then sum else read(ms, i + 1, sum + size(ms[i], i))
+main(input: String) → String ← f"{made(10, length(input)) + read([Low(length(input)), High(input)], 0, 0)}"
+-- line 7 Mark: new 2, of bytes 24, kept 2, dup 2, drop 2
+-- line 7 array: new 1
+-- line 7 items: new 1
+
+== in words: a function that puts a text of a parameter into a new object uses its memory, so that comes as an object
+type Mark ← Low(I64) | High(String)
+plus(a: Mark, b: Mark, n: I64) → Mark ← if n > 90 then plus(a, b, n - 1) else match (a, b)
+  (Low(x), Low(y)) → Low(x + y)
+  (Low(_), High(y)) → High(y)
+  _ → a
+at(ms: Array Mark, i: I64) → Mark ← if i > 90 then at(ms, i - 1) else if i < length(ms) then ms[i] else High(f"{i}")
+rows(ms: Array Mark, i: I64, found: Array Mark) → Array Mark ← if i = 12 then found else rows(ms, i + 1, [..found, plus(ms[0], at(ms, i), i)])
+made(ms: Array Mark, n: I64, sum: I64) → I64 ← if n = 0 then sum else match plus(ms[0], High(f"{n}"), n)
+  Low(k) → made(ms, n - 1, sum + k)
+  High(y) → made(ms, n - 1, sum + length(y))
+main(input: String) → String ←
+  ms ← [Mark.Low(1 + length(input)), Mark.High(input)]
+  f"{length(rows(ms, 2, []))} {made(ms, 10, 0)}"
+-- line 4 Mark: in place 20, returned 10, kept 10, drop 10
+-- line 6 Mark: new 10, of bytes 24, at once 10
+-- line 7 items: new 3, moved 2
+-- line 8 Mark: new 10, of bytes 24, at once 10
+-- line 12 Mark: new 2, of bytes 24, kept 2, dup 20, drop 20
+-- line 12 array: new 1
+-- line 12 items: new 1
+-- line 13 array: new 1
+
+== in words: a function that gives back what it got does not make it again for the caller that keeps it
+type Mark ← Low(I64) | High(String)
+same(m: Mark, n: I64) → Mark ← if n > 90 then same(m, n - 1) else m
+copied(ms: Array Mark, i: I64, found: Array Mark) → Array Mark ← if i = length(ms) then found else copied(ms, i + 1, [..found, same(ms[i], i)])
+made(n: I64, sum: I64) → I64 ← if n = 0 then sum else match same(if remainder(n, 2) = 0 then Low(n) else High("odd"), n)
+  Low(k) → made(n - 1, sum + k)
+  High(text) → made(n - 1, sum + length(text))
+main(input: String) → String ← f"{length(copied([Low(length(input)), High(input)], 0, []))} {made(10, 0)}"
+-- line 3 items: new 1
+-- line 4 Mark: new 5, of bytes 24, passed 5, drop 5
+-- line 7 Mark: new 2, of bytes 24, kept 2, dup 2
+-- line 7 array: new 2
+-- line 7 items: new 1
+
+== in words: a tuple stays an object, but not whoever is called with a part of it
+type Mark ← Low(I64) | High(String)
+made(n: I64, sum: I64) → I64 ← if n = 0 then sum else made(n - 1, sum + size(if remainder(n, 2) = 0 then Low(n) else High("odd"), n))
+size(m: Mark, n: I64) → I64 ← if n > 90 then size(m, n - 1) else match m
+  Low(k) → k + n
+  High(text) → length(text) + n
+both(p: (Mark, I64), n: I64) → I64 ← if n > 90 then both(p, n - 1) else
+  (m, k) ← p
+  k + size(m, n)
+read(ps: Array (Mark, I64), i: I64, sum: I64) → I64 ← if i = length(ps) then sum else read(ps, i + 1, sum + both(ps[i], i))
+later(n: I64, sum: I64) → I64 ← if n = 0 then sum else later(n - 1, sum + size(if remainder(n, 2) = 0 then Low(n) else High("odd"), n))
+main(input: String) → String ← f"{made(10, length(input)) + read([(Low(length(input)), 1), (High(input), 2)], 0, 0) + later(10, 0)}"
+-- line 11 Mark: new 2, of bytes 24, kept 2
+-- line 11 array: new 1
+-- line 11 items: new 1
+-- line 11 tuple: new 2, of bytes 24, kept 2, dup 2, drop 2
+
+== in words: the same if the function gives back a new one, as the state of a loop
+type Mark ← Low(I64) | High(String, I64)
+next(m: Mark, n: I64) → Mark ← if n > 90 then next(m, n - 1) else match m
+  Low(k) → if k = 3 then High("three", n) else Low(k + n)
+  High(text, k) → High(text, k + n)
+size(m: Mark) → I64 ← match m
+  Low(k) → k
+  High(text, k) → length(text) + k
+go(ms: Array Mark, n: I64, sum: I64) → I64 ← match ms
+  [] → sum
+  [m, ..rest] → go(rest, n + 1, sum + size(next(m, n)))
+loop(m: Mark, n: I64) → I64 ← if n = 0 then size(m) else loop(next(m, n), n - 1)
+main(input: String) → String ← f"{go([Low(length(input)), High(input, 1)], 1, 0) + loop(Low(length(input)), 10)}"
+-- line 8 array: new 2
+-- line 12 Mark: new 2, of bytes 28, kept 2
+-- line 12 array: new 1
+-- line 12 items: new 1
 
 == in words: a case in a case, as a step gives back a value and a state, the end or an error
 type State ← ⟨n: I64, sum: I64⟩
@@ -622,3 +721,46 @@ go(i: I64, sum: I64) → I64 ← if i = 0 then sum else match made(i)
   Marks(a, b, c, d, (e, f, g, h, k)) → go(i - 1, sum + mark(a) + mark(b) + mark(c) + mark(d) + e + f + g + h + k)
 main(input: String) → String ← f"{go(10, length(input))}"
 -- line 6 tuple: new 5, of bytes 48, returned 5, saved 5, drop 5
+
+== in words: a part of a value with too many words becomes an object, and only then has a use for the memory of what the function got
+type Mark ← Low(I64) | High(String)
+type Large ← ⟨mark: Mark, a: I64, b: I64, c: I64, d: I64, e: I64, f: I64, g: I64⟩
+large(m: Mark, n: I64) → Large ←
+  if n > 100 then large(m, n - 100)
+  else match m
+    Low(k) → ⟨mark: Low(k + n), a: n, b: k, c: 3, d: 4, e: 5, f: 6, g: 7⟩
+    High(t) → ⟨mark: High(t), a: n, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7⟩
+go(i: I64, sum: I64, ms: Array Mark) → I64 ←
+  if i = 0 then sum
+  else
+    x ← large(ms[remainder(i, 2)], i)
+    y ← large(if i > 5 then Low(i) else High("abc"), i)
+    more ← (match x.mark
+      Low(k) → k
+      High(t) → length(t)) + (match y.mark
+      Low(k) → k
+      High(t) → length(t))
+    go(i - 1, sum + more + x.a + y.b + y.c + x.d + x.e + x.f + x.g, ms)
+main(input: String) → String ← f"{go(10, 0, [Mark.Low(length(input)), Mark.High(input)])}"
+-- line 6 Mark: new 5, of bytes 24, in place 5, returned 10, saved 5, drop 10
+-- line 7 Mark: new 10, of bytes 24, returned 10, saved 10, drop 10
+-- line 12 Mark: new 5, of bytes 24, at once 5
+-- line 19 Mark: new 2, of bytes 24, kept 2, dup 10
+-- line 19 array: new 1
+-- line 19 items: new 1
+
+== in words: a result that is given back in the middle is not new, so nobody makes it once more
+step(x: Result I64 String, n: I64) → Result I64 String ←
+  if n > 100 then step(x, n - 100)
+  else
+    k ← x?
+    Ok(k + n)
+go(i: I64, sum: I64, xs: Array (Result I64 String), all: Array (Result I64 String)) → I64 ←
+  if i = 0 then sum + length(all)
+  else go(i - 1, sum + getOr(step(xs[if i > 2 then 1 else 0], i), 1), xs, [..all, step(xs[if i > 2 then 1 else 0], i)])
+main(input: String) → String ← f"{go(10, 0, [Ok(length(input)), Err(input)], [])}"
+-- line 5 Result: new 4, of bytes 24, at once 2, kept 2, drop 2
+-- line 8 items: new 3, moved 2
+-- line 9 Result: new 2, of bytes 24, kept 2, dup 20, drop 12
+-- line 9 array: new 2
+-- line 9 items: new 1

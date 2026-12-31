@@ -105,9 +105,12 @@ let with_parts f ty =
       let result' = f result in
       if params' == params && result' == result then ty else Fun (params', result')
 
+(* As List.assoc_opt, which compares in general, through a call of C for each item. *)
+let rec by_name (name : string) = function [] -> None | (own, found) :: rest -> if String.equal own name then Some found else by_name name rest
+
 let rec substitute vars ty =
   match look ty with
-  | Var name as ty -> ( match List.assoc_opt name vars with Some ty -> ty | None -> ty)
+  | Var name as ty -> ( match by_name name vars with Some ty -> ty | None -> ty)
   | ty -> with_parts (substitute vars) ty
 
 (* A type of the program with the name of one of the library is another type. Inside of the compiler it has a ' behind it. *)

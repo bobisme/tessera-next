@@ -152,3 +152,49 @@ toldOf(two: Twin) → String ← match (two.left, two.right)
 test "two cases in a record, of which one, both or none hold a text"
   start ← Twin⟨left: None, right: None, n: 0⟩
   assert map(0..<5, i ↦ toldOf(spun(start, i))) = ["none", "r1 0", "l2 r1 0", "l2 r1 2", "l2 r1 2"]
+
+# One caller has only Some(Some(…)), in words. The other one has objects of all cases, and takes them apart for `sizeOf`, which asks for no other one.
+sizeOf(held: Option (Option String), n: I64) → I64 ←
+  if n > 100 then sizeOf(held, n - 100) else match held
+    Some(Some(text)) → length(text) + n
+    _ → n
+
+madeHere(n: I64, sum: I64) → I64 ← if n = 0 then sum else madeHere(n - 1, sum + sizeOf(Some(Some(f"{n}")), n))
+
+itemsOf(all: Array (Option (Option String)), i: I64, sum: I64) → I64 ←
+  if i = length(all) then sum else itemsOf(all, i + 1, 10 × sum + sizeOf(all[i], 0))
+
+test "an object is taken apart for a function that does not know all of its cases"
+  n ← length("three")
+  assert madeHere(n, 0) = 20
+  assert itemsOf([None, Some(Some(f"{n}")), Some(None), Some(Some(f"{100 × n}"))], 0, 0) = 103
+
+# `boxed` gives back what it got, in a new Some: so whoever needs that whole gets the case that nobody here knows too.
+boxed(held: Option String, n: I64) → Option (Option String) ←
+  if n > 100 then boxed(held, n - 100) else if n = 7 then None else match held
+    Some(text) if length(text) > 2 → Some(Some(f"{text}{n}"))
+    _ → Some(held)
+
+boxedItems(all: Array (Option String), i: I64, found: Array (Option (Option String))) → Array (Option (Option String)) ←
+  if i = length(all) then found else boxedItems(all, i + 1, [..found, boxed(all[i], i)])
+
+test "a new value holds one that somebody else has made"
+  n ← length("three")
+  assert boxedItems([None, Some(f"{n}"), Some(f"{100 × n}")], 0, []) = [Some(None), Some(Some("5")), Some(Some("5002"))]
+  assert match boxed(Some(f"{n}"), n)
+    Some(Some(text)) → text = "5"
+    _ → false
+
+# `louder` gives back what it got, and the function around it is known only by its address: there each value is one word.
+louder(held: Option (Option String), n: I64) → Option (Option String) ←
+  if n > 100 then louder(held, n - 100) else match held
+    Some(Some(text)) → Some(Some(f"{text}!"))
+    _ → held
+
+times(f: Option (Option String) → Option (Option String), held: Option (Option String), n: I64) → Option (Option String) ←
+  if n = 0 then held else times(f, f(held), n - 1)
+
+test "a function that is known only by its address gives a case that nobody asks for"
+  n ← length("three")
+  f ← if n = 3 then one ↦ one else one ↦ louder(one, n)
+  assert map([None, Some(None), Some(Some(f"{n}"))], held ↦ times(f, held, 2)) = [None, Some(None), Some(Some("5!!"))]

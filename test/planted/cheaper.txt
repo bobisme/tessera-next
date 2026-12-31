@@ -76,5 +76,5 @@ backend/object/src/memory.rs
 
 == a record with many cases gives them up one after the other
 src/flat.ml
--- if least n > room then n else Option.value
-++ if least n > 1000000 then n else Option.value
+-- (if layout.always then 0 else 1) > most
+++ (if layout.always then 0 else 1) > most + 1000000

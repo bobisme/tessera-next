@@ -33,3 +33,11 @@ test "what is no order goes the old way, also inside of something else"
 test "as a value"
   assert map([[2, 1], [], [3, 1, 2]], sort) = [[1, 2], [], [1, 2, 3]]
     ∧ map([[2, 1]], xs ↦ sortBy(xs, descending)) = [[2, 1]]
+
+# `between` hands its own values to the comparison in the last place, so that takes them over. The order in the runtime calls it too, and only looks at what lies in the array.
+type Inner ← None2 < One(String)
+pairOf(i: I64) → (Inner, I64) ← if i > 1000 then pairOf(i - 1000) else if remainder(i, 4) = 0 then (None2, i) else (Inner.One(f"{i}"), i)
+between(i: I64) → I64 ← if i > 1000 then between(i - 1000) else compare(pairOf(i), pairOf(i + 1))
+
+test "the order in the runtime and somebody else use one comparison"
+  assert map(sort(map(8..<14, pairOf)), ((_, i)) ↦ i) = [8, 12, 10, 11, 13, 9] ∧ map(0..<5, between) = [-1, -1, -1, 1, -1]

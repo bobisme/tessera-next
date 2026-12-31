@@ -7,8 +7,12 @@
    Variables have other numbers in the plan, so nothing is said of them.
 
    The branches are counted too, since a test that goes with an arm that only gives a value changes the result without a word: each `If` stands in the plan or in a lost piece, or went
-   with a mark (`took_an_if`). They have no names, so only their number counts. The plan may have more of them, but no more than it has `If` that only make an object: f(x) ← half(x)
-   gets the Option of `half` in words, and as a function value it has to give an object, so it asks for the case.
+   with a mark (`took_an_if`). They have no names, so only their number counts. The plan may have more of them, but no more than it has `If` that only make an object or only read the
+   words of one (`only_makes`): f(x) ← half(x) gets the Option of `half` in words, and as a function value it has to give an object, so it asks for the case.
+
+   A call may stand in both arms of a new `If`: whoever hands over the words of an object that lies somewhere does that behind the test of its case (`opened` in flat.ml). So a call may
+   be there once more for each `If` whose arms both come to it before any other step, as far as the function did not have such an `If` before. If it is, there has to be one `If` more
+   for it, no less and no more.
 
    Two things may go without a mark, since nobody can notice it:
    - `I64_text`: of a number that is known the text stands in the program instead. It cannot stop and does nothing.
@@ -17,7 +21,7 @@
    What it cannot see:
    - code that was moved to a wrong place: into the other arm, or in front of a test. It is still there.
    - other arguments, an operation that is not checked, a read, or a test that asks for something else.
-   - an `If` that is gone without a mark, if the same function got a new one that makes an object.
+   - an `If` that is gone without a mark, if the same function got a new one that makes an object or reads its words.
    - whether the reason of a mark is true, whether a test was worked out wrongly before the mark was made, whether the arms were swapped (`Core.arms` decides that for all passes), and whether what a mark calls lost had to go. Above all: if a test went with a call in it, and the mark has that call too, all is well here.
    - one of two steps that look the same: which of them is gone, or that one is lost where the other was doubled.
    - an old stop `no_test` that is lost while a new one came under a mark. And where an old one stands under a mark now, whether it was lost or not, one test of the same function may
@@ -39,8 +43,9 @@ type step =
   | Works_out of string
   | Branches (* all `If`: nothing tells one from another *)
 
-(* `marked`: only of `no_test`, those directly under a mark. *)
-type count = { step : step; mutable before : int; mutable stays : int; mutable lost : int; mutable marked : int }
+(* `marked`: only of `no_test`, those directly under a mark. `pairs`: only of a call, the `If` whose arms both come to it first: those in the plan and in lost pieces, less those that
+   were there before. *)
+type count = { step : step; mutable before : int; mutable stays : int; mutable lost : int; mutable marked : int; mutable pairs : int }
 
 let step_of e =
   let place = function Message text | Str text -> Text text | _ -> Given in
@@ -90,12 +95,14 @@ let took_an_if ~in_lost gone rest =
   | Never_gives, [ _; _ ] -> Yes
   | _ -> No
 
-(* Whoever needs a value as an object, but gets it in words, asks for its case and makes the object. Only these `If` may be new. *)
+(* Whoever needs a value as an object, but gets it in words, asks for its case and makes the object. The other way round it reads the words. Only these `If` may be new, and those
+   with a call in both arms. *)
 let rec only_makes = function
-  | Object _ | Reuse _ | Fixed _ | Plain _ | Var _ -> true
-  | Let (_, a, b) -> only_makes a && only_makes b
+  | Object _ | Reuse _ | Fixed _ | Plain _ | Var _ | Words _ | Part _ | Tag _ -> true
+  | Stop why -> why = no_test (* an arm that nobody can come to *)
+  | Let (_, a, b) | Many (_, a, b) -> only_makes a && only_makes b
   | If (_, a, b) -> only_makes a && only_makes b
-  | Gone (_, e) | Dup (_, e) | Drop (_, e) | Release (_, e) -> only_makes e
+  | Gone (_, e) | Dup (_, e) | Drop (_, e) | Release (_, e) | Open (_, _, _, _, e) -> only_makes e
   | _ -> false
 
 let shown step =
@@ -134,7 +141,7 @@ let counts = Counts.create 256
 
 let of_function (before : func) (plan : func) =
   Counts.reset counts;
-  let new_count step = { step; before = 0; stays = 0; lost = 0; marked = 0 } in
+  let new_count step = { step; before = 0; stays = 0; lost = 0; marked = 0; pairs = 0 } in
   let branches = new_count Branches in
   let all = ref [ branches ] in
   let count step =
@@ -149,45 +156,76 @@ let of_function (before : func) (plan : func) =
   let was c = c.before <- c.before + 1 and stays c = c.stays <- c.stays + 1 and lost c = c.lost <- c.lost + 1 in
   let makers = ref 0 and perhaps = ref 0 in
   let marked () = let c = count (Stops no_test) in c.marked <- c.marked + 1 in
+  (* What a piece comes to first: a call, `nothing` if there is no step in it, or `other`. *)
+  let nothing = new_count (Stops "") and other = new_count (Stops "") in
+  let behind first next = if first == nothing then next else first in
   (* Most of what it goes through is no step, and has one or two parts or none: no list for these. *)
   let rec walk ~in_lost ~in_plan add e =
+    let of_arms a b =
+      if a != b then other
+      else (
+        if a != nothing && a != other then a.pairs <- (if in_plan then a.pairs + 1 else a.pairs - 1);
+        a)
+    in
     let rec go e =
       match e with
-      | Var _ | Int _ | Str _ | Message _ | Plain _ | Fixed _ | Jump _ -> ()
-      | Let (_, a, b) | Many (_, a, b) | Block (_, a, b) -> go a; go b
+      | Var _ | Int _ | Str _ | Message _ | Plain _ | Fixed _ -> nothing
+      | Jump _ -> other
+      | Let (_, a, b) | Many (_, a, b) -> let first = go a in behind first (go b)
+      | Block (_, a, b) -> ignore (go a); ignore (go b); other
       | If (test, a, b) ->
           add branches;
           if in_plan && only_makes a && only_makes b then incr makers;
-          go test; go a; go b
+          let first = go test in
+          let a = go a in
+          behind first (of_arms a (go b))
       | Length a | Part (a, _, _) | Tag (a, _) | Dup (_, a) | Drop (_, a) | Release (_, a) | Open (_, _, _, _, a) -> go a
-      | Op (_, es) | Object (_, es, _) | Words es -> List.iter go es
+      | Op (_, es) | Object (_, es, _) | Words es -> all es
       | Gone (gone, rest) -> (
-          (match took_an_if ~in_lost gone rest with Yes -> lost branches | Perhaps -> incr perhaps | No -> ());
-          List.iter (walk ~in_lost:true ~in_plan:false lost) gone.lost;
+          let went = took_an_if ~in_lost gone rest in
+          (match went with
+          | Yes -> lost branches; if List.for_all only_makes gone.lost && only_makes rest then incr makers
+          | Perhaps -> incr perhaps
+          | No -> ());
+          let pieces = List.map (walk ~in_lost:true ~in_plan:true lost) gone.lost in
           match rest with
           (* Behind `Is` it is the arm that stayed, so it is an old one. *)
-          | Stop why when why = no_test && (match gone.because with Is _ -> false | _ -> true) -> marked ()
-          | (Let (_, Stop why, behind) | Many (_, Stop why, behind)) when in_lost && why = no_test -> marked (); go behind
-          | _ -> go rest)
-      | e ->
-          (match step_of e with Some step -> add (count step) | None -> ());
-          List.iter go (parts e)
-    in
+          | Stop why when why = no_test && (match gone.because with Is _ -> false | _ -> true) -> (
+              marked ();
+              (* If this is an arm that nobody can come to: what it came to before. *)
+              match pieces with [ piece ] -> piece | _ -> other)
+          | (Let (_, Stop why, behind) | Many (_, Stop why, behind)) when in_lost && why = no_test -> marked (); ignore (go behind); other
+          | _ -> (
+              let rest = go rest in
+              match (went, pieces) with Yes, [ piece ] -> of_arms piece rest | _ -> rest))
+      | e -> (
+          let first = all (parts e) in
+          match step_of e with
+          | None -> first
+          | Some step ->
+              let c = count step in
+              add c;
+              behind first (match step with Calls _ -> c | _ -> other))
+    and all es = List.fold_left (fun first e -> let next = go e in behind first next) nothing es in
     go e
   in
-  walk ~in_lost:false ~in_plan:false was before.body;
-  walk ~in_lost:false ~in_plan:true stays plan.body;
+  ignore (walk ~in_lost:false ~in_plan:false was before.body);
+  ignore (walk ~in_lost:false ~in_plan:true stays plan.body);
   (match before.body with Once (name, _, _) when stands_in_program plan.body -> stays (count (Works_out name)) | _ -> ());
+  (* Calls that are there once more, each because of a new `If`. *)
+  let more = List.fold_left (fun more c -> if c.pairs <= 0 then more else more + max 0 (c.stays + c.lost - c.before)) 0 !all in
   (* So many old stops `no_test` stand under a mark now. A new one stands there only behind a read. *)
   (match Counts.find_opt counts (Stops no_test) with
-  | Some c -> branches.lost <- branches.lost + min !perhaps (max 0 (min (c.before - c.stays - c.lost) (branches.before - branches.stays - branches.lost)))
+  | Some c -> branches.lost <- branches.lost + min !perhaps (max 0 (min (c.before - c.stays - c.lost) (branches.before + more - branches.stays - branches.lost)))
   | None -> ());
   let fault c =
+    let more = if c.step = Branches then more else 0 in
     let say what =
-      Some (Printf.sprintf "in %s: %s %s\n  before: %d; in the plan: %d; in what marks say was taken out: %d" plan.name (shown c.step) what c.before (c.stays + c.marked) c.lost)
+      let for_calls = if more = 0 then "" else Printf.sprintf ", and %d more for calls that stand in both arms now" more in
+      Some (Printf.sprintf "in %s: %s %s\n  before: %d%s; in the plan: %d; in what marks say was taken out: %d" plan.name (shown c.step) what c.before for_calls (c.stays + c.marked) c.lost)
     in
-    if c.stays + c.lost + c.marked < c.before then say "is gone, and no mark says so"
-    else if c.stays + c.lost > c.before + (if c.step = Branches then !makers else 0) then say (if c.step = Stops no_test then "is new, but does not stand directly under a mark" else "stands there more often than before")
+    if c.stays + c.lost + c.marked < c.before + more then say "is gone, and no mark says so"
+    else if c.stays + c.lost > c.before + more + (if c.step = Branches then !makers else max 0 c.pairs) then say (if c.step = Stops no_test then "is new, but does not stand directly under a mark" else "stands there more often than before")
     else None
   in
   List.filter_map fault (List.rev !all)

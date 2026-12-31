@@ -130,10 +130,10 @@ src/flat.ml
 
 == the table of shapes: a case in a tuple is missing
 src/flat.ml
--- List.rev_append (shaped part first) found
-++ List.rev_append (List.filter (fun _ -> false) (shaped part first)) found
+-- List.rev_append (shaped ~is_new part first) found
+++ List.rev_append (List.filter (fun _ -> false) (shaped ~is_new part first)) found
 
 == the table of shapes: a case in a case has only its first shape
 src/flat.ml
--- let own = List.map moved (shapes_in part) in
-++ let own = [ moved (List.hd (shapes_in part)) ] in
+-- let own = List.map moved (shapes_in ~is_new part) in
+++ let own = [ moved (List.hd (shapes_in ~is_new part)) ] in

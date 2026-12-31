@@ -633,7 +633,7 @@ and act t e =
     in
     let uses, taken = List.fold_left2 add (none, none) es (takes t e) in
     let writes = writes_to t e in
-    let written = if List.mem true writes then snd (List.fold_left2 add (none, none) es writes) else none in
+    let written = if List.exists Fun.id writes then snd (List.fold_left2 add (none, none) es writes) else none in
     node (Act e) ~written uses taken (match e with Object (_, es, _) -> S.singleton (List.length es) | _ -> none)
 
 (* ---- 3. which parameters does a function take over? ---- *)
@@ -698,7 +698,8 @@ let infer t functions =
              writes to next. *)
           let words = List.length f.results in
           let reused = List.exists (fun layout -> S.mem layout.size body.makes || (layout.always && words > 1 && words >= layout.size)) (Table.find_all t.layouts v) in
-          if S.mem (code v whole) mine || ((not (S.is_empty mine)) && (reused || writes.(i))) then take f.name i)
+          (* The runtime only lends what it gives to an order. What that hands on gets a holder of its own. *)
+          if (not (is_for_the_runtime f.name)) && (S.mem (code v whole) mine || ((not (S.is_empty mine)) && (reused || writes.(i)))) then take f.name i)
       f.params;
     (* What was found of the parameters of this function counts below. It says nothing new about its own body, unless it calls itself. *)
     (* A call in the last place has to stay there, so nothing may be left to drop behind it. *)

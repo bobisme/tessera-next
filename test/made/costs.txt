@@ -134,9 +134,9 @@
 == tickets
     6932  new in all
   265341  bytes
-   10947  dup
-   13320  drop
-    1635  taken apart
+   10847  dup
+   13521  drop
+    1602  taken apart
        0  arrays copied
       10  arrays that moved to grow
     1700  JsonMember in Json.member

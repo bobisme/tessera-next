@@ -93,8 +93,8 @@ src/flat.ml
 
 == a state that is made anew at each round stays an object
 src/flat.ml
---           t.makers <- (target, func) :: t.makers;
-++           if t.makers = [] && target.whole then t.makers <- (target, func) :: t.makers;
+-- (not (find n).renewed) && got by n then renewed n
+++ (not (find n).renewed) && got by n && n.whole then renewed n
 
 == the memory: a function that calls itself is not looked at again
 src/memory.ml
@@ -213,10 +213,55 @@ lib/prelude.tes
 
 == of a value with too many words the state of a loop becomes an object, and not the case beside it
 src/flat.ml
---       List.iter (fun (_, words) -> Array.iter (function Reference part when in_words part && not (List.memq (find part) !seen) -> one (in_case || not (is_product part)) (find part) | _ -> ()) words) parts
-++       List.iter (fun (_, words) -> Array.iter (function Reference part when in_words part && not (List.memq (find part) !seen) -> ignore in_case; one false (find part) | _ -> ()) words) parts
+--       List.iter (fun (_, words) -> Array.iter (function Reference part when in_words part && not (List.memq (find part) !seen) -> one n (in_case || not (is_product part)) (find part) | _ -> ()) words) parts
+++       List.iter (fun (_, words) -> Array.iter (function Reference part when in_words part && not (List.memq (find part) !seen) -> ignore in_case; one n false (find part) | _ -> ()) words) parts
 
-== a part that is only the number of its case counts as an object
+== one caller that keeps what a function gives makes it an object for all
 src/flat.ml
--- Reference part -> in_words part && size part = 1 && kinds_of part = [ Raw ] in
-++ Reference part -> in_words part && size part = 0 in
+--   List.iter (fun (gives, target, f) -> needs gives target; if not (is_new f) then needs target gives) t.given_back;
+++   List.iter (fun (gives, target, _) -> needs gives target; needs target gives) t.given_back; ignore is_new;
+
+== one caller that has an object makes the parameter one for all
+src/flat.ml
+--   List.iter (fun (own, param) -> needs param own) t.handed;
+++   List.iter (fun (own, param) -> needs param own; needs own param) t.handed;
+
+== a caller that keeps what a function gives back unchanged makes it again
+src/flat.ml
+--   List.iter (fun (gives, target, f) -> needs gives target; if not (is_new f) then needs target gives) t.given_back;
+++   List.iter (fun (gives, target, _) -> needs gives target) t.given_back; ignore is_new;
+
+== the memory of a parameter is not used for the object that the function makes
+src/flat.ml
+--   List.concat [ !carried; robbed; List.filter_map is_for_nothing t.handed ]
+++   ignore robbed; List.concat [ !carried; List.filter_map is_for_nothing t.handed ]
+
+== a value stays an object because of a group from an earlier round
+src/flat.ml
+--             again (List.fold_left one late !before) go)
+++             ignore one; ignore late)
+
+== whoever is one group with a part of a tuple becomes an object with it
+src/flat.ml
+--   make_stuck_whole (List.filter (fun (_, param) -> in_words param && not (can_be_opened ~so_far:true param)) t.handed);
+--   (* Once for each is enough: then both are one group, or one of them is whole, and that stays so. *)
+--   let one_group a b = if in_words a && in_words b && find a != find b then unify a b in
+--   List.iter (fun (gives, target, _) -> one_group gives target) t.given_back;
+--   List.iter (fun (own, param) -> one_group own param) t.handed;
+++   ignore make_stuck_whole;
+++   (* Once for each is enough: then both are one group, or one of them is whole, and that stays so. *)
+++   let one_group a b = if in_words a && in_words b && find a != find b then unify a b in
+++   List.iter (fun (gives, target, _) -> one_group gives target) t.given_back;
+++   List.iter (fun (own, param) -> if is_stuck ~so_far:false (own, param) then make_whole param else one_group own param) t.handed;
+
+== nobody asks once more whether the words of a parameter pay, when a part of the result has become an object
+src/flat.ml
+--         match not_worth_it t results with
+--         | [] when not
+++         match [] with
+++         | [] when not
+
+== what a function gives back in the middle does not count, so a result that is not new is made again
+src/flat.ml
+--     List.iter whole t.returned)
+++     ignore t.returned)

@@ -104,7 +104,16 @@ In the order of the second reader, and I agree: the first two change only the co
 - **A function that only the run chooses** gives one word, as before, so there all of it is made.
 - **What it brings:** 5 of 15 objects a row in `tstat`, and 5 of 33 a row and pass in `query`. Cycles: 13 % and 3 % fewer. Builds of ten programs: -1.4 to +0.4 %.
 
-**What is left in `query`:** `get(row, i)` makes its Option, 6 a row, since all that flows into each other is one group, and one place in the program stores an `Option String`.
+**One caller mostly costs the others nothing** since 2026-12-31 (`bn-2pzn`). Before, all that flows through a call was one group: one place in `query` that stores an `Option String` made
+it an object for every `get(row, i)`. Now caller and function are one group only if both are in words:
+
+- **A parameter in words, and an object:** the caller takes it apart for the call, behind the test of its case, so a call stands there up to 4 times (`most_copies`). Only for a case: a
+  record that is there already is cheaper as one word (0.5 % more instructions for `tstat` otherwise). Not if the function reads the parameter and makes an object of the same size, whatever stands in it: that can use the memory. Then it takes objects from all callers, and those that
+  have only the words make one for the call. (Asking whether it really uses it cost `query` 3 % of a build and brought nothing.)
+- **A result in words, and somebody who stores it:** the function makes it, unless it makes a new one each time anyway. Then the caller does, and all others get the words.
+- **It begins again** when it finds out late that a value has to be an object: 2 to 10 rounds for the programs here. After 40 both sides of each call are one group, as before, so that no
+  program takes the square of its size.
+- **What it brings:** six objects a row in `query`, 2.3 % fewer instructions; `site` 11.6 % fewer; `tstat` the same. Builds of seven programs: -0.5 to +0.9 %.
 
 Records on their own bring nothing: more than half are made in place already, and most of the rest is kept.
 

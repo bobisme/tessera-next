@@ -10,8 +10,8 @@ src/memory.ml
 
 == whoever calls keeps an array while the function writes to it
 src/memory.ml
---           if S.mem (code v whole) mine || ((not (S.is_empty mine)) && (reused || writes.(i))) then take f.name i)
-++           if S.mem (code v whole) mine || ((not (S.is_empty mine)) && reused) then take f.name i)
+--           if (not (is_for_the_runtime f.name)) && (S.mem (code v whole) mine || ((not (S.is_empty mine)) && (reused || writes.(i)))) then take f.name i)
+++           if (not (is_for_the_runtime f.name)) && (S.mem (code v whole) mine || ((not (S.is_empty mine)) && reused)) then take f.name i)
 
 == a record in a record is read twice and has two names
 src/memory.ml

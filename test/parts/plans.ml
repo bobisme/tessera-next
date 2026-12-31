@@ -594,4 +594,23 @@ let cases_in_cases () =
       check "cases in cases travel as words" ~got:(string_of_bool (nested shapes.of_params (nested shapes.of_results 0) > 4)) ~wanted:"true";
       check "the plan of cases in cases" ~got:(match Plan_check.faults ~shapes plan with [] -> "" | first :: _ -> first) ~wanted:""
 
-let () = part __FILE__ ~side:"small ones" (fun () -> on_one_way (); if planted <> None || not everything then small (); in_compiler (); holds (); values (); parts (); ways (); functions (); zeros (); cases_in_cases (); tables (); skipped (); reasons (); twice (); layouts (); marked (); runtime_table ())
+(* A value that is a pair of one type on one way and of another one on the other, and here somebody reads both. The compiler makes no such code today: who reads the state of a stream is
+   a function of its own. Then nothing may travel as words, so `Flat` leaves all as it is. *)
+let two_types () =
+  let record refs = { size = Array.length refs; refs; always = true; case = 0 } and some = { size = 2; refs = [| false; true |]; always = false; case = 1 } in
+  let f other refs =
+    let length v = If (Op (IEqual, [ Tag (Var v, 2); Int 1L ]), Let (v + 1, Part (Var v, 1, some), Length (Var (v + 1))), Int 0L) in
+    let read = Let (20, Part (Var 9, 0, record refs), length 20) in
+    let both = Let (9, If (Var 1, Object (false, [ Int 7L; Var 2 ], nowhere), other), Let (22, Part (Var 9, 0, record [| false; true |]), If (Op (IEqual, [ Var 22; Int 7L ]), Int 1L, read))) in
+    { name = "f"; params = [ (1, Raw); (2, Ref) ]; results = [ Raw ]; body = Let (5, If (Var 1, Object (true, [ Int 1L; Var 2 ], nowhere), Plain 0), Let (8, length 5, both)) }
+  in
+  let unchanged name f =
+    let kinds = Table.create 16 and next = ref 100 in
+    List.iter (fun (v, kind) -> Table.replace kinds v kind) [ (1, Raw); (2, Ref); (5, Ref); (6, Ref); (8, Raw); (9, Ref); (20, Ref); (21, Ref); (22, Raw) ];
+    let got = match Flat.program (fun () -> incr next; !next) kinds (Hashtbl.create 1) ~given:(Table.create 1) [ f ] with [ g ] -> print g | _ -> "another number of functions" | exception e -> Printexc.to_string e in
+    check name ~got ~wanted:(print f)
+  in
+  unchanged "as many words, of another kind" (f (Object (false, [ Var 5; Int 2L ], nowhere)) [| true; false |]);
+  unchanged "more words" (f (Object (false, [ Var 5; Int 2L; Int 3L ], nowhere)) [| true; false; false |])
+
+let () = part __FILE__ ~side:"small ones" (fun () -> two_types (); on_one_way (); if planted <> None || not everything then small (); in_compiler (); holds (); values (); parts (); ways (); functions (); zeros (); cases_in_cases (); tables (); skipped (); reasons (); twice (); layouts (); marked (); runtime_table ())

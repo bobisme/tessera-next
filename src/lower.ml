@@ -297,9 +297,9 @@ let rec free bound found e =
   let all = List.fold_left (free bound) in
   let rec use ?(bound = bound) ?(found = found) e read =
     match e.e with
-    | Local name when List.mem name bound -> found
+    | Local name when List.exists (String.equal name) bound -> found
     | Local name -> (
-        match List.assoc_opt name found with
+        match by_name name found with
         | Some (_, All) -> found
         | Some (ty, other) -> List.map (fun (own, was) -> if own = name then (own, (ty, join_reads other read)) else (own, was)) found
         | None -> (name, (e.ty, read)) :: found)
@@ -920,9 +920,9 @@ and lower_here env e : C.exp =
   (* Only room: how many there are is not known yet. *)
   | Call ({ e = Global ("Array.withRoom", types); _ }, [ { e = Call (_, [ { e = Local own; _ } ]); _ } ]) when Option.fold ~none:false ~some:leaves_out (items_of env own) ->
       call env e.pos "Array.withRoom" (List.map (concrete env.vars) types) [ C.Int 0L ]
-  | Call ({ e = Global (id, types); _ }, arguments) when List.exists (fun (a : expr) -> match a.e with Local own -> List.mem_assoc own env.known | _ -> false) arguments && is_copied s id ->
+  | Call ({ e = Global (id, types); _ }, arguments) when List.exists (fun (a : expr) -> match a.e with Local own -> by_name own env.known <> None | _ -> false) arguments && is_copied s id ->
       joined env e.pos id (List.map (concrete env.vars) types) arguments
-  | Call ({ e = Local own; _ }, arguments) when List.mem_assoc own env.known -> (
+  | Call ({ e = Local own; _ }, arguments) when by_name own env.known <> None -> (
       match List.assoc own env.known with
       | { what = Function f; _ } -> applied s f (List.map (lower env) arguments) Fun.id
       | _ -> assert false)
@@ -1107,7 +1107,7 @@ and taken_along env own ty read =
         Some_of (List.mapi word types)
     | _ -> Whole (value, kind_of s whole)
   in
-  if List.mem_assoc own env.known then Whole (value_of env own, kind_of s ty)
+  if by_name own env.known <> None then Whole (value_of env own, kind_of s ty)
   else
   let value = value_of env own in
   let tree = go value ty read in
@@ -1134,7 +1134,7 @@ and leaves_an_array s ty read =
   left ty read
 
 and value_of env name =
-  match List.assoc_opt name env.known with
+  match by_name name env.known with
   | None -> Names.find name env.locals
   | Some { what = Function (Written (there, f)); _ } -> lower there f
   | Some { what = Function (Value (f, _)); _ } -> f
@@ -1276,7 +1276,7 @@ and over_range s id types =
 
 (* ---- arrays that are not made: joined.ml ---- *)
 
-and items_of env own = match List.assoc_opt own env.known with Some { what = Items source; _ } -> Some source | _ -> None
+and items_of env own = match by_name own env.known with Some { what = Items source; _ } -> Some source | _ -> None
 
 and count_of = function
   | Range (_, count) -> count
@@ -1391,7 +1391,7 @@ and captured_twice_by = function
   | Value _ -> []
   | Written (env, f) ->
       let one (name, (ty, read)) =
-        match List.assoc_opt name env.known with
+        match by_name name env.known with
         | Some known -> captured known
         | None -> List.filter_map (function C.Var v, kind -> Some (v, kind) | _ -> None) (leaves (taken_along env name (concrete env.vars ty) read))
       in
@@ -1453,7 +1453,7 @@ and func_value env (f : expr) next =
   match f.e with
   | Lambda _ ->
       let one env (own, (ty, read)) next =
-        if read = All || List.mem_assoc own env.known then next env
+        if read = All || by_name own env.known <> None then next env
         else
           let tree = taken_along env own (concrete env.vars ty) read in
           bind_all env.s (List.map fst (leaves tree)) (fun words ->
@@ -1464,7 +1464,7 @@ and func_value env (f : expr) next =
       let rec go env = function [] -> next (Written (env, f)) | read :: rest -> one env read (fun env -> go env rest) in
       go env (List.rev (free [] [] f))
   | Global _ -> next (Written (env, f))
-  | Local own when List.mem_assoc own env.known -> ( match (List.assoc own env.known).what with Function f -> next f | _ -> assert false)
+  | Local own when by_name own env.known <> None -> ( match (List.assoc own env.known).what with Function f -> next f | _ -> assert false)
   | _ ->
       let result = match concrete env.vars f.ty with Fun (_, result) -> kind_of env.s result | _ -> assert false in
       bind env.s (lower env f) (fun value -> next (Value (value, result)))
@@ -1479,7 +1479,7 @@ and joined env pos id types arguments =
         let known what = all (`Known { number = fresh s; what } :: done_) rest in
         match a.e with
         | Local own when items_of env own <> None -> all (`Known (List.assoc own env.known) :: done_) rest
-        | Local own when List.mem_assoc own env.known && s.in_place id i -> all (`Known (List.assoc own env.known) :: done_) rest
+        | Local own when by_name own env.known <> None && s.in_place id i -> all (`Known (List.assoc own env.known) :: done_) rest
         | (Lambda _ | Global _) when (match look a.ty with Fun _ -> true | _ -> false) && s.in_place id i -> func_value env a (fun f -> known (Function f))
         | _ when i = 0 && Joined.chain a <> None && items_can_go env id a (List.tl arguments) -> source_of env a (fun source -> known (Items source))
         | _ -> bind s (lower env a) (fun value -> all (`Value value :: done_) rest))
