@@ -120,6 +120,11 @@ Archived is new in State. These places compile, but do not name it:
 Look at each: is that right for the new case? A test that names `Archived` and reaches a place takes it off the list. `tessera places p.tes` shows
 the whole list without running tests, and who uses functions with other code; `tessera places p.tes main` compares with that commit.
 
+Before you change a function, constant or type of a package: `tessera show parseLine` prints its text, the signatures of all that it calls, the types in it, who
+calls it in any file of the package, and its tests, each with its place. Paste its text back once you have changed it. `report.total` is the one in `report.tes`,
+`Money.cents` stands below a type, and `tessera show total Money src/main.tes` asks from another folder, for two at once. Long lists end with a count: `--all`.
+What it cannot know, since a file does not check, stands below `# missing`. Of a type it says who makes a value in the code; `fromJson` and random values are not among them.
+
 After a change that should not change what a function returns, `tessera compare p.tes` gives the same inputs to the old function of the last
 commit and to the new one; `tessera compare p.tes main` takes the old one from that commit:
 

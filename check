@@ -28,6 +28,9 @@
 #                                See test/made.ml and notes/allocations.md
 #   ./check cycles A B [PROGRAM...]    do programs need fewer cycles from compiler B than from A, and how sure is that? A, B: commits or folders.
 #                                Ten layouts of each program; some minutes. Also size and build work. See notes/measuring.md
+#   ./check callers [FOLDERS]    does tessera show name all who call a function or make a value of a type? Each pub function of these packages gets another
+#                                name and each type another field or case, and what breaks is compared.
+#                                Without FOLDERS all of programs/, two minutes. See test/callers_say.ml
 #   ./check calls [--list] FILES how many conditions at calls can `tessera check` prove? For notes/hints.md
 #   ./check dropped FILES        where do these programs drop a new state and use the old one? For notes/hints.md
 #   ./check proven SEED COUNT    is it true what check says about calls whose requires it can prove? 10,000 programs take a minute.
@@ -137,6 +140,9 @@ case "$1" in
         limit 60
         cd "$TESSERA_FROM" && TESSERA_BACKEND="$here/backend/target/release" exec "$here/_build/default/test/count_made.exe" "$@" ;;
     esac ;;
+  callers) shift; compiler; limit 600
+    [ $# -gt 0 ] || set -- $(for one in programs/*/tessera.toml; do dirname "$one"; done)
+    exec ./_build/default/test/callers.exe "$@" ;;
   calls) shift; compiler; limit 60; exec ./_build/default/test/count_calls.exe "$@" ;;
   dropped) shift; compiler; limit 60; exec ./_build/default/test/count_dropped.exe "$@" ;;
   proven) compiler; limit 600; exec ./_build/default/test/proven_says.exe "$2" "$3" $4 ;;

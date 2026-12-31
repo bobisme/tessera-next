@@ -14,6 +14,8 @@ let usage =
    tessera fmt --check FILE...   only says which ones would change; the exit code is 1 if there are any\n\
    tessera places FILE [COMMIT]  what is new since the last or this commit, and all places that take no notice of it\n\
    tessera compare FILE [COMMIT] do the functions that are not as in the last or this commit still give the same?\n\
+   tessera show NAME... [FILE]   all to read, check and change this function, constant or type: its text, the signatures of what it calls, its types, who calls it,\n\
+  \                              and its tests. In the package of FILE, or of this folder. pages.goal and State.demand are names too. --all, --json\n\
    tessera explain memory FILE FUNCTION [--all] [--json]    which arrays it copies, which new memory it takes, in which line and why\n\
   \                              always: each time that line runs. How often it runs is not counted\n\
   \                              written again: the same items go into another array, as in sort; other values, as from map(xs, x ↦ x + 1), are new memory\n\
@@ -280,6 +282,14 @@ let main () =
         let answer = Explain.memory program (Explain.wanted program name) in
         let callers = Explain.callers program answer in
         print_string (if List.mem "--json" options then Explain.json ~callers ~texts answer else Explain.show ~all:(List.mem "--all" options) ~callers ~texts answer)
+    | "show" :: words ->
+        let options, words = List.partition (String.starts_with ~prefix:"-") words in
+        let is_file word = Filename.check_suffix word Files.ending || String.contains word '/' in
+        let files, names = List.partition is_file words in
+        if names = [] || List.length files > 1 || List.exists (fun one -> one <> "--all" && one <> "--json") options then (prerr_string usage; exit 2);
+        let good, text = Show.answers ~all:(List.mem "--all" options) ~json:(List.mem "--json" options) ~keep:large ~disk:Build.disk ~file:(List.nth_opt files 0) names in
+        print_string text;
+        if not good then exit 1
     | [ "core"; path ] -> List.iter (fun f -> print_endline (Core.print f)) (fst (Lower.run (load path)))
     | [ "clif"; path ] -> print_string (Clif.program (Lower.run (load path)))
     | _ ->
@@ -289,7 +299,7 @@ let main () =
   | Build.Failed why ->
       prerr_endline why;
       exit 1
-  | Explain.Not_there why ->
+  | Explain.Not_there why | Show.Cannot why ->
       prerr_endline why;
       exit 1
   (* What only shows when machine code is made: see Lower.func. *)
@@ -305,5 +315,5 @@ let () =
   match Sys.argv with
   (* These are over before it would pay to collect what is old: 9 to 17 % less work. Only up to a heap of 256 MB (ramp.ml). The others try functions
      with many values, for as long as that takes. *)
-  | words when Array.length words > 1 && List.mem words.(1) [ "check"; "run"; "build"; "core"; "clif" ] -> Ramp.up main
+  | words when Array.length words > 1 && List.mem words.(1) [ "check"; "run"; "build"; "core"; "clif"; "show" ] -> Ramp.up main
   | _ -> main ()

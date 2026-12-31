@@ -109,8 +109,10 @@ type loaded = {
 
    `package`: what is around a folder. Tests with files that are nowhere on the disk say it themselves, and then also which there are, such as report.tes: `files`, asked for only if somebody needs a type of another file.
 
+   `also`: files of the package that belong to it as though this text named them, for tessera show.
+
    `disk`: from there come the packages that it uses, and what they may do. *)
-let load ?(keep = max_int) ?(disk = Build.disk) ?package ?files ~read path text =
+let load ?(keep = max_int) ?(disk = Build.disk) ?package ?files ?(also = []) ~read path text =
   let bytes = ref 0 in
   let is_large () = !bytes >= keep in
   (* What each file offers, together with those that it uses. *)
@@ -239,6 +241,7 @@ let load ?(keep = max_int) ?(disk = Build.disk) ?package ?files ~read path text 
         let is_test = function RowTest _ | BlockTest _ | Property _ -> true | _ -> false in
         let definitions = if package = "" then definitions else lazy (List.filter (fun one -> not (is_test one)) (Lazy.force definitions)) in
         let alone = alone (List.hd chain) wanted in
+        let uses = if name = "" then uses @ List.filter_map (fun file -> if List.mem_assoc file uses then None else Some (file, { file = path; line = 1; col = 1 })) also else uses in
         let uses = List.fold_left (fun uses (_, file, pos) -> if List.mem_assoc file uses then uses else uses @ [ (file, pos) ]) uses alone in
         List.iter (fun (other, pos) -> follow chain pos other) uses;
         let alone = List.map (fun (name, file, _) -> (name, file)) alone in

@@ -1,0 +1,59 @@
+== show leaves out who hands a function on
+src/show.ml
+--     | Global (id, _) | Constant id -> (
+++     | Call ({ e = Global (id, _); _ }, _) | Constant id -> (
+
+== show leaves out constants
+src/show.ml
+--   Hashtbl.iter (fun id (e : T.expr) -> if is_ours e.pos && Types.package_of id = "" then go e) program.constants;
+++   Hashtbl.iter (fun id (e : T.expr) -> if is_ours e.pos && Types.package_of id <> "" then go e) program.constants;
+
+== show leaves out tests
+src/show.ml
+--   List.iter (fun test -> List.iter go (Places.code_of_test test)) program.tests;
+++   List.iter (fun test -> ignore (Places.code_of_test test)) program.tests;
+
+== show asks only the file that nobody uses first
+src/files.ml
+--         let uses = if name = "" then uses @
+++         let also = List.take 1 also in let uses = if name = "" then uses @
+
+== show does not say which files do not check
+src/show.ml
+--         let first = if first = None then List.nth_opt mistakes 0 else first in
+++         let first = if first = None then None else first in
+
+== a file with a mistake is taken for one that checks
+src/show.ml
+-- else go rest (more @ dark) first
+++ else go rest dark first
+
+== show leaves out the ## lines above a definition
+src/show.ml
+-- if n > 1 && String.starts_with ~prefix:"##" (String.trim
+++ if n > 1 && String.starts_with ~prefix:"###" (String.trim
+
+== show prints a definition as it stands and not as fmt writes it
+src/show.ml
+--   match formatted with
+++   match Option.bind formatted (fun _ -> None) with
+
+== a name of a binding has no type in show
+src/show.ml
+--     | Let (pattern, value, _) -> if not (is_plain value) then add pattern
+++     | Let (pattern, value, _) -> if is_plain value then add pattern
+
+== show leaves out who makes a value of a type with a rule
+src/show.ml
+--         match Types.made_for program.types id with Some (key, _) -> add key true e.pos | None -> ())
+++         match Types.made_for program.types id with Some (key, _) -> add key false e.pos | None -> ())
+
+== show does not say that a file which cannot be read has the word
+src/show.ml
+--         let is_there = words_in_the_dark t (snd (Common.split_name name)) <> [] in
+++         let is_there = words_in_the_dark t (snd (Common.split_name name)) = [name] in
+
+== the signature in show ends at an arrow in a text
+src/show.ml
+-- if i > 0 && one.token = SIGN "←" then Hashtbl.replace
+++ if i > 0 && one.token = TEXT "←" then Hashtbl.replace
