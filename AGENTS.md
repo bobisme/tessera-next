@@ -68,7 +68,7 @@ where it matters (`bn-38j`).
 - Work in a maw workspace (`maw ws create NAME --from main`), never in the main checkout.
 - **Nobody approves their own work.** Another agent reads the change against the guide, tries to break it, and writes on the bone what
   it tried and found. A fresh subagent will do. Then merge, **from the main checkout**, where the lock is:
-  `sh .maw/finish.sh NAME "..."` in the main checkout runs all tests and then `./land`: it merges, compares main with what was tested in the workspace, and pushes only if both are the same.
+  `./finish NAME "..."` in the main checkout runs all tests, waits for its turn, merges main, tests again only if that brought more than notes, and calls `./land`: it merges, compares main with what was tested in the workspace, and pushes only if both are the same.
   Then it removes the workspace (Bob, 2026-12-29). For more work make a new one from main. A workspace that is given up is removed too:
   `maw ws destroy NAME`. `maw ws list` shows only what somebody is working on.
 - **Nobody waits for a review** (Bob, 2026-12-28). The next step starts at once, on top of the work that is being reviewed. What is not

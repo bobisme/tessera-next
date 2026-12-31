@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""finish NAME "MESSAGE": everything from a reviewed workspace to main. Stops at the first failure. Start it in the main checkout.
+finish --tested NAME "MESSAGE": all tests have passed for what is committed there.
+
+Tests take minutes, and main moved meanwhile: of the night to 2026-12-31 about 15 of 90 landings had to test all of it once more, one of them three times
+(bn-17di). So the long tests run first, beside those of others. Then this waits for its turn, first come first served, and only in its turn it merges main for the last
+time, tests what that has changed and calls ./land. Nobody else comes to main with this command until then.
+
+The turn saves work and is no promise. What is pushed is what was tested because ./land looks, whoever has a turn: notes, tasks, and whoever calls ./land directly
+can still come between.
+"""
+
+import fcntl
+import os
+import re
+import subprocess
+import sys
+import time
+
+# So long can one have the turn before it calls ./land. Most need one or two minutes. Then the next one goes past it, and it stops itself. A ./land that has
+# begun is not stopped, since half a landing is worse than a long one: it has a lock of its own, and whoever comes then sees that main has moved.
+LONGEST = float(os.environ.get("TESSERA_TURN_SECONDS", 1200))
+ROOT = os.path.dirname(os.path.abspath(__file__))
+SAID = os.environ.get("TESSERA_FINISH_SAID", "/tmp/opencode")
+NOTHING_TESTED = [".", ":!.bones", ":!notes/*.md", ":!AGENTS.md"]
+
+
+def say(text):
+    print(text, flush=True)
+
+
+def stop(why):
+    say(f"STOP: {why}")
+    sys.exit(1)
+
+
+def now():
+    """Nobody can set this clock, and it goes on while the PC sleeps."""
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
+class Turn:
+    """A ticket is a file in .maw/turn whose name begins with its number. Its owner keeps a lock on it, which the system takes away when the owner dies: so a
+    ticket without a lock is nobody's, and whoever sees it throws it away. In the file stands since when the owner has had the turn. Whoever looks first writes
+    that down: the owner may be stopped (Ctrl-Z), and nobody would ever go past it."""
+
+    def __init__(self, folder, name):
+        self.folder, self.name, self.path, self.since = folder, name, None, None
+        os.makedirs(folder, exist_ok=True)
+        # Two for one workspace would merge main under each other's tests.
+        self.mine = open(os.path.join(folder, f"of-{name}"), "a")
+        try:
+            fcntl.flock(self.mine, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            stop(f"another ./finish is at work for {name}")
+
+    def alone(self, work):
+        """One at a time looks at the tickets or changes them. This takes no longer than a moment."""
+        with open(os.path.join(self.folder, "lock"), "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            return work()
+
+    def tickets(self):
+        return sorted(one for one in os.listdir(self.folder) if re.match(r"\d{9}-", one))
+
+    def take(self):
+        def work():
+            last = max((int(one[:9]) for one in self.tickets()), default=0)
+            self.path = os.path.join(self.folder, f"{last + 1:09}-{self.name}")
+            # Python closes it in the programs that this one starts, so none of them can keep the turn, except ./land: see `land`.
+            self.file = open(self.path, "w+")
+            fcntl.flock(self.file, fcntl.LOCK_EX)
+
+        self.alone(work)
+
+    def begun(self, file):
+        """Since when this first ticket has had the turn: since now, if that does not stand there."""
+        file.seek(0)
+        if re.fullmatch(r"\d+\.\d+", text := file.read()):
+            return float(text)
+        file.seek(0)
+        file.truncate()
+        file.write(f"{(since := now()):.3f}")
+        file.flush()
+        return since
+
+    def before_me(self):
+        """The ticket whose turn it is, or None: it is mine."""
+
+        def work():
+            for one in self.tickets():
+                path = os.path.join(self.folder, one)
+                if path == self.path:
+                    self.since = self.begun(self.file)
+                    return None
+                with open(path, "r+") as file:
+                    try:
+                        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        if now() - self.begun(file) < LONGEST:
+                            return one[10:]
+                    else:
+                        os.unlink(path)
+            stop("somebody has taken my ticket away")
+
+        return self.alone(work)
+
+    def wait(self):
+        self.take()
+        told = None
+        while (one := self.before_me()) is not None:
+            if one != told:
+                say(f"waits for its turn, behind {one}")
+                told = one
+            time.sleep(0.2)
+
+    def left(self):
+        seconds = LONGEST - (now() - self.since)
+        if seconds <= 0:
+            stop(f"this turn took more than {LONGEST:.0f} seconds, so the next one has it. Nothing has landed")
+        return seconds
+
+    def end(self):
+        def work():
+            if os.path.exists(self.path):
+                os.unlink(self.path)
+            fcntl.flock(self.file, fcntl.LOCK_UN)
+
+        self.alone(work)
+
+
+class Landing:
+    def __init__(self, name, message):
+        self.name, self.message = name, message
+        self.space = os.path.join(ROOT, ".maw/workspaces", name)
+        if not re.fullmatch(r"\w[\w.-]*", name) or not os.path.isdir(self.space):
+            stop(f"there is no workspace {name}")
+        self.turn = Turn(os.path.join(ROOT, ".maw/turn"), name)
+        # What has passed all tests. Nothing else may land: somebody can commit there while this waits.
+        self.good = None
+
+    def git(self, *words, fine=True):
+        done = subprocess.run(["git", *words], cwd=self.space, capture_output=True, text=True)
+        if fine and done.returncode:
+            stop(f"git {' '.join(words)}: {(done.stderr + done.stdout).strip()[-300:]}")
+        return done
+
+    def said(self, what):
+        return os.path.join(SAID, f"{what}-{self.name}.txt")
+
+    def check(self, what, *words):
+        """./check there. All that it says goes into a file, which this gives."""
+        path = self.said(what)
+        if self.turn.since:
+            self.turn.left()
+        with open(path, "w") as out:
+            work = subprocess.Popen(["./check", *words], cwd=self.space, stdout=out, stderr=subprocess.STDOUT)
+            try:
+                code = work.wait(self.turn.left() if self.turn.since else None)
+            except subprocess.TimeoutExpired:
+                work.terminate()
+                work.wait()
+                self.turn.left()
+                code = 1
+        with open(path, errors="replace") as file:
+            lines = file.read().split("\n")
+        return code, lines
+
+    def join(self):
+        if self.git("status", "--porcelain").stdout:
+            stop(f"{self.name} has changes that are not committed")
+        # One commit for all of this: main can move at any moment.
+        main = self.main = self.git("rev-parse", "main").stdout.strip()
+        self.git("merge", "-m", f"Merge main into {self.name}", main, fine=False)
+        conflicts = self.git("diff", "--name-only", "--diff-filter=U").stdout.split()
+        # What the parts of the suite cost is measured anew. Nothing else is resolved here.
+        if conflicts and all(one.startswith("test/costs/") for one in conflicts):
+            for one in conflicts:
+                # One that main does not have any more goes away.
+                there = self.git("show", f"{main}:{one}", fine=False)
+                if there.returncode:
+                    self.git("rm", "-qf", one)
+                else:
+                    with open(os.path.join(self.space, one), "w") as file:
+                        file.write(there.stdout)
+                    self.git("add", one)
+            self.git("commit", "-qm", f"Merge main into {self.name}")
+            code, lines = self.check("costs", "costs")
+            if code:
+                say("\n".join(line[:250] for line in lines[-6:]))
+                stop("./check costs")
+            if self.git("status", "--porcelain", "test/costs").stdout:
+                self.git("add", "test/costs")
+                self.git("commit", "-qm", "What the tests cost, after the merge")
+        elif conflicts:
+            stop(f"conflicts: {' '.join(conflicts)}")
+        elif self.git("merge-base", "--is-ancestor", main, "HEAD", fine=False).returncode:
+            stop("git could not merge main")
+        if marks := self.git("grep", "-lE", "^(<{7}|>{7}) ", "--", ".", ":!.bones", fine=False).stdout:
+            stop(f"marks of a conflict: {marks.strip()}")
+
+    def head(self):
+        if not os.path.isdir(self.space):
+            stop(f"the workspace {self.name} is gone")
+        return self.git("rev-parse", "HEAD").stdout.strip()
+
+    def is_as_tested(self):
+        if (head := self.head()) != self.good:
+            stop(f"{self.name} is at {head[:8]} by now, and {self.good[:8]} was tested")
+
+    def differs(self, before):
+        return self.git("diff", "--quiet", before, "HEAD", "--", *NOTHING_TESTED, fine=False).returncode != 0
+
+    def test(self, *since):
+        """`since`: what was tested already. Then only those planted mistakes that a merge since then can have to do with."""
+        # Mistakes whose lines are not there any more: that takes a second, and was the reason for many failures behind minutes of tests.
+        early = subprocess.run([sys.executable, "test/planted.py", "--count", "--changed", "main"], cwd=self.space, capture_output=True, text=True)
+        if early.returncode:
+            say((early.stdout + early.stderr).strip()[:1500])
+            stop("./check planted")
+        code, lines = self.check("all", "all")
+        if code:
+            say("\n".join(line[:250] for line in lines if re.search("suite:|TOO SLOW|FAILED|check:", line)))
+            stop("./check all")
+        say("\n".join(line for line in lines if "suite:" in line))
+        # Only those in changed files, and new ones. All of them run twice a day on main (Bob, 2026-12-30).
+        code, lines = self.check("planted", "planted", "--changed", "main", *since)
+        say("\n".join(line[:300] for line in [line for line in lines if line and not line.startswith("found")][-5:]))
+        if code:
+            stop("./check planted")
+
+    def land(self):
+        """Whether main was newer than what was tested, once more: with notes, or by somebody who called ./land."""
+        self.turn.left()
+        path = self.said("land")
+        with open(path, "w") as out:
+            # It keeps the turn, even if somebody ends this program: half a landing is worse than a long one.
+            work = subprocess.Popen(
+                ["./land", self.name, self.message], cwd=ROOT, stdout=out, stderr=subprocess.STDOUT, pass_fds=[self.turn.file.fileno(), self.turn.mine.fileno()], start_new_session=True
+            )
+            while True:
+                try:
+                    code = work.wait()
+                    break
+                except KeyboardInterrupt:
+                    say("./land has begun, and goes on to its end")
+        with open(path, errors="replace") as file:
+            lines = file.read().split("\n")
+        # Exactly this line: a failed ./check land may quote it. And only if it is so.
+        if code and any(line.startswith(f"land: {self.name} does not have all of main") for line in lines) and self.git("rev-parse", "main").stdout.strip() != self.main:
+            return True
+        say("\n".join([line for line in lines if line and not line.startswith(" ") and "whitespace" not in line][-5:]))
+        subprocess.run(["git", "status", "--short"], cwd=ROOT)
+        if code:
+            stop(f"./land ended with {code}. All that it said: {path}")
+        return False
+
+    def finish(self, tested):
+        if not tested:
+            self.join()
+        self.good = self.head()
+        if not tested:
+            self.test()
+        self.turn.wait()
+        try:
+            while True:
+                self.is_as_tested()
+                self.join()
+                before, self.good = self.good, self.head()
+                if self.differs(before):
+                    say("main has more than new notes: the tests once more, in this turn")
+                    self.test("--since", before)
+                # Notes that came meanwhile may point to something that is renamed here.
+                if os.path.exists(os.path.join(self.space, "test/links.sh")) and subprocess.run(["sh", "test/links.sh"], cwd=self.space).returncode:
+                    stop("./check links")
+                self.is_as_tested()
+                if not self.land():
+                    return
+                say("main has moved")
+        finally:
+            self.turn.end()
+
+
+def main():
+    words = sys.argv[1:]
+    tested = words[:1] == ["--tested"]
+    if tested:
+        words = words[1:]
+    if len(words) != 2:
+        sys.exit(__doc__.split("\n\n")[0])
+    os.makedirs(SAID, exist_ok=True)
+    Landing(*words).finish(tested)
+
+
+main()

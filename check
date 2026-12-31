@@ -41,7 +41,8 @@
 #   ./check steady SEED COUNT    does it say the same if lines and definitions about something else stand in between? 2,000 take a minute.
 #   ./check links                does a link, a heading or a path in our notes, the guide, README or AGENTS lead nowhere? Also in ./check all.
 #                                Only files that Git knows count.
-#   ./check land                 does ./land bring in what was tested, also when main moves meanwhile and when two land at once? In throwaway repositories.
+#   ./check land                 does ./land bring in what was tested, also when main moves meanwhile and when two land at once? And does ./finish give turns,
+#                                also if three come at once, and if somebody dies in its turn? In throwaway repositories.
 #   ./check disks SEED COUNT     does the disk in memory that tests have answer like the real one? ./check disks write: test/both_disks.txt anew.
 #   ./check throws SEED SECONDS  does the compiler end with an exception? Random changes to all programs here, 700 in a second. See test/throws.ml
 #   ./check names SEED COUNT     names of files that are no UTF-8, against Python: list, open, rename, remove. 1,000 folders. See test/names.py
@@ -90,7 +91,9 @@ if [ -z "$TESSERA_LIMITED" ]; then
     fi
     export TESSERA_PLANTED_BY="$planted"
     size=$(shift; $planted --count "$@") || exit 1
-    if [ "$size" = few ]; then locks="$lock-few-1 $lock-few-2 $lock-few-3"; else locks=$lock; fi
+    # It only says so, and waits for nobody.
+    [ "$size" = none ] && { shift; exec $planted "$@"; }
+    case $size in few) locks="$lock-few-1 $lock-few-2 $lock-few-3" ;; turn) locks=$lock-turn ;; *) locks=$lock ;; esac
     got=
     for one in $locks; do exec 9> "$one.lock"; flock -n 9 && { got=1; break; }; done
     [ -n "$got" ] || { echo "check: waits for another ./check planted" >&2; flock 9; }
@@ -166,7 +169,7 @@ case "$1" in
     opam exec -- dune build --root . --no-print-directory @code || exit 1; limit 600
     cd _build/default/test && TESSERA_BACKEND="$here/backend/target/release" OCAMLRUNPARAM=d=4 exec ./code_says.exe "$2" "$3" ;;
   links) compiler; limit 30; sh test/links_say.sh && exec sh test/links.sh ;;
-  land) exec python3 test/landing.py ;;
+  land) python3 test/since.py && exec python3 test/landing.py ;;
   throws) compiler; limit 3600; cd test && exec ../_build/default/test/throws.exe "$2" "$3" ;;
   ends) compiler; limit 600; exec ./_build/default/test/always_ends.exe "$2" "$3" ;;
   names) compiler; exec python3 test/names.py "$2" "$3" ;;

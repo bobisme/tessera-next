@@ -1,11 +1,16 @@
-"""./check land: does ./land bring into main what was tested, all of it, and nothing else?
+"""./check land: does ./land bring into main what was tested, all of it, and nothing else? And do those who use ./finish come one after the other?
 
 Three times in two days a landing took out what another one had just brought in (2026-12-30). So this runs the real ./land in throwaway repositories, whose
 `origin` is a folder beside them. Their ./check is a small script: it waits, or changes main, at the moment that a case is about.
 """
 
+import concurrent.futures
+import contextlib
+import fcntl
 import os
 import shutil
+import re
+import signal
 import subprocess
 import sys
 import time
@@ -17,9 +22,12 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHECK = """#!/bin/sh
 work=$(git rev-parse --path-format=absolute --git-common-dir)/../../work
 name=$(basename "$PWD")
+echo "$name $*" >> "$work/log"
 if [ -f "$work/$name" ]; then mv "$work/$name" "$work/$name.now"; sh "$work/$name.now" "$work/../repo" || exit 1; fi
 [ ! -f broken ]
 """
+# In the place of test/planted.py. ./finish asks it whether the entries are up to date.
+COUNT = "print('few')\n"
 
 
 class Wrong(Exception):
@@ -27,7 +35,7 @@ class Wrong(Exception):
 
 
 class Repository:
-    def __init__(self, land, top):
+    def __init__(self, scripts, top):
         self.top = top
         self.root = os.path.join(self.top, "repo")
         os.makedirs(os.path.join(self.root, ".bones/events"))
@@ -38,8 +46,11 @@ class Repository:
         for key, value in [("user.name", "test"), ("user.email", "test@example.invalid"), ("commit.gpgsign", "false"), ("core.hooksPath", "/dev/null")]:
             self.git("config", key, value)
         self.git("remote", "add", "origin", "../origin.git")
-        shutil.copy(land, os.path.join(self.root, "land"))
-        for name, text in {"check": CHECK, "one": "1\n2\n3\n4\n5\n6\n7\n8\n", "two": "2\n", ".bones/events/1.events": "first\n", ".bones/lock": ""}.items():
+        self.started = []
+        for name, path in scripts.items():
+            shutil.copy(path, os.path.join(self.root, name))
+        os.mkdir(os.path.join(self.root, "test"))
+        for name, text in {"check": CHECK, "test/planted.py": COUNT, "one": "1\n2\n3\n4\n5\n6\n7\n8\n", "two": "2\n", ".bones/events/1.events": "first\n", ".bones/lock": ""}.items():
             self.write(name, text)
         os.chmod(os.path.join(self.root, "check"), 0o755)
         self.commit("the first")
@@ -82,6 +93,58 @@ class Repository:
 
     def start(self, name):
         return subprocess.Popen(["./land", name, f"message of {name}"], cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+    def finish(self, name, seconds=60, tested=False):
+        words = [os.path.join(self.root, "finish"), *(["--tested"] if tested else []), name, f"message of {name}"]
+        env = {**os.environ, "TESSERA_FINISH_SAID": os.path.join(self.top, "said"), "TESSERA_TURN_SECONDS": str(seconds)}
+        self.started.append(subprocess.Popen(words, cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, start_new_session=True))
+        return self.started[-1]
+
+    def leave(self):
+        """Ends all that a case has started, before its folder goes away."""
+        for name in "go", "stop":
+            self.write(f"../work/{name}", "")
+        for one in self.started:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(one.pid, signal.SIGKILL)
+        for _ in range(1000):
+            if not any(self.is_ours(pid) for pid in os.listdir("/proc") if pid.isdigit()):
+                return
+            time.sleep(0.01)
+
+    def is_ours(self, pid):
+        try:
+            return os.readlink(f"/proc/{pid}/cwd").startswith(os.path.realpath(self.top))
+        except OSError:
+            return False
+
+    def until(self, what, test):
+        """Waits until this is so."""
+        for _ in range(3000):
+            if test():
+                return
+            time.sleep(0.01)
+        raise Wrong(f"it does not come to this: {what}")
+
+    def tickets(self):
+        folder = os.path.join(self.root, ".maw/turn")
+        return [one[10:] for one in sorted(os.listdir(folder)) if re.match(r"\d{9}-", one)] if os.path.isdir(folder) else []
+
+    def is_there(self, name):
+        return os.path.exists(os.path.join(self.top, "work", name))
+
+    def runs(self, words):
+        with open(os.path.join(self.top, "work/log")) as file:
+            return file.read().split("\n").count(words)
+
+    def log(self, name):
+        """What ./check was asked for there."""
+        with open(os.path.join(self.top, "work/log")) as file:
+            return [line[len(name) + 1:] for line in file.read().split("\n") if line.startswith(f"{name} ")]
+
+    def landed(self):
+        """The messages of those that have landed, the first one first."""
+        return [one[-1] for one in reversed(self.git("log", "--format=%s", "main").split("\n")) if one.startswith("message of ")]
 
     def land(self, name):
         return self.end(self.start(name))
@@ -298,8 +361,372 @@ def bones(repo):
     want("the lines", sorted(repo.git("show", "origin/main:.bones/events/1.events").split("\n")), ["first", "from a", "from main"])
 
 
+LINES = {"a": "A\n2\n3\n4\n5\n6\n7\n8\n", "b": "1\n2\n3\nB\n5\n6\n7\n8\n", "c": "1\n2\n3\n4\n5\n6\n7\nC\n"}
+
+
+def three_at_once(repo):
+    """Three whose tests run at the same time: each lands with one call, and tests at most once more, in its turn"""
+    for name, text in LINES.items():
+        repo.workspace(name, {f"new_{name}": f"{name}\n", "one": text})
+        repo.when(name, 'cd "$1/../work" && : > %s.ready && while [ ! -f a.ready ] || [ ! -f b.ready ] || [ ! -f c.ready ]; do sleep 0.01; done\n' % name)
+    landings = {name: repo.finish(name) for name in LINES}
+    ended = {name: repo.end(landing) for name, landing in landings.items()}
+    said = "\n".join(text for _, text in ended.values())
+    want(said, [fine for fine, _ in ended.values()], [True] * 3)
+    pushed(repo, {"new_a": "a\n", "new_b": "b\n", "new_c": "c\n", "one": "A\n2\n3\nB\n5\n6\n7\nC\n"}, said)
+    first, *others = repo.landed()
+    want("how often the first one was tested", repo.runs(f"{first} all"), 1)
+    want("how often the others were tested", [repo.runs(f"{name} all") for name in others], [2, 2])
+    want("the tickets", repo.tickets(), [])
+
+
+MOVE = 'cd "$1" && mkdir -p src && echo m > src/moved && git add src && git commit -qm moved && git push -q\n'
+
+
+def later(name, runs, script):
+    """`script`, after so many other runs of ./check there."""
+    for n in range(runs):
+        script = f"cat > \"$1/../work/{name}\" <<'NEXT{n}'\n{script}NEXT{n}\n"
+    return script
+
+
+def holds(repo, name):
+    """This one has the turn, and what it tests there does not come to an end before work/go. Main moved while it was tested the first time."""
+    repo.workspace(name, {f"new_{name}": f"{name}\n"})
+    # In front of the turn there are two runs, `all` and `planted`.
+    repo.when(name, later(name, 2, ': > "$1/../work/%s.in" && while [ ! -f "$1/../work/go" ]; do sleep 0.01; done\n' % name) + MOVE)
+
+
+def in_order(repo):
+    """Who comes first has the turn first"""
+    holds(repo, "c")
+    landings = [repo.finish("c")]
+    repo.until("c has the turn", lambda: repo.is_there("c.in"))
+    for name in "b", "a":
+        repo.workspace(name, {f"new_{name}": f"{name}\n"})
+        landings.append(repo.finish(name))
+        repo.until(f"{name} waits", lambda: name in repo.tickets())
+    want("nobody goes past it", repo.landed(), [])
+    repo.write("../work/go", "")
+    ended = [repo.end(landing) for landing in landings]
+    want(ended, [fine for fine, _ in ended], [True] * 3)
+    want("the order", repo.landed(), ["c", "b", "a"])
+    pushed(repo, {"new_a": "a\n", "new_b": "b\n", "new_c": "c\n", "src/moved": "m\n"}, str(ended))
+
+
+def dies_in_its_turn(repo):
+    """Somebody dies in its turn: the next one has it at once"""
+    holds(repo, "a")
+    dead = repo.finish("a")
+    repo.until("a has the turn", lambda: repo.is_there("a.in"))
+    repo.workspace("b", {"new_b": "b\n"})
+    landing = repo.finish("b")
+    repo.until("b waits", lambda: "b" in repo.tickets())
+    dead.kill()
+    fine, said = repo.end(landing)
+    repo.write("../work/go", "")
+    dead.communicate(timeout=60)
+    want(said, fine, True)
+    pushed(repo, {"new_b": "b\n", "src/moved": "m\n"}, said)
+    want("the tickets", repo.tickets(), [])
+
+
+def takes_too_long(repo):
+    """Somebody takes too long: the next one has the turn, and the first one does not land any more"""
+    holds(repo, "a")
+    slow = repo.finish("a", seconds=4)
+    repo.until("a has the turn", lambda: repo.is_there("a.in"))
+    # It hangs, and does not notice itself how long it takes.
+    slow.send_signal(signal.SIGSTOP)
+    repo.workspace("b", {"new_b": "b\n"})
+    fine, said = repo.end(repo.finish("b", seconds=4))
+    want(said, fine, True)
+    # Its tests pass now, and it must not land all the same.
+    repo.write("../work/go", "")
+    slow.send_signal(signal.SIGCONT)
+    fine, said = repo.end(slow)
+    want(said, (fine, "took more than" in said), (False, True))
+    pushed(repo, {"new_b": "b\n", "src/moved": "m\n"}, said)
+
+
+def fails_in_its_turn(repo):
+    """What passed alone fails with what another one has brought: it does not land, and the next one does"""
+    repo.workspace("a", {"new_a": "a\n"})
+    repo.when("a", later("a", 2, "echo FAILED together; exit 1\n") + MOVE)
+    fine, said = repo.end(repo.finish("a"))
+    want(said, (fine, "FAILED together" in said), (False, True))
+    repo.workspace("b", {"new_b": "b\n"})
+    fine, said = repo.end(repo.finish("b"))
+    want(said, fine, True)
+    pushed(repo, {"new_b": "b\n", "src/moved": "m\n"}, said)
+
+
+def past_the_turns(repo):
+    """Somebody comes to main without a turn while ./land tests: once more, with that"""
+    repo.workspace("a", {"new_a": "a\n"})
+    # The first run is `all`, the second one `planted`, the third one that of ./land.
+    repo.when("a", later("a", 2, MOVE))
+    fine, said = repo.end(repo.finish("a"))
+    want(said, (fine, "main has moved" in said), (True, True))
+    pushed(repo, {"new_a": "a\n", "src/moved": "m\n"}, said)
+    want("how often it was tested", repo.runs("a all"), 2)
+
+
+def only_notes(repo):
+    """Only notes came meanwhile: no test runs again"""
+    repo.workspace("a", {"new_a": "a\n"})
+    repo.when("a", 'cd "$1" && mkdir -p notes && echo n > notes/n.md && git add notes && git commit -qm notes && git push -q\n')
+    fine, said = repo.end(repo.finish("a"))
+    want(said, fine, True)
+    pushed(repo, {"new_a": "a\n", "notes/n.md": "n\n"}, said)
+    want("how often it was tested", repo.runs("a all"), 1)
+
+
+def conflict(repo):
+    """The same line from two sides: it stops, and nothing lands"""
+    repo.workspace("a", {"two": "a\n"})
+    repo.write("two", "main\n")
+    repo.commit("main")
+    repo.git("push", "-q")
+    fine, said = repo.end(repo.finish("a"))
+    want(said, (fine, "STOP: conflicts: two" in said), (False, True))
+    pushed(repo, {"two": "main\n"}, said)
+
+
+def hangs_in_its_turn(repo):
+    """What it tests in its turn never ends: it stops itself"""
+    holds(repo, "a")
+    fine, said = repo.end(repo.finish("a", seconds=2))
+    want(said, (fine, "took more than" in said), (False, True))
+    pushed(repo, {"src/moved": "m\n"}, said)
+
+
+def stopped_while_it_waits(repo):
+    """One that waits is stopped with Ctrl-Z: those behind it go past it after a while, and it does not land when it wakes up"""
+    holds(repo, "c")
+    first = repo.finish("c")
+    repo.until("c has the turn", lambda: repo.is_there("c.in"))
+    waiting = {}
+    for name in "a", "b":
+        repo.workspace(name, {f"new_{name}": f"{name}\n"})
+        waiting[name] = repo.finish(name, seconds=3)
+        repo.until(f"{name} waits", lambda: name in repo.tickets())
+    waiting["a"].send_signal(signal.SIGSTOP)
+    repo.write("../work/go", "")
+    want("c", repo.end(first)[0], True)
+    fine, said = repo.end(waiting["b"])
+    want(said, fine, True)
+    waiting["a"].send_signal(signal.SIGCONT)
+    fine, said = repo.end(waiting["a"])
+    want(said, (fine, "took more than" in said), (False, True))
+    want("who landed", repo.landed(), ["c", "b"])
+
+
+def what_the_turn_tests(repo):
+    """In its turn it asks for all tests, and for the planted mistakes that the merge since the first tests can concern"""
+    repo.workspace("a", {"new_a": "a\n"})
+    tested = repo.git("rev-parse", "HEAD", at=repo.space("a"))
+    repo.when("a", MOVE)
+    fine, said = repo.end(repo.finish("a"))
+    want(said, fine, True)
+    want("what it asked for", repo.log("a"), ["all", "planted --changed main", "all", f"planted --changed main --since {tested}", ""])
+
+
+def committed_while_it_waits(repo):
+    """Somebody commits in the workspace while it waits for its turn: that was never tested, and does not land"""
+    holds(repo, "c")
+    first = repo.finish("c")
+    repo.until("c has the turn", lambda: repo.is_there("c.in"))
+    repo.workspace("a", {"new_a": "a\n"})
+    landing = repo.finish("a")
+    repo.until("a waits", lambda: "a" in repo.tickets())
+    repo.write("untested", "x\n", at=repo.space("a"))
+    repo.commit("untested", at=repo.space("a"))
+    repo.write("../work/go", "")
+    want("c", repo.end(first)[0], True)
+    fine, said = repo.end(landing)
+    want(said, (fine, "was tested" in said), (False, True))
+    pushed(repo, {"new_c": "c\n", "src/moved": "m\n"}, said)
+
+
+def committed_while_it_tests(repo):
+    """The same during the tests, in front of the turn and in it"""
+    commit = "echo x > untested && git add untested && git commit -qm untested\n"
+    for name, script in ("a", later("a", 1, commit)), ("b", later("b", 3, commit) + MOVE):
+        repo.workspace(name, {f"new_{name}": f"{name}\n"})
+        repo.when(name, script)
+        fine, said = repo.end(repo.finish(name))
+        want(said, (fine, "was tested" in said), (False, True))
+    pushed(repo, {"src/moved": "m\n"}, said)
+
+
+def two_for_one(repo):
+    """A second one for the same workspace stops at once"""
+    repo.workspace("a", {"new_a": "a\n"})
+    repo.when("a", ': > "$1/../work/a.in" && while [ ! -f "$1/../work/go" ]; do sleep 0.01; done\n')
+    first = repo.finish("a")
+    repo.until("a tests", lambda: repo.is_there("a.in"))
+    fine, said = repo.end(repo.finish("a"))
+    want(said, (fine, "another ./finish" in said), (False, True))
+    repo.write("../work/go", "")
+    fine, said = repo.end(first)
+    want(said, fine, True)
+    pushed(repo, {"new_a": "a\n"}, said)
+
+
+def ctrl_c_in_land(repo):
+    """Ctrl-C while ./land tests main: the landing goes on to its end, and nobody else has the turn until then"""
+    for name in "a", "b":
+        repo.workspace(name, {f"new_{name}": f"{name}\n"})
+    repo.when("repo", ': > "$1/../work/repo.in" && while [ ! -f "$1/../work/go" ]; do sleep 0.01; done\n')
+    landing = repo.finish("a")
+    repo.until("a is in main", lambda: repo.is_there("repo.in"))
+    behind = repo.finish("b")
+    repo.until("b waits", lambda: "b" in repo.tickets())
+    os.killpg(landing.pid, signal.SIGINT)
+    # And then somebody ends it for good: ./land still has the turn.
+    time.sleep(0.2)
+    os.killpg(landing.pid, signal.SIGKILL)
+    time.sleep(0.5)
+    want("b waits still", (behind.poll(), "b" in repo.tickets(), repo.runs("b ")), (None, True, 0))
+    repo.write("../work/go", "")
+    fine, said = repo.end(behind)
+    want(said, fine, True)
+    want("who landed", repo.landed(), ["a", "b"])
+    pushed(repo, {"new_a": "a\n", "new_b": "b\n"}, said)
+
+
+def ctrl_c_alone(repo):
+    """Ctrl-C while ./land tests main, and nothing more: it says how that ended"""
+    repo.workspace("a", {"new_a": "a\n"})
+    repo.when("repo", ': > "$1/../work/repo.in" && while [ ! -f "$1/../work/go" ]; do sleep 0.01; done\n')
+    landing = repo.finish("a")
+    repo.until("a is in main", lambda: repo.is_there("repo.in"))
+    os.killpg(landing.pid, signal.SIGINT)
+    time.sleep(0.2)
+    repo.write("../work/go", "")
+    fine, said = repo.end(landing)
+    want(said, (fine, "goes on to its end" in said, "is in main" in said), (True, True, True))
+    pushed(repo, {"new_a": "a\n"}, said)
+
+
+def stops(repo):
+    """All that has to stop it: each says why, ends with 1 and lands nothing"""
+    fail = "echo FAILED x; exit 1\n"
+    links = {"test/links.sh": "exit 1\n"}
+    cases = [
+        ("./check all", {}, fail, None),
+        ("./check planted", {}, later("a", 1, fail), None),
+        ("./check planted", {"test/planted.py": "import sys\nsys.exit('OUT OF DATE')\n"}, None, None),
+        ("./check links", links, None, None),
+        ("./land ended with 1", {}, later("a", 2, fail), None),
+        ("./land ended with 1", {}, later("a", 2, "echo 'land: f does not have all of main, FAILED'; exit 1\n"), None),
+        ("changes that are not committed", {}, None, "new_a"),
+        ("marks of a conflict", {"new_a": "<<<<<<< a\n"}, None, None),
+    ]
+    for number, (why, files, script, dirty) in enumerate(cases):
+        name = "abcdefgh"[number]
+        repo.workspace(name, {"new_a": "a\n", **files})
+        if script:
+            repo.when(name, script.replace("work/a", f"work/{name}"))
+        if dirty:
+            repo.write(dirty, "other\n", at=repo.space(name))
+        landing = repo.finish(name)
+        _, said = repo.end(landing)
+        want(f"{number}: {said}", (landing.returncode, f"STOP: {why}" in said or f"STOP: {name} has {why}" in said), (1, True))
+    pushed(repo, {}, said)
+    want("the tickets", repo.tickets(), [])
+    for name in "", ".", "a/", "none":
+        landing = repo.finish(name)
+        want("a name of no workspace", ("there is no workspace" in repo.end(landing)[1], landing.returncode), (True, 1))
+
+
+def costs(repo):
+    """What the tests cost, changed on both sides: main's numbers, measured anew. If that fails, it stops"""
+    os.makedirs(os.path.join(repo.root, "test/costs"))
+    for name in "x", "y":
+        repo.write(f"test/costs/{name}.txt", "1\n")
+    repo.commit("costs")
+    repo.run("maw", "epoch", "sync")
+    repo.git("push", "-q")
+    for name in "a", "b":
+        repo.workspace(name, {"test/costs/x.txt": "2\n", "test/costs/y.txt": "2\n"})
+    repo.write("test/costs/x.txt", "3\n")
+    repo.git("rm", "-q", "test/costs/y.txt")
+    repo.commit("other costs")
+    repo.git("push", "-q")
+    repo.when("b", "exit 1\n")
+    fine, said = repo.end(repo.finish("b"))
+    want(said, (fine, "STOP: ./check costs" in said), (False, True))
+    repo.when("a", "echo 4 >> test/costs/x.txt\n")
+    fine, said = repo.end(repo.finish("a"))
+    want(said, fine, True)
+    pushed(repo, {"test/costs/x.txt": "3\n4\n"}, said)
+
+
+def tested_before(repo):
+    """--tested: the caller has done the long tests"""
+    repo.workspace("a", {"new_a": "a\n"})
+    fine, said = repo.end(repo.finish("a", tested=True))
+    want(said, fine, True)
+    pushed(repo, {"new_a": "a\n"}, said)
+    want("what it asked for", repo.log("a"), [""])
+
+
+def broken_ticket(repo):
+    """Something else than a time stands in the ticket of somebody who has it: that counts as the beginning of its turn"""
+    folder = os.path.join(repo.root, ".maw/turn")
+    os.makedirs(folder)
+    with open(os.path.join(folder, "000000001-x"), "w") as ticket:
+        fcntl.flock(ticket, fcntl.LOCK_EX)
+        ticket.write("17x")
+        ticket.flush()
+        repo.workspace("a", {"new_a": "a\n"})
+        fine, said = repo.end(repo.finish("a", seconds=3))
+    want(said, (fine, "behind x" in said), (True, True))
+    pushed(repo, {"new_a": "a\n"}, said)
+
+
+OF_FINISH = [
+    three_at_once, in_order, dies_in_its_turn, takes_too_long, hangs_in_its_turn, stopped_while_it_waits, fails_in_its_turn, what_the_turn_tests,
+    committed_while_it_waits, committed_while_it_tests, two_for_one, past_the_turns, only_notes, ctrl_c_in_land, ctrl_c_alone, stops, costs, tested_before, broken_ticket, conflict,
+]
 CASES = [one, moved_while_testing, slow_at_first, slow_and_slow, slow_and_failed, slow_and_wrong, two_at_once, new_land, on_another_workspace, taken_out, fails, bones]
-# Would the cases find these mistakes in ./land? What it is, the lines as they are, and with the mistake.
+# Would the cases find these mistakes in ./finish? What it is, the lines as they are, and with the mistake.
+PLANTED_IN_FINISH = [
+    ("nobody waits for its turn", "        self.turn.wait()\n", "        self.turn.take()\n        self.turn.since = now()\n"),
+    ("the newest ticket goes first", "            for one in self.tickets():", "            for one in reversed(self.tickets()):"),
+    ("the ticket of a dead one counts", "                        os.unlink(path)\n            stop", "                        return one[10:]\n            stop"),
+    ("a turn never ends", "now() - self.begun(file) < LONGEST", "True"),
+    ("nobody writes down the turn of one that is stopped", "now() - self.begun(file) < LONGEST", "not file.read() or now() - self.begun(file) < LONGEST"),
+    ("a broken ticket counts as an old one", "        file.seek(0)\n        file.truncate()\n", "        return 0.0\n"),
+    ("a hung test in the turn never ends", "self.turn.left() if self.turn.since else None", "None"),
+    ("a commit while it waits lands", "            while True:\n                self.is_as_tested()", "            while True:"),
+    ("a commit during the tests in the turn lands", '                    stop("./check links")\n                self.is_as_tested()', '                    stop("./check links")'),
+    ("two at a time for one workspace", '            stop(f"another ./finish', '            say(f"another ./finish'),
+    ("Ctrl-C ends ./land", ", start_new_session=True", ""),
+    ("Ctrl-C ends the one that waits for ./land", "                except KeyboardInterrupt:", "                except ZeroDivisionError:"),
+    ("./land does not have the turn", ", pass_fds=[self.turn.file.fileno(), self.turn.mine.fileno()]", ""),
+    ("failed planted mistakes land", '        if code:\n            stop("./check planted")\n', ''),
+    ("entries that are out of date are noticed late", "        if early.returncode:", "        if False:"),
+    ("nothing planted is tried in the turn", 'self.test("--since", before)', 'self.test("--since", "HEAD")'),
+    ("source counts as notes", '":!AGENTS.md"]', '":!AGENTS.md", ":!src"]'),
+    ("dead links land", '                    stop("./check links")', "                    pass"),
+    ("a conflict in the costs stops", "if conflicts and all(", "if False and all("),
+    ("costs that cannot be measured land", '                stop("./check costs")', "                pass"),
+    ("what is not committed is not noticed", '        if self.git("status", "--porcelain").stdout:', "        if False:"),
+    ("--tested is not heard", 'tested = words[:1] == ["--tested"]\n    if tested:', 'tested = False\n    if words[:1] == ["--tested"]:'),
+    ("whoever quotes that main has moved is believed", ' and self.git("rev-parse", "main").stdout.strip() != self.main:', ":"),
+    ("a failed ./land ends well", '            stop(f"./land ended with {code}. All that it said: {path}")', "            sys.exit(0)"),
+    ("any name is a workspace", 'not re.fullmatch(r"\\w[\\w.-]*", name) or ', ""),
+    ("who took too long lands all the same", "        if seconds <= 0:", "        if False:"),
+    ("the tests do not run again behind the last merge", "                if self.differs(before):", "                if False:"),
+    ("the tests run again for notes", "                if self.differs(before):", "                if True:"),
+    ("a failed test in the turn lands", '            stop("./check all")', '            pass'),
+    ("who is overtaken by ./land gives up", "            return True\n        say", "            stop(\"overtaken\")\n        say"),
+    ("the ticket stays", "            self.turn.end()\n", "            pass\n"),
+]
+# The same for ./land.
 PLANTED = [
     ("main is not looked at again before the merge", 'flock -w 900 9 || { echo "land: another landing does not come to an end"; exit 1; }\nhas_all_of_main', 'flock -w 900 9 || { echo "land: another landing does not come to an end"; exit 1; }'),
     ("two land at the same time", 'flock -w 900 9 || { echo "land: another landing does not come to an end"; exit 1; }', ''),
@@ -319,48 +746,59 @@ PLANTED = [
 ]
 
 
-def failures(land, say):
+def failures(scripts, cases, say=None):
+    """How many of them fail. Without `say`, whether one does: the first one is enough."""
     failed = 0
-    for case in CASES:
+    for case in cases:
         with own_folder.folder("land") as top:
-            repo = Repository(land, top)
+            repo = Repository(scripts, top)
             start = time.time()
             try:
                 repo.first = repo.files("main")
                 case(repo)
-                say(f"fine    {case.__doc__} ({time.time() - start:.1f} s)")
+                if say:
+                    say(f"fine    {case.__doc__} ({time.time() - start:.1f} s)")
             except (Wrong, OSError, subprocess.TimeoutExpired) as why:
                 failed += 1
-                say(f"FAILED  {case.__doc__}\n{why}")
+                if say:
+                    say(f"FAILED  {case.__doc__}\n{why}")
+            finally:
+                repo.leave()
+        if failed and not say:
+            break
     return failed
+
+
+def is_found(scripts, script, cases, planted):
+    """None, or why not."""
+    what, old, new = planted
+    with open(scripts[script]) as file:
+        text = file.read()
+    if text.count(old) != 1:
+        return f"OUT OF DATE  {what}: these lines stand {text.count(old)} times in {script}"
+    with own_folder.folder("land") as folder:
+        wrong = os.path.join(folder, script)
+        with open(wrong, "w") as file:
+            file.write(text.replace(old, new))
+        os.chmod(wrong, 0o755)
+        return None if failures({**scripts, script: wrong}, cases) else f"MISSED  {what}"
 
 
 def main():
     if not shutil.which("maw"):
         sys.exit("land: there is no maw here")
-    land = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "land")
-    failed = failures(land, print)
-    print(f"land: {len(CASES)} cases, {failed} failed")
+    scripts = {name: os.path.join(HERE, name) for name in ("land", "finish")}
+    failed = failures(scripts, CASES + OF_FINISH, print)
+    print(f"land: {len(CASES + OF_FINISH)} cases, {failed} failed")
     if failed:
         sys.exit(1)
-    with open(land) as file:
-        text = file.read()
-    missed = 0
-    for what, old, new in PLANTED:
-        if text.count(old) != 1:
-            missed += 1
-            print(f"OUT OF DATE  {what}: these lines stand {text.count(old)} times in land")
-            continue
-        with own_folder.folder("land") as folder:
-            wrong = os.path.join(folder, "land")
-            with open(wrong, "w") as file:
-                file.write(text.replace(old, new))
-            os.chmod(wrong, 0o755)
-            if not failures(wrong, lambda _: None):
-                missed += 1
-                print(f"MISSED  {what}")
-    print(f"land: {len(PLANTED) - missed} of {len(PLANTED)} planted mistakes found")
-    sys.exit(missed > 0)
+    all_planted = [("land", CASES, one) for one in PLANTED] + [("finish", OF_FINISH, one) for one in PLANTED_IN_FINISH]
+    # Most of the time they wait for each other.
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        missed = [why for why in pool.map(lambda one: is_found(scripts, *one), all_planted) if why]
+    print("".join(f"{why}\n" for why in missed), end="")
+    print(f"land: {len(all_planted) - len(missed)} of {len(all_planted)} planted mistakes found")
+    sys.exit(len(missed) > 0)
 
 
 main()

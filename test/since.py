@@ -1,0 +1,148 @@
+"""First part of ./check land: which entries does ./check planted --changed main --since COMMIT choose? In small repositories, with `changed_since` of planted.py."""
+
+import os
+import subprocess
+import sys
+
+import own_folder
+
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "planted.py")) as source:
+    # Without what it does when it starts.
+    SOURCE = source.read().split("signal.signal(signal.SIGTERM, stop)")[0]
+
+
+def entry(name, file, line):
+    return f"== {name}\n{file}\n-- {line}\n++ {line} wrong\n"
+
+
+class Repository:
+    """`main`, and a branch `work` where all cases begin. The entries A, B, C and D are for a.ml to d.ml."""
+
+    def __init__(self, top):
+        self.top = top
+        os.makedirs(f"{top}/test/planted")
+        self.git("init", "-q", "-b", "main")
+        for key, value in [("user.name", "test"), ("user.email", "test@example.invalid"), ("commit.gpgsign", "false"), ("core.hooksPath", "/dev/null")]:
+            self.git("config", key, value)
+        for file in "abcd":
+            self.write(f"{file}.ml", f"top {file}\n\n\n\n\n\nbottom {file}\n")
+        self.write("test/planted/one.txt", entry("A", "a.ml", "top a") + "\n" + entry("B", "b.ml", "top b"))
+        self.write("test/planted/two.txt", entry("C", "c.ml", "top c") + "\n" + entry("D", "d.ml", "top d"))
+        self.commit()
+        self.git("checkout", "-qb", "work")
+
+    def git(self, *words, fine=True):
+        done = subprocess.run(["git", *words], cwd=self.top, capture_output=True, text=True)
+        if fine and done.returncode:
+            sys.exit(f"git {words}: {done.stderr}{done.stdout}")
+        return done.stdout.strip()
+
+    def read(self, file):
+        with open(f"{self.top}/{file}") as there:
+            return there.read()
+
+    def write(self, file, text):
+        with open(f"{self.top}/{file}", "w") as there:
+            there.write(text)
+
+    def more(self, *files):
+        for file in files:
+            self.write(file, self.read(file) + "more\n")
+
+    def commit(self):
+        self.git("add", "-A")
+        self.git("commit", "-qm", "one")
+        return self.git("rev-parse", "HEAD")
+
+    def in_main(self, work):
+        self.git("checkout", "-q", "main")
+        work()
+        self.commit()
+        self.git("checkout", "-q", "work")
+        self.git("merge", "-q", "--no-edit", "main", fine=False)
+
+    def chosen(self, *words):
+        inside = {"__file__": f"{self.top}/test/planted.py", "__name__": "planted"}
+        exec(compile(SOURCE, "planted.py", "exec"), inside)
+        try:
+            return sorted(one[0] for one in inside["changed_since"](*words))
+        except SystemExit as why:
+            return str(why).split(" ")[0]
+
+
+def both_sides(repo):
+    """a changed on both sides, b only here, c only in main"""
+    repo.more("a.ml", "b.ml")
+    tested = repo.commit()
+    repo.in_main(lambda: (repo.write("a.ml", "first\n" + repo.read("a.ml")), repo.more("c.ml")))
+    return tested, ["A"]
+
+
+def new_entry(repo):
+    """main brings a new entry for a file that changed only here"""
+    repo.more("b.ml")
+    tested = repo.commit()
+    repo.in_main(lambda: repo.write("test/planted/two.txt", repo.read("test/planted/two.txt") + "\n" + entry("N", "b.ml", "bottom b")))
+    return tested, ["N"]
+
+
+def moved_entry(repo):
+    """main moves an entry to another file: it was found before"""
+    repo.more("b.ml")
+    tested = repo.commit()
+    repo.in_main(lambda: (repo.write("test/planted/one.txt", entry("A", "a.ml", "top a")), repo.write("test/planted/new.txt", entry("B", "b.ml", "top b"))))
+    return tested, []
+
+
+def moved_to_another_kind(repo):
+    """main moves an entry to made.txt, where only one program has to find it: that is another question"""
+    repo.more("b.ml")
+    tested = repo.commit()
+    repo.in_main(lambda: (repo.write("test/planted/one.txt", entry("A", "a.ml", "top a")), repo.write("test/planted/made.txt", entry("B", "b.ml", "top b"))))
+    return tested, ["B"]
+
+
+def renamed(repo):
+    """b has another name here, and main changes it under the old one"""
+    repo.git("mv", "b.ml", "e.ml")
+    repo.write("test/planted/one.txt", repo.read("test/planted/one.txt").replace("b.ml", "e.ml"))
+    tested = repo.commit()
+    repo.in_main(lambda: repo.more("b.ml"))
+    return tested, ["B"]
+
+
+def removed(repo):
+    """main removes a file and leaves its entry"""
+    repo.more("a.ml")
+    tested = repo.commit()
+    repo.in_main(lambda: os.unlink(f"{repo.top}/d.ml"))
+    return tested, "OUT"
+
+
+def resolved(repo):
+    """A conflict that became a third text"""
+    repo.write("b.ml", "top b\nhere\n")
+    tested = repo.commit()
+    repo.in_main(lambda: repo.write("b.ml", "top b\nthere\n"))
+    repo.write("b.ml", "top b\nboth\n")
+    repo.commit()
+    return tested, ["B"]
+
+
+def nothing_new(repo):
+    """main has nothing new"""
+    repo.more("a.ml", "b.ml")
+    return repo.commit(), []
+
+
+failed = 0
+for case in (both_sides, new_entry, moved_entry, moved_to_another_kind, renamed, removed, resolved, nothing_new):
+    with own_folder.folder("since") as top:
+        repo = Repository(f"{top}/repo")
+        tested, wanted = case(repo)
+        got = repo.chosen("main", tested)
+        if got != wanted:
+            failed += 1
+            print(f"FAILED  {case.__doc__}: got {got}, wanted {wanted}")
+print(f"since: {8 - failed} of 8 cases as wanted")
+sys.exit(failed > 0)

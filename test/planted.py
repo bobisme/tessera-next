@@ -3,6 +3,8 @@
 ./check planted [WORDS]     only mistakes whose name or file has these words
 ./check planted --changed main     before a landing: those in files that differ from main (or another commit), and new entries. Of all the others it
                             only looks whether their lines are still there. All of them run twice a day on main.
+./check planted --changed main --since COMMIT     of those only the ones in files that differ from COMMIT too. ./finish asks for this behind a merge, if
+                            the others were found in COMMIT already.
 ./check planted --again     all of them, also those that were found with exactly these files before
 
 An entry has a name, a file, the lines as they are (--) and the lines with the mistake (++):
@@ -52,6 +54,8 @@ DAY = 86400
 # So many entries are few: ./check gives them a lock of their own.
 FEW = 12
 COPIES, COPIES_FOR_FEW = 16, 2
+# Behind the last merge of a landing, for which others wait. ./check gives it a lock of its own, so it can run beside many.
+COPIES_IN_TURN, MEMORY_IN_TURN = 6, 24
 # In GB, for all tests that run at the same time: as much as six complete runs with 8 each. One part of the suite needs far less than 2; if it is
 # ended for that, a complete run decides.
 MEMORY, WHOLE, PART, FOR_MADE = 48, 8, 2, 4
@@ -470,8 +474,9 @@ def plant(entry, free):
         free.put(copy)
 
 
-def changed_since(commit):
-    """The entries in files that differ from what this folder has in common with the commit, and those that are new."""
+def changed_since(commit, tested=None):
+    """The entries in files that differ from what this folder has in common with the commit, and those that are new. `tested`: a commit in which they were
+    all found. Then only those whose file, or whose own text, is not as it was there."""
     def git(*words):
         r = subprocess.run(["git", "-C", ROOT, *words], capture_output=True, text=True)
         if r.returncode:
@@ -499,6 +504,13 @@ def changed_since(commit):
                 found.append(e)
     if gone:
         sys.exit("\n".join(gone))
+    if tested:
+        since = names("diff", "-z", "--name-only", "--no-renames", tested)
+        there = set(names("ls-tree", "-z", "-r", "--name-only", tested, "--", "test/planted/"))
+        old = {e for path in since & there for e in entries_of(path, git("show", f"{tested}:{path}"))}
+        # Where an entry stands does not matter, except for the few files whose mistakes only one program has to find: `entries_of` puts that into the entry.
+        same = {e for path in there - since for e in entries_of(path, git("show", f"{tested}:{path}"))}
+        found = [e for e in found if e[1] in since or e not in old | same]
     return found
 
 
@@ -518,19 +530,22 @@ if signal.getsignal(signal.SIGHUP) != signal.SIG_IGN:
     signal.signal(signal.SIGHUP, stop)
 again = "--again" in sys.argv
 rest = [w for w in sys.argv[1:] if w not in ("--again", "--count")]
+in_turn = rest[:1] == ["--changed"] and rest[2:3] == ["--since"]
+if in_turn:
+    MEMORY = MEMORY_IN_TURN
 if rest[:1] == ["--changed"]:
-    if len(rest) != 2:
-        sys.exit("write ./check planted --changed main")
-    wanted = changed_since(rest[1])
+    if len(rest) != (4 if in_turn else 2):
+        sys.exit("write ./check planted --changed main, or ./check planted --changed main --since COMMIT")
+    wanted = changed_since(rest[1], rest[3] if in_turn else None)
     if not wanted:
-        print("few" if "--count" in sys.argv else "0 of 0 found: no planted mistake is new or in a file that changed")
+        print("none" if "--count" in sys.argv else "0 of 0 found: no planted mistake is new or in a file that changed")
         sys.exit()
 else:
     words = " ".join(rest)
     wanted = [e for e in entries() if not is_asleep(e) and (words in e[0] or words in e[1] or words == e[4] != "tests")]
 if "--count" in sys.argv:
     # For ./check, which chooses the lock.
-    print("few" if len(wanted) <= FEW else "many")
+    print("turn" if in_turn else "few" if len(wanted) <= FEW else "many")
     sys.exit()
 if not wanted:
     sys.exit(f"no planted mistake has '{words}' in its name or file")
@@ -566,7 +581,7 @@ with own_folder.folder("planted") as FOLDER:
         if len(wanted) > FEW:
             base_test.result()
             BASE_IS_TESTED = True
-        copies = min(COPIES if len(wanted) > FEW else COPIES_FOR_FEW, len(to_run))
+        copies = min(COPIES_FOR_FEW if len(wanted) <= FEW else COPIES_IN_TURN if in_turn else COPIES, len(to_run))
         # Those with Rust need its large folder, so only a few of the copies have it.
         rust = [e for e in to_run if is_of_rust(e)]
         for_rust = min(len(rust), max(1, copies // 4)) if rust else 0

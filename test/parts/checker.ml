@@ -28,7 +28,7 @@ let checker_with_words () =
   new_forms ();
   (* That checker learns nothing new until the language has settled (Bob, 2026-12-30), so nothing sets this at the moment. *)
   if Sys.getenv_opt "TESSERA_COMPARE_CHECKERS" = None then (
-    (* Its 6,000 lines cost 0.8 G, and nobody runs them. So only ./check all asks whether they still compile, which .maw/finish.sh runs before a landing. *)
+    (* Its 6,000 lines cost 0.8 G, and nobody runs them. So only ./check all asks whether they still compile, which ./finish runs before a landing. *)
     if everything then check checker ~got:(match mistakes checker (Build.read_file checker) with Ok _ -> "good" | Error found -> found) ~wanted:"good")
   else
     let own name = { Pieces.name; files = Option.value (Pieces.small_program name) ~default:[ (Pieces.main, Build.read_file name) ] } in

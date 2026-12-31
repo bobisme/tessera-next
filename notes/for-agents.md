@@ -36,7 +36,10 @@ weaker or quicker, or splits one, runs all of them, since the mistakes that it f
 **The review** you start yourself: a fresh subagent that has not seen your reasons. Give it the workspace, the commit, what the change has to hold to, and
 these rules, nothing that you suspect to be fine. 15 minutes; it changes nothing in the workspace, tries to break the change, and ends with "land" or "do not land". Repair
 what it finds, with a test. A second look only if the repair is larger than a few lines. No review for changes that touch only notes, bones or new tests. Then
-land it yourself, `sh .maw/finish.sh NAME "MESSAGE"` in the main checkout, unless the task says otherwise. A change to the guide that Bob has not decided does not land.
+land it yourself, `./finish NAME "MESSAGE"` in the main checkout, unless the task says otherwise. A change to the guide that Bob has not decided does not land.
+
+`./finish` runs the long tests beside those of others and then waits for its turn, first come first served: so start it once, in the background, and do not
+start it again because main has moved. A turn ends after 20 minutes or if its owner dies. Do not call `./land` yourself: it goes past those who wait.
 
 **The report** comes when your list is empty or you need an answer, not after each task. It has at most 10 lines: what works, with a small example; what is left out and why; the numbers of the tests; questions for Bob; where it
 is weak. What the reviewer said stands in it, also what you did not repair.
