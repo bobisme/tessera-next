@@ -6,32 +6,36 @@ pub type Amount ← ⟨cents: I64, currency: String⟩
     match words(text)
       [number, currency] →
         (whole, part) ← okOr(cut(number, "."), problem)?
-        guard digits(removePrefix(whole, "-")) ∧ digits(part) ∧ length(part) = 2 else Err(problem)
+        guard digits(removePrefix(whole, "-")) ∧ length(part) = 2 else Err(problem)
         # Read as one number, so an amount that is too large is an Err here and does not stop the program.
         cents ← okOr(I64.parse(f"{whole}{part}"), problem)?
         Ok(⟨cents, currency⟩)
       _ → Err(problem)
 
-  ## Writes "12.50 EUR".
-  pub toText(amount: Amount) → String ←
-    # Not the look in text: a new look of f"{amount}" would change what programs print that have one today.
-    # The sign stands apart, because -0.50 has a whole part of 0.
-    sign ← if amount.cents < 0 then "-" else ""
-    whole ← abs(quotient(amount.cents, 100))
-    part ← padStart(f"{abs(remainder(amount.cents, 100))}", 2, '0')
-    f"{sign}{whole}.{part} {amount.currency}"
+## Writes "12.50 EUR".
+pub toText(amount: Amount) → String ←
+  # Not the look in text: a new look of f"{amount}" would change what programs print that have one today.
+  # The sign stands apart, because -0.50 has a whole part of 0.
+  sign ← if amount.cents < 0 then "-" else ""
+  whole ← abs(quotient(amount.cents, 100))
+  part ← padStart(f"{abs(remainder(amount.cents, 100))}", 2, '0')
+  f"{sign}{whole}.{part} {amount.currency}"
 
-  ## Whether an amount reaches a limit, for example the one for a second signature. Both need the same currency.
-  pub isAtLeast(amount: Amount, limit: Amount) → Result Bool String ←
-    guard amount.currency = limit.currency
-      else Err(f"the limit is in {limit.currency}, the amount in {amount.currency}")
-    Ok(amount.cents ≥ limit.cents)
+## Whether an amount reaches a limit, for example the one for a second signature. Both need the same currency.
+pub isAtLeast(amount: Amount, limit: Amount) → Result Bool String ←
+  guard amount.currency = limit.currency
+    else Err(f"the limit is in {limit.currency}, the amount in {amount.currency}")
+  Ok(amount.cents ≥ limit.cents)
 
-## Adds amounts of one currency.
+## Adds amounts of one currency. A sum too large for its cents, from 92,000,000,000,000,000.00 on, is an error.
 pub total(amounts: Array Amount) → Result Amount String ←
   match distinct(amounts[].currency)
     [] → Err("no amounts to add")
-    [currency] → Ok(⟨cents: sum(amounts[].cents), currency⟩)
+    [currency] →
+      # sum would stop the program. As F64 it is exact enough to tell.
+      guard abs(sum(map(amounts[].cents, F64.from))) < 9.2e18
+        else Err(f"too much {currency} to add")
+      Ok(⟨cents: sum(amounts[].cents), currency⟩)
     several → Err(f"amounts of different currencies: {join(several, ", ")}")
 
 digits(text: String) → Bool ← text ≠ "" ∧ all(toRunes(text), isDigit)
@@ -40,18 +44,23 @@ test Amount.parse
   "plain": "12.50 EUR" ⇒ Ok(⟨cents: 1250, currency: "EUR"⟩)
   "negative": "-0.50 EUR" ⇒ Ok(⟨cents: -50, currency: "EUR"⟩)
   "one digit": "12.5 EUR" ⇒ Err("\"12.5 EUR\" is not an amount such as 12.50 EUR")
+  "a sign in front": "+5.00 EUR" ⇒ Err("\"+5.00 EUR\" is not an amount such as 12.50 EUR")
+  "nothing in front of the point": "-.50 EUR" ⇒ Err(
+    "\"-.50 EUR\" is not an amount such as 12.50 EUR"
+  )
+  "a sign behind the point": "1.-5 EUR" ⇒ Err("\"1.-5 EUR\" is not an amount such as 12.50 EUR")
   "no point": "12 EUR" ⇒ Err("\"12 EUR\" is not an amount such as 12.50 EUR")
   "no currency": "12.50" ⇒ Err("\"12.50\" is not an amount such as 12.50 EUR")
   "too large": "999999999999999999.00 EUR" ⇒ Err(
     "\"999999999999999999.00 EUR\" is not an amount such as 12.50 EUR"
   )
 
-test Amount.toText
+test toText
   "plain": ⟨cents: 1250, currency: "EUR"⟩ ⇒ "12.50 EUR"
   "small": ⟨cents: 5, currency: "EUR"⟩ ⇒ "0.05 EUR"
   "negative": ⟨cents: -50, currency: "EUR"⟩ ⇒ "-0.50 EUR"
 
-test Amount.isAtLeast
+test isAtLeast
   "the limit itself": ⟨cents: 50000, currency: "EUR"⟩, ⟨cents: 50000, currency: "EUR"⟩ ⇒ Ok(true)
   "just below": ⟨cents: 49999, currency: "EUR"⟩, ⟨cents: 50000, currency: "EUR"⟩ ⇒ Ok(false)
   "yen": ⟨cents: 100000, currency: "JPY"⟩, ⟨cents: 50000, currency: "EUR"⟩ ⇒ Err(
@@ -67,6 +76,15 @@ test total
     ⟨cents: 1, currency: "EUR"⟩,
     ⟨cents: 1, currency: "SEK"⟩,
   ] ⇒ Err("amounts of different currencies: EUR, SEK")
+  "too much": [
+    ⟨cents: 9000000000000000000, currency: "EUR"⟩,
+    ⟨cents: 9000000000000000000, currency: "EUR"⟩,
+  ] ⇒ Err("too much EUR to add")
+  "large ones that are not too much": [
+    ⟨cents: 9000000000000000000, currency: "EUR"⟩,
+    ⟨cents: 9000000000000000000, currency: "EUR"⟩,
+    ⟨cents: -9000000000000000000, currency: "EUR"⟩,
+  ] ⇒ Ok(⟨cents: 9000000000000000000, currency: "EUR"⟩)
   "nothing": [] ⇒ Err("no amounts to add")
 
 property "what toText writes, parse reads"

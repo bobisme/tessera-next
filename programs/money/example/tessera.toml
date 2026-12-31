@@ -1,0 +1,5 @@
+[package]
+name = "convert"
+
+[dependencies]
+money = { path = ".." }

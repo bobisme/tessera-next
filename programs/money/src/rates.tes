@@ -1,36 +1,108 @@
-## One unit of the currency `from` is worth `factor` units of the currency `to`.
-pub type Rate ← ⟨from: String, to: String, factor: F64⟩
-  requires factor > 0.0
+## What one unit of a currency is worth in another one. Made with Rate.between, so nobody can turn it around by accident.
+pub opaque type Rate ← ⟨from: String, to: String, factor: F64⟩
+  # Wide enough for all money there is, and the way back keeps it, too.
+  requires 1e-9 ≤ factor ≤ 1e9
+  requires from ≠ to ∨ factor = 1.0
 
-  ## The way back: from EUR to USD becomes from USD to EUR.
-  pub inverse(rate: Rate) → Rate ← ⟨from: rate.to, to: rate.from, factor: 1.0 ÷ rate.factor⟩
+  f"{rate}" ← f"1 {rate.from} = {rate.factor} {rate.to}"
 
-## Changes the currency, rounded to a cent. An amount that is not in the currency `rate.from` is an error.
-pub exchange(amount: Amount, rate: Rate) → Result Amount String ←
-  guard amount.currency = rate.from else
-    Err(f"the rate leads from {rate.from} to {rate.to}, but the amount is in {amount.currency}")
-  Ok(⟨cents: round(F64.from(amount.cents) × rate.factor), currency: rate.to⟩)
+  ## One unit of the currency `from` is worth `factor` units of the currency `to`.
+  pub between(from: String, to: String, factor: F64) → Result Rate String ←
+    context(Rate.make(⟨from, to, factor⟩), f"a rate from {from} to {to} cannot be {factor}")
+
+pub source(rate: Rate) → String ← rate.from
+
+pub goal(rate: Rate) → String ← rate.to
+
+## The way back: from EUR to USD becomes from USD to EUR.
+pub inverse(rate: Rate) → (back: Rate)
+  ensures back.from = rate.to
+  ensures back.to = rate.from
+  ←
+  # The limits of a rate are the same for its way back, so this is always one.
+  must(Rate.make(⟨from: rate.to, to: rate.from, factor: 1.0 ÷ rate.factor⟩))
+
+## Changes the currency, rounded to a cent, and half a cent to the even one: 0.125 becomes 0.12. An amount in another currency than that of the
+## rate is an error, and so is one that gets too large. Amounts are exact to 15 digits.
+pub exchange(amount: Amount, rate: Rate) → Result (changed: Amount) String
+  validates amount.currency = source(rate)
+    else f"{rate} does not fit an amount in {amount.currency}"
+  ensures changed.currency = goal(rate)
+  ←
+  # Nothing to work out, and no cent is lost of a very large amount.
+  guard rate.from ≠ rate.to else Ok(amount)
+  cents ← F64.from(amount.cents) × rate.factor
+  guard abs(cents) < 9e18 else Err(f"{self.amounts.toText(amount)} is too much for {rate}")
+  Ok(⟨cents: round(cents), currency: rate.to⟩)
+
+test "from the right currency, there and back"
+  dollars ← must(Rate.between("EUR", "USD", 1.25))
+  assert f"{dollars}" = "1 EUR = 1.25 USD"
+  assert exchange(⟨cents: 1240, currency: "EUR"⟩, dollars) = Ok(⟨cents: 1550, currency: "USD"⟩)
+  assert f"{inverse(dollars)}" = "1 USD = 0.8 EUR"
+  assert exchange(
+    ⟨cents: -100, currency: "USD"⟩,
+    inverse(dollars),
+  ) = Ok(⟨cents: -80, currency: "EUR"⟩)
+
+test "another currency, or the wrong way around, is an error"
+  dollars ← must(Rate.between("EUR", "USD", 1.25))
+  assert exchange(⟨cents: 1, currency: "SEK"⟩, dollars) = Err(
+    "1 EUR = 1.25 USD does not fit an amount in SEK"
+  )
+  assert exchange(⟨cents: 1, currency: "EUR"⟩, inverse(dollars)) = Err(
+    "1 USD = 0.8 EUR does not fit an amount in EUR"
+  )
 
 test exchange
-  "from the right currency": ⟨cents: 1250, currency: "EUR"⟩, ⟨
-    from: "EUR",
-    to: "USD",
-    factor: 1.08,
-  ⟩ ⇒ Ok(⟨cents: 1350, currency: "USD"⟩)
+  "up": ⟨cents: 3, currency: "EUR"⟩, must(Rate.between(
+    "EUR",
+    "USD",
+    1.25,
+  )) ⇒ Ok(⟨cents: 4, currency: "USD"⟩)
+  "down": ⟨cents: 5, currency: "EUR"⟩, must(Rate.between(
+    "EUR",
+    "USD",
+    1.25,
+  )) ⇒ Ok(⟨cents: 6, currency: "USD"⟩)
+  "up below zero": ⟨cents: -3, currency: "EUR"⟩, must(Rate.between(
+    "EUR",
+    "USD",
+    1.25,
+  )) ⇒ Ok(⟨cents: -4, currency: "USD"⟩)
+  "half a cent": ⟨cents: 50, currency: "EUR"⟩, must(Rate.between(
+    "EUR",
+    "USD",
+    1.25,
+  )) ⇒ Ok(⟨cents: 62, currency: "USD"⟩)
+  "the same currency": ⟨cents: 9007199254740993, currency: "EUR"⟩, must(Rate.between(
+    "EUR",
+    "EUR",
+    1.0,
+  )) ⇒ Ok(⟨
+    cents: 9007199254740993,
+    currency: "EUR",
+  ⟩)
 
-test "a rate for another currency, or the wrong way around, is an error"
-  toDollars: Rate ← ⟨from: "EUR", to: "USD", factor: 1.08⟩
-  crowns ← exchange(⟨cents: 1250, currency: "SEK"⟩, toDollars)
-  assert crowns = Err("the rate leads from EUR to USD, but the amount is in SEK")
-  wrongWay ← exchange(⟨cents: 1250, currency: "EUR"⟩, inverse(toDollars))
-  assert wrongWay = Err("the rate leads from USD to EUR, but the amount is in EUR")
+test "too large"
+  dong ← must(Rate.between("EUR", "VND", 28000.0))
+  assert exchange(⟨cents: -900000000000000000, currency: "EUR"⟩, dong) is Err(_)
+  assert exchange(⟨cents: 900000000000000000, currency: "EUR"⟩, dong) is Err(_)
 
-test "a rate is above zero"
-  assert Rate.make(⟨from: "EUR", to: "USD", factor: 0.0⟩) is Err(_)
+test "rates that cannot be"
+  for factor in [0.0, -1.0, 1e-10, 1e10]
+    assert Rate.between("EUR", "USD", factor) is Err(_)
+  assert Rate.between("EUR", "EUR", 1.1) is Err(_)
+  assert Rate.between("EUR", "EUR", 1.0) is Ok(_)
+
+test "the way back exists at both ends"
+  for factor in [1e-9, 1.0000000000000002e-9, 3.0e-9, 1e9, 999999999.9999999]
+    there ← must(Rate.between("EUR", "USD", factor))
+    assert goal(inverse(there)) = "EUR"
 
 property "there and back again is the same amount, except for a cent of rounding"
   for cents: I64[0..=1000000], hundredths: I64[100..=10000]
-    there ← must(Rate.make(⟨from: "EUR", to: "SEK", factor: hundredths ÷ 100⟩))
+    there ← must(Rate.between("EUR", "SEK", F64.from(hundredths) ÷ 100.0))
     crowns ← must(exchange(⟨cents, currency: "EUR"⟩, there))
     back ← must(exchange(crowns, inverse(there)))
     assert back.currency = "EUR" ∧ abs(back.cents - cents) ≤ 1

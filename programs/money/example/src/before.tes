@@ -1,0 +1,22 @@
+# A program of a team that has not changed a line since 2.3.0: it has every function of that version, and an update may not break it.
+signed(texts: Array String) → Result (Array money.Amount) String ←
+  map(tryMap(texts, money.read), all ↦ filter(all, money.isBig))
+
+inDollars(amount: money.Amount) → String ← money.show(money.convert(amount, 1.08, "USD"))
+
+# Names of its own that the package has too since then.
+toText(amount: money.Amount) → String ← f"mine {amount.cents}"
+
+isAtLeast(amount: money.Amount, cents: I64) → Bool ← amount.cents ≥ cents
+
+day(x: a) → String ← f"day {x}"
+
+inverse(x: a) → a ← x
+
+test "all that 2.3.0 offered"
+  fee: money.Amount ← ⟨cents: 250, currency: "EUR"⟩
+  assert inDollars(⟨..fee, cents: 1250⟩) = "13.50 USD"
+  assert map(money.total([fee, fee]), money.show) = Ok("5.00 EUR")
+  assert signed(["1000.00 JPY", "999.99 EUR"]) = Ok([⟨cents: 100000, currency: "JPY"⟩])
+  assert toText(fee) = "mine 250" ∧ isAtLeast(fee, 250) ∧ day(1) = "day 1" ∧ inverse(fee) = fee
+  assert f"{fee}" = "⟨cents: 250, currency: \"EUR\"⟩"

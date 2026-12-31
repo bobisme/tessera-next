@@ -1,0 +1,39 @@
+# A program of one of the teams.
+#   convert "12.50 EUR" USD
+# prints 13.50 USD if one euro is worth 1.08 dollars today.
+
+# The only server this program talks to. Put in your own.
+server ← "https://rates.example.com"
+
+# The library has no https yet, so curl asks. It is this program that starts it, not the package money.
+fetch(path: String) → Result String String
+  uses process
+  ←
+  options ← ["--fail", "--silent", "--show-error", "--max-time", "10"]
+  mapErr(std.process.run("curl", [..options, f"{server}{path}"]), why ↦ f"{why}")
+
+converted(
+  text: String,
+  currency: String,
+  get: String → Result String String,
+) → Result String String ←
+  amount ← money.Amount.parse(text)?
+  rates ← context(money.todaysRates(get, amount.currency), f"rates from {server}")?
+  changed ← money.exchange(amount, money.rateTo(rates, currency)?)?
+  Ok(money.toText(changed))
+
+main() → Result Unit (std.cli.Exit | IOError)
+  uses args, process, stdout
+  ←
+  match std.cli.args()
+    [text, currency] →
+      result ← mapErr(converted(text, currency, fetch), why ↦ std.cli.exit(1, why))?
+      std.io.print(result)
+    _ → Err(std.cli.exit(2, "usage: convert \"12.50 EUR\" USD"))
+
+test "with an answer written down"
+  get(_: String) → Result String String ←
+    Ok("{\"base\": \"EUR\", \"day\": \"2026-12-27\", \"rates\": {\"USD\": 1.08}}")
+  assert converted("12.50 EUR", "USD", get) = Ok("13.50 USD")
+  assert converted("12.50 EUR", "SEK", get) = Err("no rate from EUR to SEK")
+  assert converted("12.50", "SEK", get) = Err("\"12.50\" is not an amount such as 12.50 EUR")

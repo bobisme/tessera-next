@@ -1,40 +1,46 @@
-# What the package offers. The code stands in the files named here.
+# What the package offers. The code stands in the files named here. No function that takes an Amount, a Rate or Rates first stands below the type: a
+# function of that name in the program of a team would be refused.
 
 pub Amount
+pub self.amounts.toText
+pub self.amounts.isAtLeast
 pub self.amounts.total
 pub Rate
+pub self.rates.source
+pub self.rates.goal
+pub self.rates.inverse
 pub self.rates.exchange
 pub Rates
+pub self.server.day
+pub self.server.rateTo
 pub self.server.todaysRates
 
 # The old functions. They do what they did in 2.3.0 and stay until the next major version.
+# Once they are built, read and show become `replaced`, convert and isBig `deprecated`: guide/PACKAGES.md.
 
 ## Is called Amount.parse now, like I64.parse and Date.parse.
-pub replaced read(text: String) → Result Amount String ← Amount.parse(text)
+pub read(text: String) → Result Amount String ← Amount.parse(text)
 
 ## Is called toText now.
-pub replaced show(amount: Amount) → String ← toText(amount)
+pub show(amount: Amount) → String ← self.amounts.toText(amount)
 
-## Use exchange with a rate that names its currencies, such as ⟨from: "EUR", to: "USD", factor: 1.08⟩.
-## This function cannot notice a rate that is the wrong way around or belongs to another currency.
-pub deprecated convert(amount: Amount, rate: F64, currency: String) → Amount ←
+## Use exchange with a rate that names its currencies, such as Rate.between("EUR", "USD", 1.08)?.
+## This function cannot notice a rate that is the wrong way around or belongs to another currency,
+## and it stops the program for a result too large for its cents.
+pub convert(amount: Amount, rate: F64, currency: String) → Amount ←
   ⟨cents: round(F64.from(amount.cents) × rate), currency⟩
 
 ## Use isAtLeast and pass your own limit, such as ⟨cents: 100000, currency: "EUR"⟩.
 ## This function takes 1,000.00 of any currency for a large amount, also 1,000 yen.
-pub deprecated isBig(amount: Amount) → Bool ← amount.cents ≥ 100000
+pub isBig(amount: Amount) → Bool ← amount.cents ≥ 100000
 
-test read
-  "as before": "12.50 EUR" ⇒ Ok(⟨cents: 1250, currency: "EUR"⟩)
-
-test show
-  "as before": ⟨cents: 1250, currency: "EUR"⟩ ⇒ "12.50 EUR"
-
-test convert
-  "as before": ⟨cents: 1250, currency: "EUR"⟩, 1.08, "USD" ⇒ ⟨cents: 1350, currency: "USD"⟩
-  "a rate of zero is still no error": ⟨cents: 1250, currency: "EUR"⟩, 0.0, "USD" ⇒ ⟨cents: 0, currency: "USD"⟩
+test "the old functions do what they did"
+  assert read("12.50 EUR") = Ok(⟨cents: 1250, currency: "EUR"⟩)
+  assert show(⟨cents: 1250, currency: "EUR"⟩) = "12.50 EUR"
+  assert convert(⟨cents: 1250, currency: "EUR"⟩, 1.08, "USD") = ⟨cents: 1350, currency: "USD"⟩
+  assert convert(⟨cents: 3, currency: "EUR"⟩, 1.25, "USD") = ⟨cents: 4, currency: "USD"⟩
+  assert convert(⟨cents: 1250, currency: "EUR"⟩, 0.0, "USD") = ⟨cents: 0, currency: "USD"⟩
 
 test isBig
   "just below": ⟨cents: 99999, currency: "EUR"⟩ ⇒ false
-  "the limit itself": ⟨cents: 100000, currency: "EUR"⟩ ⇒ true
-  "yen, as before": ⟨cents: 100000, currency: "JPY"⟩ ⇒ true
+  "the limit itself, also of yen": ⟨cents: 100000, currency: "JPY"⟩ ⇒ true

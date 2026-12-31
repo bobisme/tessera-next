@@ -24,7 +24,7 @@ existing tests and tests from promises would have caught the most, a language al
 | [clock](clock/task.md) | parts of `I64` such as `1..=7`, ranges, `for`, `is` | |
 | [dice](dice/task.md) | **runs**: random numbers that can be repeated, `for` in a test | |
 | [sales](sales/task.md) | **runs**: dates, amounts as a type of their own, a table read by `std.csv` | |
-| [money](money/task.md) | packages, `replaced` | |
+| [money](money/task.md), a package in four files and a program that uses it | **runs**: an opaque type with a rule and promises, names of an old version that stay, a function handed in instead of a permission; [what it showed](money/showed.md) | |
 | [tstat](tstat/task.md), in five files | **runs**: options, statistics, a table read by `std.csv` whose columns the user names, a table written | |
 | markdown, a package in six files that `linkcheck` and `site` use | **runs**: `path` in `tessera.toml`, `lib.tes`, tests of its own | |
 | [linkcheck](linkcheck/task.md), in two files | **runs**: folders and files, tests on a disk in memory, `?` for an `Option`; [what it showed](linkcheck/showed.md) | |

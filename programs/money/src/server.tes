@@ -1,39 +1,54 @@
-## What the server answers: what one unit of `base` is worth in other currencies, and the day the rates are from.
-pub type Rates ← ⟨base: String, day: std.date.Date, rates: Dict String F64⟩
-  ## The rate from the base to another currency. For the other direction take `inverse` of it.
-  pub rateTo(rates: Rates, currency: String) → Result Rate String ←
-    factor ←
-      if currency = rates.base then 1.0
-      else okOr(rates.rates[currency], f"no rate from {rates.base} to {currency}")?
-    context(
-      Rate.make(⟨from: rates.base, to: currency, factor⟩),
-      f"rate from {rates.base} to {currency}",
-    )
+# What the server sends. What else is in it, such as the source, does not matter.
+type Answer ← ⟨base: String, day: std.date.Date, rates: Dict String F64⟩
 
-## Today's rates for one unit of `base`, such as "EUR". The program picks the server, with `http.site(address)?`.
-pub todaysRates(site: std.http.Site, base: String) → Result Rates (std.http.Error | JsonError)
-  uses net
+## What one unit of a currency is worth in others, and the day for which that holds.
+pub opaque type Rates ← ⟨base: String, day: std.date.Date, factors: Dict String F64⟩
+  ## Reads {"base": "EUR", "day": "2026-12-27", "rates": {"USD": 1.08}}.
+  pub parse(text: String) → Result Rates String ←
+    answer ← mapErr(Answer.fromJson(text), why ↦ f"no rates: {why}")?
+    Ok(⟨base: answer.base, day: answer.day, factors: answer.rates⟩)
+
+pub day(rates: Rates) → std.date.Date ← rates.day
+
+## The rate from the base to another currency. For the other direction take `inverse` of it.
+pub rateTo(rates: Rates, currency: String) → Result Rate String ←
+  factor ←
+    if currency = rates.base then 1.0
+    else okOr(rates.factors[currency], f"no rate from {rates.base} to {currency}")?
+  Rate.between(rates.base, currency, factor)
+
+## Today's rates for one unit of `base`, such as "EUR". `get` asks your server for a path such as /rates?base=EUR and gives its answer: the program
+## picks the server and how to reach it, so this package needs no permission. Keep it that way.
+pub todaysRates(get: String → Result String String, base: String) → Result Rates String
+  # It goes into an address.
+  validates length(base) = 3 ∧ all(toRunes(base), r ↦ 'A' ≤ r ≤ 'Z')
+    else f"\"{base}\" is no currency such as EUR"
   ←
-  # The address is the program's choice, so this package needs no permission. Keep it that way.
-  # The base is the one of the answer, not of the question: if the server sends another one, `exchange` notices it.
-  Rates.fromJson(std.http.get(site, f"/rates?base={std.url.encode(base)}")?)
+  rates ← Rates.parse(get(f"/rates?base={base}")?)?
+  guard rates.base = base else Err(f"asked for rates of {base}, got those of {rates.base}")
+  Ok(rates)
+
+sample ←
+  "{\"base\": \"EUR\", \"day\": \"2026-12-27\", \"rates\": {\"USD\": 1.25, \"XXX\": 0}, \"source\": \"a bank\"}"
 
 test "an answer of the server"
-  rates ← must(Rates.fromJson(
-    "{\"base\": \"EUR\", \"day\": \"2026-12-27\", \"rates\": {\"USD\": 1.08, \"SEK\": 11.2}, \"source\": \"a bank\"}"
-  ))
-  assert f"{rates.day}" = "2026-12-27"
-  dollars ← must(rateTo(rates, "USD"))
-  assert dollars.from = "EUR" ∧ dollars.to = "USD"
-  assert dollars.factor = 1.08 ± 0.0001
-
-test "the base itself, a missing rate and a rate that cannot be"
-  rates: Rates ←
-    ⟨base: "EUR", day: must(std.date.Date.parse("2026-12-27")), rates: Dict.from([("XXX", 0.0)])⟩
-  same ← must(rateTo(rates, "EUR"))
-  assert same.factor = 1.0 ± 0.0001
+  get(path: String) → Result String String ←
+    if path = "/rates?base=EUR" then Ok(sample) else Err(path)
+  rates ← must(todaysRates(get, "EUR"))
+  assert f"{day(rates)}" = "2026-12-27"
+  assert f"{rateTo(rates, "USD")}" = "Ok(1 EUR = 1.25 USD)"
+  assert f"{rateTo(rates, "EUR")}" = "Ok(1 EUR = 1.0 EUR)"
   assert rateTo(rates, "NOK") = Err("no rate from EUR to NOK")
   assert rateTo(rates, "XXX") is Err(_)
 
-test "an answer that is not JSON"
-  assert Rates.fromJson("<html>") is Err(_)
+test "answers that are none"
+  assert todaysRates(_ ↦ Err("no route"), "EUR") = Err("no route")
+  assert todaysRates(_ ↦ Ok(sample), "USD") = Err("asked for rates of USD, got those of EUR")
+  assert todaysRates(_ ↦ Ok("<html>"), "EUR") is Err(_)
+  assert todaysRates(
+    _ ↦ Ok("{\"base\": \"EUR\", \"day\": \"2026-02-30\", \"rates\": {}}"),
+    "EUR",
+  ) is Err(_)
+  assert todaysRates(_ ↦ Ok(sample), "eur") = Err("\"eur\" is no currency such as EUR")
+  assert todaysRates(_ ↦ Ok(sample), "EURO") = Err("\"EURO\" is no currency such as EUR")
+  assert todaysRates(_ ↦ Ok(sample), "E&R") = Err("\"E&R\" is no currency such as EUR")

@@ -42,9 +42,14 @@ pub today(site: std.http.Site, city: String) → Result Weather (std.http.Error 
 
 The program picks: `site ← std.http.site(address)?` and then `weather.today(site, "Oslo")`. A `Site` leads to this one server.
 
+Until that is built, take a function that asks, `get: String → Result String String`. The program writes it, so what it needs counts as the program's.
+
 ## Changing a package without breaking anybody
 
-**A new function, a new type:** just add it. A function or type of the same name in somebody's program comes first there.
+**A new function, a new type:** just add it. Whoever uses it writes your name in front, so theirs stay theirs.
+But a new `pub` function **below** a type that takes a value of it first breaks everybody who has a function of the same name for this type, `toText(amount: money.Amount)`, or for all
+types, and then also below a type that is new:
+`toText(x)` could mean both, and that is refused. Write it as a plain function, `money.toText(amount)`.
 
 **A new field in a record** breaks everybody who gives all fields. If it has a default, it breaks nobody who wrote the dots,
 `⟨top: 2, ..⟩`; so tell your users to write them for settings.
