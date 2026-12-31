@@ -23,7 +23,8 @@
 | `std.random.keys`, and a text as a label in `std.random.derive` | `std.random.split`, and a number as the label |
 | `std.process.show`, `std.process.command`, `std.process.runCommand` | `std.process.run` and `std.process.lines`: the program's standard input is empty |
 | `std.io.lines`, `std.fs.writeLines`, and more for streams: the section about them says what there is | go through the lines of a file, or keep them in an array |
-| `Secret`, `expectFailure`, `std.http`, `std.json`, `std.net`, `std.regex`, `std.stats`, `std.task`, `std.test`, `std.url` | nothing yet |
+| `Secret`, `expectFailure`, `std.http`, `std.json`, `std.net`, `std.regex`, `std.stats`, `std.test`, `std.url` | nothing yet |
+| `std.time.sleep`, `std.time.seconds`, `-` between two Timestamps | `std.time.now()`, and `<` between two |
 
 This page is enough for an ordinary program. Outside a `test`, `expression ⇒ value` shows a result and is not program syntax.
 `#` starts a comment, also as a heading between parts of a file. `##` lines document the definition right below them.
@@ -607,7 +608,30 @@ test "lines are counted"
   `std.io.print(line)?`. The error output needs no entry in `uses` when it only comes from an `Err` of `main`.
 - `←` may stand at the end of the last line of the signature, on a line of its own, or in front of a body that is one expression.
 - To undo something whatever happens, also on Ctrl-C: `std.task.bracket(old, body, release)` calls `body(old)`, and then always
-  `release(old, outcome)`, where `outcome` is `Ok(value)`, `Err(Failed)` or `Err(Canceled)`.
+  `release(old, outcome)`, where `outcome` is `Ok(value)`, `Err(Failed)` or `Err(Canceled)`. It is called exactly once: after a value, which can
+  also be an `Err` that `?` hands back, after a mistake that stops the program, and after a signal. The innermost bracket comes first.
+  - Inside of a bracket the first Ctrl-C, SIGTERM or SIGHUP cancels: `body` does not go on, all that is open is released, and the program ends as one that
+    this signal has ended. **The second one ends it at once,** also in the middle of a release. Only the same signal again within a tenth of a second counts as one, since `timeout` and others send
+    it twice. Whoever sends two different ones at once, as systemd with `SendSIGHUP=yes` does, ends the program without its releases. Outside of all brackets the first one ends the program at once.
+  - A signal is seen where the program waits, and in a calculation at the next round of a loop or the next call; no loop has to look for it. A release that has begun
+    comes to its end first. If it stops, it is not called again, and the others still are, with `Err(Failed)`.
+  - Whatever stops the program decides how it ends: after a mistake with 101 as always, also if a signal comes during the releases or if a release stops after a signal.
+  - A program of `std.process` that began in there and still runs ends too, with what it has started: first SIGTERM, then after at most a second SIGKILL. What stays: a process with a session of
+    its own, as a daemon has, one that a program left behind which had ended before, and what those have started that were more than 256 at once. In a bracket these programs have no terminal, so they cannot ask there for a password.
+  - Nothing is released after SIGKILL, after any other signal such as Ctrl-\ (SIGQUIT), or if the power fails. So the next run should cope with what is left behind.
+
+```tessera
+## Calls work with a new folder that is gone afterwards.
+inFolder(path: String, work: String → a) → a
+  uses fs.read, fs.write, fs.remove
+  ←
+  _ ← must(std.fs.createDir(path))
+  std.task.bracket(path, work, (old, _) ↦ must(std.fs.removeAll(old)))
+
+test "the folder is gone"
+  assert inFolder("copy", path ↦ std.fs.list(path)) = Ok([])
+  assert std.fs.info("copy") = Ok(None)
+```
 
 ## Arrays of numbers
 

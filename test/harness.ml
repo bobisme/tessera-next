@@ -156,6 +156,9 @@ let tests_in_evaluator program = in_evaluator program ~inputs:[ "tests" ] (fun p
 
 let main_in_evaluator program inputs = in_evaluator program ~inputs:("main" :: inputs) (fun program -> List.map (Eval.run_main program) inputs)
 
+(* The words that stand behind the name of the program. *)
+let main_in_evaluator_with program words = in_evaluator program ~inputs:("words" :: List.concat_map (fun words -> "" :: words) words) (fun program -> List.map (fun arguments -> Eval.run_main ~arguments program "") words)
+
 let key_of_native digest ~made inputs = Results.key_of_program ~setup:maker ~program:digest ~inputs:(made :: inputs)
 
 (* What a native program said before, if nothing has changed that it is made from; or if only its text for Cranelift is the same. Else `work` runs it. `made`: how

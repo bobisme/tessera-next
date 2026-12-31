@@ -35,9 +35,10 @@ type numbers = {
   data : (string, int) Hashtbl.t;
   mutable data_list : string list;
   counting : counting option;
+  mutable has_brackets : bool; (* somebody uses task.bracket, so the program looks whether a signal came *)
 }
 
-let numbers ?counting kinds = { counting; kinds; sizes = Hashtbl.create 64; functions = Hashtbl.create 64; function_list = []; data = Hashtbl.create 64; data_list = [] }
+let numbers ?counting kinds = { counting; kinds; sizes = Hashtbl.create 64; functions = Hashtbl.create 64; function_list = []; data = Hashtbl.create 64; data_list = []; has_brackets = false }
 
 let function_number n kind name =
   (* A program may have a function that is called like one of the runtime. *)
@@ -246,6 +247,38 @@ let bits s x =
   let v = compute s [ "bitcast.i64 "; x ] in
   Hashtbl.replace s.floats v x;
   v
+
+(* ---- task.bracket: backend/runtime/src/task.rs ---- *)
+
+(* No function of a program can have this name. *)
+let the_release = "the release"
+
+(* Calls a function value, for the runtime. *)
+let release_code number =
+  Printf.sprintf
+    "\n; %s\nfunction u0:%d(i64, i64) -> i64 system_v {\n    sig0 = (i64, i64) -> i64 tail\nblock0(v0: i64, v1: i64):\n    v2 = load.i64 notrap aligned v0\n    v3 = call_indirect sig0, v2(v0, v1)\n    return v3\n}\n"
+    the_release number
+
+(* A word that is not 0 while the runtime wants to be asked. *)
+let the_signal s = address s (data_number s.n "the signal" (fun i -> Printf.sprintf "zero d%d 16" i))
+
+let look s =
+  let there = compute s [ "load.i64 notrap aligned "; the_signal s ] in
+  let asked = new_block s and after = new_block s in
+  line s [ "brif "; there; ", "; asked; ", "; after ];
+  let saved = s.out in
+  s.out <- Out.create 256;
+  ignore (runtime s "task_look" []);
+  line s [ "jump "; after ];
+  List.iter (Out.add s.cold) [ asked; " cold:\n" ];
+  Out.add_all s.cold s.out;
+  s.out <- saved;
+  start_block s after
+
+let rec mentions found = function
+  | Dup (_, e) | Drop (_, e) | Open (_, _, _, _, e) | Release (_, e) -> mentions found e
+  | Reuse (_, es, _) -> List.exists (mentions found) es
+  | e -> found e || List.exists (mentions found) (Cases.parts e)
 
 let comparison = function
   | IEqual -> Some ("icmp eq", false)
@@ -474,6 +507,12 @@ let rec emit s env ~last e =
           ignore (runtime s "stop" vs);
           line s [ "trap user1" ];
           None)
+  | Runtime ("task_enter", es, _) ->
+      all es (fun vs ->
+          let i = function_number s.n "local" the_release in
+          let release = declare s "fn" ("local " ^ the_release) (fun () -> String.concat "" [ "colocated u0:"; string_of_int i; " "; signature s 2 "system_v" ]) in
+          let release = compute s [ "func_addr.i64 "; release ] in
+          give (runtime s "task_enter" (vs @ [ the_signal s; release ])))
   | Runtime (name, es, mark) ->
       all es (fun vs ->
           if snd (Core.runtime name) = Ref || fst (Core.runtime name) <> [] then (
@@ -770,11 +809,7 @@ let counting ?around ?(by_line = false) is_library =
   { around; by_line; places = Hashtbl.create 64; owners = Hashtbl.create 64; is_library; closures = Hashtbl.create 64; sites = []; site_count = 1; counted = Hashtbl.create 64; counted_list = [] }
 
 (* Not always in the last place, but then it only gets a block too many. *)
-let rec calls name = function
-  | Call (other, es, _) -> other = name || List.exists (calls name) es
-  | Dup (_, e) | Drop (_, e) | Open (_, _, _, _, e) | Release (_, e) -> calls name e
-  | Reuse (_, es, _) -> List.exists (calls name) es
-  | e -> List.exists (calls name) (Cases.parts e)
+let calls name = mentions (function Call (other, _, _) -> other = name | _ -> false)
 
 (* Writes it behind the others. *)
 let func n code (f : func) =
@@ -792,6 +827,8 @@ let func n code (f : func) =
     s.loop <- new_block s;
     line s [ "jump "; s.loop; (if given = [] then "" else "(" ^ String.concat ", " given ^ ")") ];
     start_block s (s.loop ^ list (List.map snd own)));
+  (* Whatever takes long goes through a loop, or through functions that call others. *)
+  if n.has_brackets && (is_loop || mentions (function Call _ | Apply _ -> true | _ -> false) f.body) then look s;
   counted s (fun counting ->
       let i = function_index counting f.name in
       s.round <- runtime s "count_enter" [ literal s ((2 * i) + if counting.is_library f.name then 1 else 0) ];
@@ -819,6 +856,8 @@ let program ?counting (functions, kinds) =
   in
   Option.iter (fun counting -> List.iter (note_function counting) functions) counting;
   List.iter (fun (f : Core.func) -> Hashtbl.replace n.sizes f.name (List.length f.params, f.results)) functions;
+  n.has_brackets <- List.exists (fun (f : Core.func) -> mentions (function Runtime ("task_enter", _, _) -> true | _ -> false) f.body) functions;
   let code = Out.create 65536 in
   List.iter (func n code) functions;
+  if n.has_brackets then Out.add code (release_code (function_number n "local" the_release));
   String.concat "\n" (List.rev n.function_list @ List.rev n.data_list @ [ "code" ]) ^ Out.contents code

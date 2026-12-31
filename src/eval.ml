@@ -56,6 +56,42 @@ type named = At of Place.pos | Within of string | Asked_by of string
 
 type env = { program : program; vars : (string * ty) list; locals : (string * value) list; stops_as : named option (* the place that a stop names, if not its own, as in Lower *) }
 
+(* ---- task.bracket: as backend/runtime/src/task.rs, but for signals, which only a native program hears ---- *)
+
+type bracket = { undo : value; mutable is_releasing : bool }
+
+let brackets : bracket list ref = ref []
+let now = ref 0.0
+
+let close_bracket () =
+  brackets := List.tl !brackets;
+  Process.depth := List.length !brackets
+
+let forget_brackets () =
+  brackets := [];
+  Process.depth := 0;
+  Process.end_all 0
+
+(* A stop: whatever is open is released, the innermost first. Gives the message, and those of releases that stopped too. *)
+let rec release_all message =
+  let rec go () =
+    match !brackets with
+    | [] -> []
+    | { is_releasing = true; _ } :: _ -> close_bracket (); go ()
+    | one :: rest -> (
+        one.is_releasing <- true;
+        Process.end_all (List.length rest + 1);
+        match one.undo with
+        | Func undo -> (
+            match undo [ I 0L ] with
+            | _ -> close_bracket (); go ()
+            | exception Stop message -> release_all message)
+        | _ -> failwith "expected a function")
+  in
+  let others = go () in
+  Process.end_all 0;
+  message :: others
+
 let stop format = Printf.ksprintf (fun message -> raise (Stop message)) format
 
 let place (program : program) pos = Place.place ~main:program.file pos
@@ -970,6 +1006,19 @@ and primitive program at id types arguments =
   | "process.code", [] -> I !Process.code
   | "process.errors", [] -> S !Process.errors
   | "process.heldBack", [] -> A (Array.map (fun name -> S name) !Process.held_back)
+  | "task.enter", [ undo ] ->
+      brackets := { undo; is_releasing = false } :: !brackets;
+      Process.depth := List.length !brackets;
+      I 0L
+  | "task.leave", [] ->
+      (List.hd !brackets).is_releasing <- true;
+      Process.move_out (List.length !brackets - 1);
+      I 0L
+  | "task.left", [] -> close_bracket (); I 0L
+  | "time.look", [] ->
+      now := Unix.gettimeofday ();
+      I (Int64.of_float !now)
+  | "time.rest", [] -> I (Int64.of_float ((!now -. Float.of_int (Float.to_int !now)) *. 1e9))
   | "fs.nextLine", [ S file ] -> I (Outside.next_line file)
   | "fs.line", [] -> S !Outside.line
   | "Stream.hide", [ state ] -> P [ state ]
@@ -1046,6 +1095,7 @@ let run_main ?(arguments = []) program input =
   Buffer.clear printed;
   Buffer.clear Process.heard;
   Process.read_names := [];
+  forget_brackets ();
   words := arguments;
   let main = Hashtbl.find program.functions "main" in
   let ended err code = { out = Buffer.contents printed; err = Buffer.contents Process.heard ^ err; code } in
@@ -1068,7 +1118,7 @@ let run_main ?(arguments = []) program input =
           | Con ("Result", [ _; bad ]), C (1, [ error ]) -> failed bad error
           | _ -> ended "" 0)
       | _ -> Buffer.add_string printed (text (func program "main" [] [ S input ])); ended "" 0
-  with Stop message -> ended ("stopped: " ^ message ^ "\n") 101
+  with Stop message -> let all = release_all message in ended (String.concat "" (List.map (fun message -> "stopped: " ^ message ^ "\n") all)) 101
 
 let show_from program pos ty value = show ~made:true ~from:(file_of program pos) program ty value
 let no_names program = { program; vars = []; names = with_call_name [] }
@@ -1132,7 +1182,7 @@ let is_fitting program draws (fitting : fitting) =
 (* What does not hold with these values: nothing if all does. The property is prepared once for all that it is tried with. *)
 let try_property program ~draws ~body =
   let run = statements { (no_names program) with names = with_call_name (List.rev_map (fun (_, own, _) -> own) draws) } body in
-  fun values -> Disk.empty (); match run (with_call (List.rev values)) with () -> [] | exception Failed reasons -> reasons
+  fun values -> Disk.empty (); forget_brackets (); match run (with_call (List.rev values)) with () -> [] | exception Failed reasons -> reasons
 
 (* with n = 3 *)
 let with_values program ~draws ~body values =
@@ -1157,7 +1207,7 @@ let test_results ?(better = fun _ ~round:_ ~seed:_ said -> said) program =
         for round = 0 to Drawn.rounds - 1 do
           let before = !seed in
           let values = draw round in
-          let said = match tried values with [] -> [] | reasons -> reasons @ with_values program ~draws ~body values | exception Stop why -> [ "stopped: " ^ why ] in
+          let said = match tried values with [] -> [] | reasons -> reasons @ with_values program ~draws ~body values | exception Stop why -> List.map (( ^ ) "stopped: ") (release_all why) in
           if said <> [] then raise (Failed (better test ~round ~seed:before said))
         done
   in
@@ -1166,7 +1216,8 @@ let test_results ?(better = fun _ ~round:_ ~seed:_ said -> said) program =
     (fun test ->
       seed := 1L;
       Disk.empty ();
-      (name test, try run test; [] with Failed reasons -> reasons | Stop message -> [ "stopped: " ^ message ]))
+      forget_brackets ();
+      (name test, try run test; [] with Failed reasons -> reasons | Stop message -> List.map (( ^ ) "stopped: ") (release_all message)))
     program.tests
 
 let run_tests ?better program =

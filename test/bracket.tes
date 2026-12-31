@@ -1,0 +1,150 @@
+# std.task.bracket: what is released, when, and with which outcome. The word says which case runs; parts/brackets.ml has the answers.
+
+say(text: String) → Unit
+  uses stdout
+  ← must(std.io.print(text))
+
+## A bracket that says what happens to it.
+held(name: String, body: String → I64) → I64
+  uses stdout
+  ← std.task.bracket(name, body, (old, outcome) ↦ say(f"release {old}: {outcome}"))
+
+deep(n: I64) → I64 ← if n = 0 then 0 else 1 + deep(n - 1)
+
+## Calls `work` when the stack has n calls more.
+down(n: I64, work: I64 → I64) → I64 ← if n = 0 then work(n) else 1 + down(n - 1, work)
+
+within(name: String, outcome: Result I64 std.task.Ending) → Unit
+  uses stdout
+  ← say(f"release {name}: {std.task.bracket(1, _ ↦ f"{outcome}", (_, _) ↦ ())}")
+
+## `work` at the depth that stands behind the file, in two brackets.
+edge(work: I64 → I64) → I64
+  uses args, stdout
+  ←
+  held("a", _ ↦
+    std.task.bracket("b", _ ↦ down(must(I64.parse(std.cli.args()[2])), work), (_, outcome) ↦
+      # A bracket in the release has to work there too.
+      within("b", outcome)))
+
+chatter(n: I64) → I64
+  uses stdout
+  ←
+  say("0123456789012345678901234567890123456789012345678901234567890123456789")
+  if n < 0 then n else chatter(n + 1)
+
+round(n: I64) → I64 ← if n < 0 then n else round(modulo(n + 1, 1000))
+
+parsed(text: String) → Result I64 NumberError
+  uses stdout
+  ←
+  std.task.bracket(text, word ↦ Ok(I64.parse(word)? + 1), (word, outcome) ↦
+    say(f"release {word}: {outcome}"))
+
+sh(text: String) → String
+  uses process
+  ← f"{std.process.run("sh", ["-c", text])}"
+
+## A file for the numbers of the programs that this one starts.
+second() → String
+  uses args
+  ← std.cli.args()[1]
+
+## Whoever still runs then leaves a word there.
+late() → String
+  uses args
+  ← f"echo late >> '{second()}'"
+
+## This program gets the signal while it goes on.
+later(signal: String) → Unit
+  uses process
+  ←
+  _ ← sh(f"(sleep 0.002; kill -{signal} $PPID) > /dev/null 2>&1 &")
+  ()
+
+run(name: String) → I64
+  uses args, process, stdout
+  ←
+  match name
+    "value" → held("a", a ↦ length(a) + 1)
+    "stop" → held("a", _ ↦ must(None))
+    "nested" → held("a", _ ↦ held("b", _ ↦ held("c", _ ↦ 1) + held("d", _ ↦ [1, 2][length(name)])))
+    "release" → held("a", _ ↦
+      std.task.bracket("b", _ ↦ 7, (_, _) ↦
+        say("begins")
+        say(f"{[1][length(name)]}")))
+    "twice" → held("a", _ ↦
+      std.task.bracket("b", _ ↦ must(None), (_, _) ↦
+        say("begins")
+        say(f"{[1][length(name)]}")))
+    "inside" → std.task.bracket("a", _ ↦ 1 // (length(name) - 6), (_, outcome) ↦
+      n ← held("b", _ ↦ 5)
+      say(f"release a: {outcome} {n}"))
+    "deep" → held("a", _ ↦ deep(100_000_000))
+    "deepRelease" → held("a", _ ↦
+      std.task.bracket("b", _ ↦ deep(100_000_000), (_, _) ↦ say(f"{deep(100_000_000)}")))
+    "question" → getOr(parsed("4"), 0) + getOr(parsed("four"), 0)
+    "loop" → held("a", _ ↦
+      held("b", _ ↦
+        later("INT")
+        round(1)))
+    "sleep" → held("a", _ ↦
+      length(sh(
+        f"echo $$ > '{second()}'; sleep 60 > /dev/null 2>&1 & echo $! >> '{second()}'; kill -HUP $PPID; sleep 1; {late()}"
+      )))
+    "lines" → held("a", _ ↦
+      getOr(
+        fold(std.process.lines("sh", ["-c", f"kill -TERM $PPID; sleep 1; {late()}"]), 0, (n, _) ↦
+          n + 1),
+        0,
+      ))
+    "wait" → held("a", _ ↦ length(sh(f"sleep 1; {late()}")))
+    "first" →
+      std.task.bracket(
+        "a",
+        _ ↦
+          length(sh(
+            f"trap 'echo ended >> {second()}; exit' TERM; kill -INT $PPID; sleep 1 & wait; {late()}"
+          )),
+        (_, _) ↦ say(sh(f"cat '{second()}'")),
+      )
+    "double" → std.task.bracket("a", _ ↦ 1, (_, _) ↦
+      say(sh("kill -INT $PPID; /bin/true; kill -INT $PPID; sleep 0.02; echo slept")))
+    "slow" → std.task.bracket("a", _ ↦ length(sh("kill -INT $PPID; sleep 1")), (_, outcome) ↦
+      say(f"begins {outcome}")
+      say(sh("sleep 0.02; echo slept")))
+    "other" → std.task.bracket("a", _ ↦ length(sh("kill -INT $PPID; sleep 1")), (_, outcome) ↦
+      say(f"begins {outcome}")
+      say(sh(f"kill -TERM $PPID; sleep 1; {late()}")))
+    "late" → held("a", _ ↦
+      n ← std.task.bracket("b", _ ↦ 1, (_, _) ↦ say(sh("kill -INT $PPID; sleep 0.02; echo slept")))
+      say("behind it")
+      n)
+    "after" →
+      n ← std.task.bracket("b", _ ↦ 1, (_, _) ↦ say(sh("kill -INT $PPID; sleep 0.02; echo slept")))
+      say("behind it")
+      n
+    "edge, a value" → edge(_ ↦ length(std.cli.args()))
+    "edge, a stop" → edge(n ↦ [1][n + 7])
+    "edge, a signal" → edge(_ ↦ length(sh("kill -INT $PPID; sleep 0.05")))
+    "edge, a bracket" → edge(_ ↦
+      held("c", _ ↦
+        say("body c")
+        1))
+    # The release of b uses the stack up to its end, nothing looks behind that, and a has to be released as if nothing had been.
+    "edge, a release" → std.task.bracket(
+      "a",
+      _ ↦
+        std.task.bracket("b", _ ↦ must(None), (_, _) ↦
+          _ ← down(must(I64.parse(std.cli.args()[2])), _ ↦ length(std.cli.args()))
+          ()),
+      (_, outcome) ↦ within("a", outcome),
+    )
+    "chatter" → std.task.bracket("a", _ ↦ chatter(0), (_, _) ↦
+      _ ← sh(late())
+      ())
+    _ → 0
+
+main() → Result Unit IOError
+  uses args, process, stdout
+  ← std.io.print(f"gave {run(must(first(std.cli.args())))}")

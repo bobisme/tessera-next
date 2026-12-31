@@ -2608,6 +2608,38 @@ pub fs.removeAll(path: String) → Result Unit IOError
 ## A moment, counted from the start of 1970 in UTC. Two numbers, so that every time of a file fits.
 pub type time.Timestamp ← ⟨seconds: I64, nanoseconds: I64⟩
 
+# The seconds, and then the rest of the same moment.
+time.look() → I64
+  uses time
+  ← ?
+time.rest() → I64 ← ?
+
+## The clock of the system, which somebody can set back.
+pub time.now() → time.Timestamp
+  uses time
+  ←
+  seconds ← time.look()
+  ⟨seconds, nanoseconds: time.rest()⟩
+
+# ---- std.task
+
+## Why there is no value. Failed: a mistake in the program stopped it. Canceled: Ctrl-C, or another signal that ends programs.
+pub type task.Ending ← Failed | Canceled
+
+# From here on `undo` runs if the program ends: with true if a signal is why. Until `leave`. `left`: the release that the program has called itself is done.
+task.enter(undo: Bool → Unit) → I64 ← ?
+task.leave() → I64 ← ?
+task.left() → I64 ← ?
+
+## Calls body(old), and then release(old, outcome) exactly once, whatever happens in body. For what has to be undone, as a folder that has to go.
+pub task.bracket(old: a, body: a → b, release: (a, Result b task.Ending) → Unit) → b ←
+  _ ← task.enter(canceled ↦ release(old, Err(if canceled then task.Ending.Canceled else task.Ending.Failed)))
+  value ← body(old)
+  _ ← task.leave()
+  _ ← release(old, Ok(value))
+  _ ← task.left()
+  value
+
 # ---- std.env
 
 # One value, or none.

@@ -1,0 +1,80 @@
+== value
+release a: Ok(2)
+gave 2
+(code 0)
+== stop
+release a: Err(Failed)
+stopped: line 70: must requires isSome(x), but x = None
+(code 101)
+== nested
+release c: Ok(1)
+release d: Err(Failed)
+release b: Err(Failed)
+release a: Err(Failed)
+stopped: line 71: index 6 is out of bounds, the length is 2
+(code 101)
+== release
+begins
+release a: Err(Failed)
+stopped: line 75: index 7 is out of bounds, the length is 1
+(code 101)
+== twice
+begins
+release a: Err(Failed)
+stopped: line 77: must requires isSome(x), but x = None
+stopped: line 79: index 5 is out of bounds, the length is 1
+(code 101)
+== inside
+release b: Ok(5)
+release a: Err(Failed) 5
+stopped: line 80: division by zero
+(code 101)
+== deep
+release a: Err(Failed)
+stopped: calls are nested too deeply
+(code 101)
+== deepRelease
+release a: Err(Failed)
+stopped: calls are nested too deeply
+stopped: calls are nested too deeply
+(code 101)
+== question
+release 4: Ok(Ok(5))
+release four: Ok(Err(NotANumber))
+gave 5
+(code 0)
+== loop
+release b: Err(Canceled)
+release a: Err(Canceled)
+(ended by SIGINT)
+== sleep
+release a: Err(Canceled)
+2 programs, gone
+(ended by SIGHUP)
+== lines
+release a: Err(Canceled)
+(ended by SIGTERM)
+== wait
+release a: Err(Canceled)
+(ended by SIGINT)
+== first
+Ok("ended\n")
+left behind: ended
+(ended by SIGINT)
+== double
+Ok("slept\n")
+(ended by SIGINT)
+== slow
+begins Err(Canceled)
+Ok("slept\n")
+(ended by SIGINT)
+== other
+begins Err(Canceled)
+(ended by SIGTERM)
+== late
+Ok("slept\n")
+release a: Err(Canceled)
+(ended by SIGINT)
+== after
+Ok("slept\n")
+(ended by SIGINT)

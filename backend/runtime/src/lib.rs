@@ -28,6 +28,7 @@ mod files;
 mod memory;
 mod process;
 mod streams;
+mod task;
 use memory::{ARRAY, COPIES, FOREVER, ITEMS, OBJECT, TEXT, count, dup, header, is_alone, layout, tes_drop, tes_new, tes_release};
 
 type Word = i64;
@@ -890,7 +891,8 @@ pub extern "C" fn tes_testsEnd() -> Word {
     }
 }
 
-unsafe fn stop(parts: &[&[u8]]) -> ! {
+/// `is_safe`: nothing is half done, so the releases of open brackets can run.
+unsafe fn stop_with(parts: &[&[u8]], is_safe: bool) -> ! {
     unsafe {
         let in_test = !TESTS.is_null() && !(*TESTS).name.is_null();
         let to = if in_test { 1 } else { 2 };
@@ -902,10 +904,17 @@ unsafe fn stop(parts: &[&[u8]]) -> ! {
             write_all(to, part);
         }
         write_all(to, b"\n");
+        if is_safe {
+            task::stopped()
+        }
         #[cfg(feature = "count")]
         count::write();
         libc::_exit(101)
     }
+}
+
+unsafe fn stop(parts: &[&[u8]]) -> ! {
+    unsafe { stop_with(parts, true) }
 }
 
 fn fail(message: &str) -> ! {
@@ -1001,9 +1010,15 @@ pub unsafe extern "C" fn tes_io_reason() -> *mut Word {
     unsafe { text_of(core::ffi::CStr::from_ptr(libc::strerror(REASON)).to_bytes()) }
 }
 
-/// Again, if a signal came in between.
+/// Again, if a signal came in between. If that one cancels what runs, this does not come back.
 unsafe fn interrupted() -> bool {
-    unsafe { *libc::__errno_location() == libc::EINTR }
+    unsafe {
+        let is_so = *libc::__errno_location() == libc::EINTR;
+        if is_so {
+            task::look()
+        }
+        is_so
+    }
 }
 
 /// If the system cannot take more at the moment, and does not wait by itself: waits until it can.
@@ -1013,7 +1028,9 @@ unsafe fn waited(to: i32) -> bool {
             return false;
         }
         let mut one = libc::pollfd { fd: to, events: libc::POLLOUT, revents: 0 };
-        libc::poll(&mut one, 1, -1);
+        if libc::poll(&mut one, 1, -1) < 0 {
+            interrupted();
+        }
         true
     }
 }
@@ -1069,6 +1086,24 @@ pub unsafe extern "C" fn tes_exit(code: Word, message: *const Word) -> Word {
     }
 }
 
+// ---------------------------------------------------------------- the time
+
+static mut NOW: libc::timespec = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+
+/// The seconds since 1970. tes_time_rest has the rest of the same moment.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_time_look() -> Word {
+    unsafe {
+        libc::clock_gettime(libc::CLOCK_REALTIME, &raw mut NOW);
+        NOW.tv_sec
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_time_rest() -> Word {
+    unsafe { NOW.tv_nsec }
+}
+
 // ---------------------------------------------------------------- the start
 
 #[unsafe(no_mangle)]
@@ -1115,24 +1150,34 @@ unsafe fn guard() -> usize {
     if unsafe { memory::is_checking() } { 1 << 12 } else { 1 << 20 }
 }
 
+/// So much below the stack belongs to nobody else. A bracket needs a part of it when the stack is full: task.rs.
+fn below() -> usize {
+    1 << 20
+}
+
+/// STACK ends so much above the first address that anybody knows of it.
+const ABOVE: usize = 1 << 16;
+
 /// Where the stack of the program lies.
 static mut STACK: (usize, usize) = (0, 0);
 
 extern "C" fn bad_access(_: i32, info: *const libc::siginfo_t, _: *const libc::c_void) {
     unsafe {
         let at = (*info).si_addr() as usize;
-        if STACK.0 <= at && at < STACK.1 {
-            fail("calls are nested too deeply")
+        let is_full = STACK.0 <= at && at < STACK.1;
+        if is_full && task::make_room() {
+            return;
         }
-        fail("memory was used in a wrong way; this is a mistake in the compiler")
+        let why = if is_full { "calls are nested too deeply" } else { "memory was used in a wrong way; this is a mistake in the compiler" };
+        stop_with(&[why.as_bytes()], false)
     }
 }
 
-extern "C" fn start(size: *mut libc::c_void) -> *mut libc::c_void {
+/// For the thread that calls this. `here`: an address at the beginning of its stack.
+unsafe fn prepare(here: usize, size: usize) {
     unsafe {
-        let here = &size as *const _ as usize;
         // The stack begins a little above, so the guard ends above this too.
-        STACK = (here - size as usize - guard(), here + (1 << 16));
+        STACK = (here - size - guard(), here + ABOVE);
         // The handler needs a stack of its own, since the other one is full.
         let mut own: libc::stack_t = core::mem::zeroed();
         own.ss_sp = libc::malloc(65536);
@@ -1142,6 +1187,12 @@ extern "C" fn start(size: *mut libc::c_void) -> *mut libc::c_void {
         action.sa_sigaction = bad_access as extern "C" fn(i32, *const libc::siginfo_t, *const libc::c_void) as usize;
         action.sa_flags = libc::SA_ONSTACK | libc::SA_SIGINFO;
         libc::sigaction(libc::SIGSEGV, &action, ptr::null_mut());
+    }
+}
+
+extern "C" fn start(size: *mut libc::c_void) -> *mut libc::c_void {
+    unsafe {
+        prepare(&size as *const _ as usize, size as usize);
         #[cfg(feature = "count")]
         count::start();
         let code = tessera_entry() as i32;
@@ -1170,18 +1221,11 @@ pub unsafe extern "C" fn main(count: i32, words: *const *const libc::c_char) -> 
         let mut thread: libc::pthread_t = core::mem::zeroed();
         libc::pthread_attr_init(&mut attributes);
         libc::pthread_attr_setstacksize(&mut attributes, stack);
-        libc::pthread_attr_setguardsize(&mut attributes, guard());
+        libc::pthread_attr_setguardsize(&mut attributes, below());
         if libc::pthread_create(&mut thread, &attributes, start, stack as *mut libc::c_void) != 0 {
             fail("no stack")
         }
-        // Only the other thread hears these: it counts, and does not while it writes.
-        #[cfg(feature = "count")]
-        {
-            let mut signals: libc::sigset_t = core::mem::zeroed();
-            libc::sigaddset(&mut signals, libc::SIGINT);
-            libc::sigaddset(&mut signals, libc::SIGTERM);
-            libc::pthread_sigmask(libc::SIG_BLOCK, &signals, ptr::null_mut());
-        }
+        task::be_quiet();
         libc::pthread_join(thread, ptr::null_mut());
         1
     }

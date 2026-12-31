@@ -120,6 +120,7 @@ case "$1" in
     exec opam exec -- dune build --root . --no-print-directory @check @runtest bin/main.exe test/evaluate.exe ;;
   planted) shift; exec opam exec -- python3 test/planted.py "$@" ;;
   random) compiler; limit 60; cd _build/default/test && exec ./random_programs.exe "$2" "$3" ;;
+  brackets) shift; compiler; limit 600; TESSERA_BACKEND="$here/backend/target/release" exec ./_build/default/test/brackets_say.exe "$@" ;;
   affected) compiler; limit 600; cd test && exec ../_build/default/test/affected.exe "$2" "$3" ;;
   kept) compiler; limit 600; cd test && exec ../_build/default/test/kept_same.exe "$2" "$3" ;;
   made)

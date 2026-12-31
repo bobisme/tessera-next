@@ -1,9 +1,11 @@
 == a program that stops says nothing
 backend/runtime/src/lib.rs
---         write_all(to, b"\n");
+--             task::stopped()
+--         }
 --         #[cfg(feature = "count")]
 --         count::write();
-++         write_all(to, b"\n");
+++             task::stopped()
+++         }
 
 == whoever ends the program gets no counts
 backend/runtime/src/count.rs

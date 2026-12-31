@@ -1,0 +1,14 @@
+## Works in a folder that is gone afterwards.
+inFolder(name: String, body: String → a) → a
+  uses fs.read, fs.write, fs.remove
+  ←
+  _ ← must(std.fs.createDir(name))
+  std.task.bracket(name, body, (old, _) ↦ must(std.fs.removeAll(old)))
+
+test "the folder is gone"
+  assert inFolder("a", a ↦ std.fs.list(a)) = Ok([])
+  assert std.fs.info("a") = Ok(None)
+
+test "one in the other"
+  assert inFolder("a", a ↦ inFolder(f"{a}/b", b ↦ length(b))) = 3
+  assert std.fs.info("a") = Ok(None)

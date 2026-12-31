@@ -477,7 +477,7 @@ let seen_shape env name parts =
 let is_readable name = List.mem name [ "csv.CsvError"; "csv.Row"; "date.Date"; "fs.Info"; "process.Output" ]
 
 let grows env name =
-  is_foreign env.world name || ((not env.in_library) && Hashtbl.mem env.world.library.types name && not (List.mem name [ "Option"; "Result"; "csv.RowsError"; "process.Error" ]))
+  is_foreign env.world name || ((not env.in_library) && Hashtbl.mem env.world.library.types name && not (List.mem name [ "Option"; "Result"; "csv.RowsError"; "process.Error"; "task.Ending" ]))
 
 let cover env = Cover.check ~grows:(grows env) ~name:(written env.world) env.world.table
 

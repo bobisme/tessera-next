@@ -7,7 +7,12 @@ type t = {
   mutable left_out : int;
   mutable ended : int64;
   before : string list; (* the variables that were read before it began *)
+  mutable inside : int; (* so many brackets were open *)
 }
+
+(* Those that began in a bracket, and how many brackets are open. Here a program has no group of its own, so what it has started goes on: only tests see that. *)
+let bound : t list ref = ref []
+let depth = ref 0
 
 let kept = 65536
 let is_bad_end code = code = 20L || code = 21L
@@ -41,7 +46,13 @@ let start words =
   | Error error -> close [ output; errors ]; raise error
   | Ok number ->
       Unix.set_nonblock errors;
-      (output, { number; errors = Some errors; said = Buffer.create 64; left_out = 0; ended = 0L; before = !read_names })
+      let child = { number; errors = Some errors; said = Buffer.create 64; left_out = 0; ended = 0L; before = !read_names; inside = !depth } in
+      if !depth > 0 then bound := child :: !bound;
+      (output, child)
+
+let forget child =
+  child.number <- 0;
+  bound := List.filter (fun other -> other != child) !bound
 
 let shorten child =
   let more = Buffer.length child.said - kept in
@@ -92,7 +103,7 @@ let finish child =
   in
   let status = go () in
   hear child;
-  child.number <- 0;
+  forget child;
   shorten child;
   close_errors child;
   match status with
@@ -108,7 +119,10 @@ let stop child =
       Unix.kill child.number Sys.sigterm;
       let rec wait left = left > 0 && (has_ended [ WNOHANG ] || (Unix.sleepf 0.001; wait (left - 1))) in
       if not (wait 1000) then (Unix.kill child.number Sys.sigkill; ignore (has_ended [])));
-    child.number <- 0)
+    forget child)
+
+let move_out depth = List.iter (fun child -> child.inside <- min depth child.inside) !bound
+let end_all depth = List.iter (fun child -> if child.inside >= depth then stop child) !bound
 
 let report child =
   code := child.ended;

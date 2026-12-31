@@ -25,8 +25,8 @@ src/clif.ml
 
 == a loop inside of a condition gets no block to go back to
 src/clif.ml
---   | Dup (_, e) | Drop (_, e) | Open (_, _, _, _, e) | Release (_, e) -> calls name e
-++   | Dup (_, e) | Drop (_, e) | Release (_, e) -> calls name e
+--   | Dup (_, e) | Drop (_, e) | Open (_, _, _, _, e) | Release (_, e) -> mentions found e
+++   | Dup (_, e) | Drop (_, e) | Release (_, e) -> mentions found e
 ++   | Open _ -> false
 
 == the evaluator: two arrays with the same beginning get the items of each other

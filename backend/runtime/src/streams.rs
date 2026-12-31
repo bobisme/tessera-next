@@ -5,7 +5,7 @@ use crate::disk;
 use crate::files::{MOST, errno, name_of, open_file};
 use crate::process::{self, Child};
 use crate::memory::{FILE, FILE_TABLE, header, take};
-use crate::{REASON, Word, fail, interrupted, refused, text_of};
+use crate::{REASON, Word, fail, interrupted, refused, task, text_of};
 use core::ptr;
 
 struct Reader {
@@ -144,7 +144,12 @@ impl Reader {
     /// Behind the last byte: END, or that the program ended badly.
     unsafe fn last(&mut self) -> Word {
         unsafe {
-            match self.child.as_mut().map(|child| child.finish()) {
+            let ended = self.child.as_mut().map(|child| child.finish());
+            // A signal that came while we waited is seen here at the latest, whatever the system said first.
+            if ended.is_some() {
+                task::look()
+            }
+            match ended {
                 None | Some(0) => END,
                 Some(code) => code,
             }

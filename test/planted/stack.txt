@@ -10,5 +10,5 @@ backend/object/src/main.rs
 
 == what lies below the stack is not known as a part of it
 backend/runtime/src/lib.rs
---         STACK = (here - size as usize - guard(), here + (1 << 16));
-++         STACK = (here - size as usize + (1 << 16), here + (1 << 16));
+--         STACK = (here - size - guard(), here + ABOVE);
+++         STACK = (here - size + ABOVE, here + ABOVE);

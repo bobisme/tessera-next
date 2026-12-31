@@ -1,6 +1,6 @@
 # Tasks and cancellation: what the first Tessera worked out
 
-**Nothing of this is built here, and it waits until a program needs tasks.** Then start with this page, not from zero: the first compiler
+**Built here: `std.task.bracket` with the signals, for a program with one task (2026-12-30, see below). Nothing else.** For the rest start with this page, not from zero: the first compiler
 (`~/src/tessera`) spent a week on it, and its last part never landed. Written on 2026-12-29.
 
 What is marked **Bob** was decided by him, for the first compiler. The rest is a proposal that held up there. The guide promises only
@@ -67,6 +67,23 @@ guarantees were written down, and the rules were checked against them. (In the o
 - **Bob, 2026-12-24:** all other loops end. So `for` and `fold` do not read from a plain channel, which two tasks can feed forever. Agreed instead, but only
   tried in prototypes: `task.produce(…)` would start a task, give it the sender, and close the channel when that task returns. Loops would accept only
   its receiver.
+
+## How `std.task.bracket` is built (2026-12-30)
+
+`backend/runtime/src/task.rs`; the evaluator does the same for stops, and hears no signals.
+
+- **Nobody goes back through the calls.** A stop and a signal always end the program. So the stack stays as it is, and the open releases run on a new one, the innermost first. What the
+  canceled part held is not given back: the program ends. **With several tasks this is no longer enough:** a canceled task ends, and the others go on.
+- **Exactly once:** a release counts as begun before it is called, and never begins again. If it stops, the ones around it still run.
+- **A signal only sets a word.** The program looks at it at each round of a loop and at the start of each function that calls another one; what waits for the system is interrupted. Only programs
+  with a bracket have code for this, about two instructions each time. A signal that comes right before a wait knocks again every 10 ms until somebody has seen it.
+- **A full stack** can happen in the middle of anything. So the program goes on for a moment on 512 KB more, until it looks at the word.
+  A bracket needs 256 KB for its release, or its body does not begin and it is released at once. Else a stop, a value or a signal at the last depths lost a release: the review found four ways.
+- **Other programs** that begin in a bracket have a session of their own. So Ctrl-C reaches only us, and we reach what they have started.
+- **Files:** a task will never give way there (Bob, 2026-12-30), but where another program is awaited it will.
+
+Checked: `./check brackets SEED COUNT [EVERY]` compares random programs with a model in which a stop and a signal are exceptions (`test/bracket_model.ml`), and sends a signal behind each EVERYth
+instruction. Mistakes to plant: `test/planted/brackets.txt`.
 
 ## What went wrong there
 

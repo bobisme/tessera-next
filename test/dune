@@ -1,6 +1,6 @@
 (executables
- (names dump_items random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls count_dropped proven_says steady_says one_value_says always_ends count_made made_same explained measured formatted disks_say)
- (modules dump_items random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls count_dropped proven_says steady_says one_value_says always_ends count_made made_same explained measured formatted disks_say)
+ (names dump_items random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls count_dropped proven_says steady_says one_value_says always_ends count_made made_same explained measured formatted disks_say brackets_say)
+ (modules dump_items random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls count_dropped proven_says steady_says one_value_says always_ends count_made made_same explained measured formatted disks_say brackets_say)
  (libraries tessera tools unix str))
 
 (executable
@@ -12,11 +12,11 @@
 (library
  (name tools)
  (wrapped false)
- (modules :standard \ suite dump_items random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls count_dropped proven_says steady_says one_value_says always_ends count_made made_same explained measured formatted disks_say)
+ (modules :standard \ suite dump_items random_programs evaluate compare_tokens compare_steps compare_checked affected kept_same count_calls count_dropped proven_says steady_says one_value_says always_ends count_made made_same explained measured formatted disks_say brackets_say)
  (libraries tessera unix str)
  (foreign_stubs
   (language c)
-  (names instructions)))
+  (names instructions moments)))
 
 ; Which modules use which, for the keys of what the evaluator said (results.ml).
 (rule
@@ -55,6 +55,7 @@
   tried.txt
   outside.txt
   process.txt
+  bracket.txt
   process_dear.txt
   both_disks.txt
   both_disks.ml

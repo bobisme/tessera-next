@@ -1,0 +1,137 @@
+== a release that has begun is called again after a stop
+backend/runtime/src/task.rs
+--             last.releasing = true;
+++             last.releasing = false;
+
+== a signal cancels a release that has begun
+backend/runtime/src/task.rs
+--         RELEASING.fetch_add(1, SeqCst);
+++         RELEASING.fetch_add(0, SeqCst);
+
+== a signal during a release is forgotten behind it
+backend/runtime/src/task.rs
+--         if open().is_empty() && SIGNAL.load(SeqCst) != 0 {
+++         if open().is_empty() && SIGNAL.load(SeqCst) < 0 {
+
+== the outer bracket does not hear of a signal during the release of the inner one
+backend/runtime/src/task.rs
+--         look();
+--         0
+--     }
+-- }
+-- 
+-- unsafe fn end_by_signal() -> ! {
+++         0
+++     }
+++ }
+++ 
+++ unsafe fn end_by_signal() -> ! {
+
+== a second signal ends nothing
+backend/runtime/src/task.rs
+--             die(signal)
+--         }
+--         *libc::__errno_location() = error;
+++         }
+++         *libc::__errno_location() = error;
+
+== the same signal twice at once ends without a release
+backend/runtime/src/task.rs
+-- const ONE_SIGNAL: i64 = 100;
+++ const ONE_SIGNAL: i64 = 0;
+
+== the outcome of a release does not say that it was a signal
+backend/runtime/src/task.rs
+--                 run(undo, is_canceled);
+++                 run(undo, 0);
+
+== a signal right before the program waits is seen late
+backend/runtime/src/task.rs
+--                 knock(AGAIN);
+++                 knock(0);
+
+== a program that a canceled one has started goes on
+backend/runtime/src/task.rs
+--             process::end_all(open().len());
+++             let _ = process::end_all;
+
+== a stop does not release
+backend/runtime/src/lib.rs
+--             task::stopped()
+++             let _ = task::stopped;
+
+== a loop does not look whether a signal came
+src/clif.ml
+--   if n.has_brackets && (is_loop || mentions (function Call _ | Apply _ -> true | _ -> false) f.body) then look s;
+++   if n.has_brackets && ((not is_loop) && mentions (function Call _ | Apply _ -> true | _ -> false) f.body) then look s;
+
+== what the other program has started goes on
+backend/runtime/src/process.rs
+--     unsafe { libc::kill(-number, signal) };
+++     unsafe { libc::kill(number, signal) };
+
+== the evaluator does not release behind a stop
+src/eval.ml
+--             match undo [ I 0L ] with
+++             match ignore undo; I 0L with
+
+== the evaluator calls a release again that has stopped
+src/eval.ml
+--       (List.hd !brackets).is_releasing <- true;
+++       (List.hd !brackets).is_releasing <- false;
+
+== the first thread takes the signal, and nobody wakes the one that works
+backend/runtime/src/lib.rs
+--         task::be_quiet();
+++         let _ = task::be_quiet;
+
+== a full stack releases nothing
+backend/runtime/src/task.rs
+--         if depth() == 0 || !open_reserve() {
+++         if depth() < 1_000_000 || !open_reserve() {
+
+== a body begins without room for its release
+backend/runtime/src/task.rs
+--         let has_room = room() >= ROOM;
+++         let has_room = true;
+
+== a value from too deep loses the release
+backend/runtime/src/task.rs
+--         if FULL.load(SeqCst) {
+--             too_deep()
+--         }
+--         begin_release();
+++         begin_release();
+
+== a stop on the reserve loses the release
+backend/runtime/src/task.rs
+--         FULL.store(false, SeqCst);
+--         let mut attributes: libc::pthread_attr_t = core::mem::zeroed();
+++         let mut attributes: libc::pthread_attr_t = core::mem::zeroed();
+
+== a signal finds no room on a full stack
+backend/runtime/src/task.rs
+--         action.sa_flags = libc::SA_ONSTACK;
+++         action.sa_flags = 0;
+
+== a signal does not end the wait for a full pipe
+backend/runtime/src/lib.rs
+--         if libc::poll(&mut one, 1, -1) < 0 {
+++         if libc::poll(&mut one, 1, -1) < -1 {
+
+== somebody has blocked SIGALRM
+backend/runtime/src/task.rs
+--         libc::pthread_sigmask(libc::SIG_UNBLOCK, &knocks, ptr::null_mut());
+++         let _ = knocks;
+
+== another signal right behind the first one is not heard
+backend/runtime/src/task.rs
+--         } else if signal != SIGNAL.load(SeqCst) || milliseconds() - SINCE.load(SeqCst) >= ONE_SIGNAL {
+++         } else if milliseconds() - SINCE.load(SeqCst) >= ONE_SIGNAL {
+
+== a release that was too deep makes the next one stop
+backend/runtime/src/task.rs
+--             if FULL.load(SeqCst) {
+--                 too_deep()
+--             }
+++             let _ = FULL.load(SeqCst);

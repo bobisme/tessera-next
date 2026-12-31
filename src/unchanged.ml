@@ -18,7 +18,8 @@ let only_arguments = function
   | "F64_read" | "F64_text" | "I64_sumOf" | "I64_text" | "Rune_isLetter" | "Rune_isLower" | "Rune_isUpper" | "Rune_text" | "String_byteAt"
   | "String_byteSlice" | "String_compare" | "String_equal" | "String_from" | "String_hash" | "String_lower" | "String_runeAtByte" | "String_upper" | "mix"
   | "fs_addText" | "fs_enter" | "fs_entries" | "fs_line" | "fs_load" | "fs_loaded" | "fs_look" | "fs_looked" | "fs_makeFolder" | "fs_move" | "fs_nextLine" | "fs_open" | "fs_removeOne" | "fs_removeTree" | "fs_replaceText"
-  | "io_reason" | "randomBelow" | "random_bits" | "random_derived" | "startRandom" | "stop" | "testFail" | "testFailed" | "testRound" ->
+  | "io_reason" | "randomBelow" | "random_bits" | "random_derived" | "startRandom" | "stop" | "testFail" | "testFailed" | "testRound"
+  | "task_enter" | "task_leave" | "task_left" ->
       true
   | _ -> false
 

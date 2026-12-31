@@ -161,7 +161,7 @@ let effects =
   [ "args"; "env"; "stdin"; "stdout"; "stderr"; "fs.read"; "fs.write"; "fs.remove"; "process"; "net"; "time"; "random"; "task" ]
 
 (* Those that are built so far. *)
-let built_effects = [ "args"; "env"; "stdout"; "fs.read"; "fs.write"; "fs.remove"; "process"; "random" ]
+let built_effects = [ "args"; "env"; "stdout"; "fs.read"; "fs.write"; "fs.remove"; "process"; "random"; "time" ]
 
 (* The names that a pattern binds, with their places. *)
 let rec names_in (p : pattern) =

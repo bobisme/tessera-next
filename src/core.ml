@@ -140,6 +140,7 @@ let no_test = "this pattern is known to fit"
 let runtime = function
   | "Array_push" -> ([ true; true ], Ref)
   | "Array_append" -> ([ true; false ], Ref)
+  | "task_enter" -> ([ true ], Raw)
   | "Array_slice" -> ([ true; false; false ], Ref)
   | "Array_exchange" | "Array_put" -> ([ true; false; true ], Ref)
   | "Array_repeat" -> ([ false; true; false ], Ref)
