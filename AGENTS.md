@@ -110,7 +110,7 @@ where it matters (`bn-38j`).
 | `not_in_tessera.ml` | a form that the checker in Tessera does not have. Not needed for new ones now: that checker learns nothing new until the language has settled (Bob, 2026-12-30) |
 | `check.ml` | the library and the files of a program, one after the other; all mistakes |
 | `reach.ml` | to which files a test or `main` gets: `test` and `build` read no others of a large program, see [notes/kept-by-name.md](notes/kept-by-name.md) |
-| `kept_program.ml`, `backend/object/src/kept.rs` | what the next build uses again: the finished program of `tessera run`, and the machine code of each function. `TESSERA_KEEP_CODE=0` in front of `tessera` or `./check` works without both, see [notes/kept-code.md](notes/kept-code.md) |
+| `kept_program.ml`, `backend/object/src/kept.rs`, `passed_plans.ml` | what the next build uses again: the finished program of `tessera run`, the machine code of each function, and which functions passed the checks of the memory plan. `TESSERA_KEEP_CODE=0` in front of `tessera` or `./check` works without both, see [notes/kept-code.md](notes/kept-code.md) |
 | `lower.ml`, `core.ml` | to a small language without generic types; see it with `tessera core FILE` |
 | `unchanged.ml` | which tests `tessera test` leaves out: a key over all code that a test reaches, and the cache of what passed |
 | `first_step.ml` | the first step at which the old and the new function differ, for `tessera compare`; it runs them as `way.ml` does |

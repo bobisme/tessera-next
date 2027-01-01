@@ -200,23 +200,23 @@ src/plan_check.ml
 
 == as what an object is opened: of two types in one group only one is told
 src/opened_as.ml
--- let all = if is_mixed t n then None else Some (List.map one (parts_of t n)) in
-++ let all = Some (List.map one (parts_of t n)) in
+-- let all = if info.mixed then None else Some (List.map one info.parts) in
+++ let all = Some (List.map one info.parts) in
 
 == as what an object is opened: a call hands nothing over
 src/opened_as.ml
--- if a <> none && b <> none then join t a b) es
-++ if a <> none && b <> none then ignore (join, a, b)) es
+-- and b = of_word w param in is w a b; hand_over
+++ and b = of_word w param in ignore (a, b); hand_over
 
 == as what an object is opened: Err(e) of one Result goes on as that of another one, and all of both is one group
 src/opened_as.ml
--- if target <> none then learn t target (key_of layout) words
-++ (ignore words; is (of_variable v))
+-- if target <> none then learn w.t target (key_of layout) words
+++ (ignore words; is w target (of_word w v))
 
 == as what an object is opened: what stands in a group of two types is known all the same
 src/opened_as.ml
--- List.iter (fun (_, words) -> mix_all t words) (parts_of t n))
-++ List.iter (fun (_, words) -> ignore (mix_all, words)) (parts_of t n))
+-- List.iter (fun (_, words) -> mix_all t words) info.parts)
+++ List.iter (fun (_, words) -> ignore (mix_all, words)) info.parts)
 
 == as what an object is opened: words of two types fit if there are as many
 src/opened_as.ml
@@ -225,8 +225,8 @@ src/opened_as.ml
 
 == as what an object is opened: what is returned in the middle does not count
 src/opened_as.ml
---       | Return a | Once (_, a, _) -> go result a
-++       | Return a | Once (_, a, _) -> go none a
+--   | Return a | Once (_, a, _) -> go w result result a
+++   | Return a | Once (_, a, _) -> go w result none a
 
 == as what an object is opened: if too much hangs together, which words are there is forgotten with it
 src/plan_check.ml
@@ -235,13 +235,28 @@ src/plan_check.ml
 
 == as what an object is opened: what one function value took along counts for all in its group
 src/opened_as.ml
---       | Part (Var v, _, _) when Table.mem own_objects v -> ()
-++       | Part (Var v, _, _) when Table.mem own_objects v && false -> ()
+--   | Part (Var v, _, _) when Table.mem w.own_objects v -> ()
+++   | Part (Var v, _, _) when Table.mem w.own_objects v && false -> ()
 
 == as what an object is opened: what one function value took along counts for all, if its code stands in the place of a call
 src/opened_as.ml
--- (match a with Closure _ -> own v | _ -> ())
-++ (match a with Closure _ when false -> own v | _ -> ())
+-- (match a with Closure _ -> Table.replace w.own v () | _ -> ())
+++ (match a with Closure _ when false -> Table.replace w.own v () | _ -> ())
+
+== as what an object is opened: nobody has seen a parameter that gets something else than a variable
+src/opened_as.ml
+-- let a = word w e and b = of_word w param in is w a b; hand_over
+++ let a = word w e in if a <> none then is w a (of_word w param); hand_over
+
+== as what an object is opened: what was found for a new value is taken for one from outside too
+src/flat.ml
+-- other == n && was_new = is_new) known with
+++ other == n && (was_new = is_new || true)) known with
+
+== as what an object is opened: a value that is not the first one has the places of the first one
+src/flat.ml
+-- { one with first = one.first + first; last = one.last + first }) all
+++ { one with first = one.first + (first * 0); last = one.last }) all
 
 == left-out reads: a read that only a mark names is left out without a word
 src/memory.ml

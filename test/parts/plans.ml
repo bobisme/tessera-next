@@ -721,11 +721,12 @@ let in_compiler () =
   (* `f` comes into the loop `l`. *)
   let again = Let (21, Call ("f", [ Var 1 ], nowhere.pos), Call ("l", [ Var 1; Var 20 ], nowhere.pos)) in
   let l = { name = "l"; params = [ (1, Ref); (20, Raw) ]; results = [ Raw ]; body = If (Var 20, again, Int 0L) } in
-  let filled body =
+  let filled ?store body =
     let modes = Hashtbl.of_seq (List.to_seq [ ("f", [| false |]); ("l", [| false; false |]) ]) in
     let was = !Plan_check.on in
     Plan_check.on := true;
-    Fun.protect ~finally:(fun () -> Plan_check.on := was) @@ fun () ->
+    Planned.passed := Option.map (fun file -> { Passed_plans.file; version = lazy "1"; writes = true }) store;
+    Fun.protect ~finally:(fun () -> Plan_check.on := was; Planned.passed := None) @@ fun () ->
     match Planned.with_loops_filled (fun () -> 39) ~shapes:(table ()) ([ l; f body ], kinds, modes) with
     | [ l ] -> String.concat " " (Cases.look l).calls
     | _ -> "another number of functions"
@@ -733,6 +734,10 @@ let in_compiler () =
   in
   check "a right function in a loop" ~wanted:"l" ~got:(filled right);
   has "the compiler asks the checker of plans once more when a loop has got a function" "had 0 cases" (filled wrong);
+  (* Also if what passed is written down, as the command does it. *)
+  let store = Filename.concat folder "filled" in
+  check "the same with a store: a right one" ~wanted:"l" ~got:(filled ~store right);
+  List.iter (fun name -> has ("the same with a store: a wrong one" ^ name) "had 0 cases" (filled ~store wrong)) [ ""; ", once more" ];
   has "the compiler asks what is lost" "stands there more often than before" (approved right (marked [ Stop "no" ] right))
 
 (* Random ones, each run on every input. More of them with ./check plans small, and 20,000 before a landing (`plans` in once.py). So not in ./check all, which has no room for them. *)
@@ -873,6 +878,8 @@ let right_plans () =
   in
   (* So much hangs together that the checker has to forget some of it (`few_boxes`): which words are there is the last that may go. *)
   right "many_shapes.tes";
+  (* Values of one type, and some of them are new and the others from outside: the table has more shapes for these. *)
+  right "known_case.tes";
   right "functions_in_a_case.tes";
   right "function_in_place.tes";
   List.iter (right ~with_marks_in_objects:true) [ "left_out_read.tes"; "left_out_in_turn.tes"; "left_out_renamed.tes"; "left_out_never_runs.tes"; "left_out_no_use.tes" ]
@@ -942,13 +949,15 @@ let flows () =
       (* As many words, of another kind; the one with an object in it comes second, and then first. *)
       (5, record [ number; number ]); (6, record [ Var 1; number ]); (7, either (Var 5) (Var 6));
       (8, record [ number; number ]); (10, record [ Var 2; number ]); (11, either (Var 10) (Var 8));
+      (22, Call ("gets", [ Int 0L; Var 1 ], nowhere.pos));
       (* A case that comes to a group of which nothing is known any more. *)
       (9, record [ number ]); (12, either (Var 11) (case 1 [ Var 9 ]));
       (13, record [ Var 14; number ]); (15, Part (Var 13, 0, { size = 2; refs = [| true; false |]; always = true; case = 0 })); (16, Part (Var 15, 0, of_size 1));
     ]
   in
   let uses = { name = "uses"; params = (21, Raw) :: List.map nowhere_ [ 1; 2; 14 ]; results = [ Ref ]; body = List.fold_right (fun (v, e) rest -> Let (v, e, rest)) steps (Var 13) } in
-  let found = Opened_as.read kinds [ gives; uses ] in
+  let gets = { name = "gets"; params = [ (18, Ref); (19, Ref) ]; results = [ Raw ]; body = Int 0L } in
+  let found = Opened_as.read kinds [ gives; gets; uses ] in
   let shown n =
     let one layout =
       let words = String.concat "" (List.map (fun is_object -> if is_object then "o" else "n") (Array.to_list layout.refs)) in
@@ -959,6 +968,7 @@ let flows () =
   let of_variable v = Option.get (Opened_as.of_variable found v) in
   let is name n wanted = check ("as what it is opened: " ^ name) ~got:(shown n) ~wanted in
   is "what a function gives, on all its ways" (Option.get (Opened_as.of_result found "gives")) "case 0 n, case 2 nn, case 3 nnn, case 4 n";
+  is "a parameter that gets no variable" (Option.value ~default:(of_variable 7) (Opened_as.of_variable found 18)) "nobody looks";
   is "what a call gives" (of_variable 3) "case 0 n, case 2 nn, case 3 nnn, case 4 n";
   is "one case of it goes on" (of_variable 4) "case 2 nn";
   is "two types" (of_variable 7) "unknown";

@@ -52,6 +52,7 @@
 #                                a minute, also with marks for what was taken out: is it the same plan, and is nothing gone without one (src/lost.ml)? It starts none.
 #                                All other words here have src/plan_check.ml on too, where they compile; TESSERA_CHECK_PLAN=0 in front: off
 #   ./check plans small SEED COUNT     small plans that are run on every input: does it accept a wrong one, or refuse a right one? 100,000 take three seconds
+#   ./check plans changed SEED COUNT   one thing changed in real plans: does each get another key in src/passed_plans.ml if the checks say something else of it? 20,000 take four seconds
 #   ./check plans passes SEED COUNT    small programs before and behind all passes in front of the machine code, on every input: does the plan do the same? 2,000 take a second
 #   ./check plans native SEED COUNT    the same programs as machine code against the interpreter in the test. At most 1,000 at once
 #   ./check plans random SEED COUNT    in random programs of all generators in test/, with marks in one of the four ways, in turn. At most 10,000 at once

@@ -40,6 +40,17 @@ No error of these files ends a build, and nobody waits longer than 40 ms for the
 without it (`programs/planted` sets the switch), and so does the run on main twice a day, so that a mistake here cannot hide another one for long. The object is the same to the byte with and without: `./check code SEED COUNT` compares all programs here,
 random ones and random changes, eight processes at once and with damage; a little of it is in the suite (`test/parts/same_code.ml`).
 
+## Which functions passed the checks of the plan
+
+With `TESSERA_CHECK_PLAN=1` a build looks at each memory plan (`src/plan_check.ml`, `src/lost.ml`). A function that has passed is not looked at again (`src/passed_plans.ml`): its key, a digest of
+all that the two read of it, stands in `~/.cache/tessera/plans/passed`, 1 MB for all programs. The text for Cranelift is no such key: it does not say what the table of cases says, what marks say,
+or what stood in front of the passes, so a wrong plan can have the text of a right one.
+
+- **Used** by the command `tessera`, also where the tests start it. **Not used** with `TESSERA_KEEP_CODE=0`, and never by the suite itself, `./check plans`, random programs and `./check planted`:
+  they look at everything. With `TESSERA_KEEP_CODE=old` it is read, and nothing is written. Without `TESSERA_CHECK_PLAN=1` nobody opens it.
+- **The compiler** is in each key, so another version of it knows nothing.
+- Whether a key says enough is tried with one thing changed at random in a real plan: `test/changed_plans.ml`, `./check plans changed SEED COUNT`.
+
 ## The whole program of `tessera run`
 
 If nothing has changed, nobody needs to check it either (`src/kept_program.ml`). One file for each program in `~/.cache/tessera/programs`: the finished program, and behind it

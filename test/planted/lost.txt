@@ -45,15 +45,13 @@ src/lost.ml
 
 == what is gone without a mark: the compiler does not ask
 src/planned.ml
---   Lost.check ~before marked;
-++   ignore (before, Lost.check);
+--   let look ?passed ?known () = Lost.check ?passed ~before marked; Plan_check.check ?known ~shapes plan in
+++   let look ?passed ?known () = ignore (Lost.check ?passed ~before, marked); Plan_check.check ?known ~shapes plan in
 
 == the checker of plans: the compiler does not ask it
 src/planned.ml
---   Lost.check ~before marked;
---   Plan_check.check ~shapes plan;
-++   Lost.check ~before marked;
-++   ignore (Plan_check.check ~shapes, plan);
+--   let look ?passed ?known () = Lost.check ?passed ~before marked; Plan_check.check ?known ~shapes plan in
+++   let look ?passed ?known () = Lost.check ?passed ~before marked; ignore (Plan_check.check ?known ~shapes, plan) in
 
 == marks: they stay in the plan that becomes machine code
 src/planned.ml

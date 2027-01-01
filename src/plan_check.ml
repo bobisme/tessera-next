@@ -159,7 +159,7 @@ type signature = { func : func; takes : bool array; given : shaped list; gives :
 type goal = Goes_on | Ends | Into of kind array * (int * shaped) list
 
 type t = {
-  functions : (string, signature) Hashtbl.t;
+  function_named : string -> signature option;
   kinds : kind Table.t; (* what clif.ml takes each variable for *)
   mutable self : func;
   mutable gives : shaped list; (* the cases among its results *)
@@ -927,7 +927,7 @@ let ended t way counts values =
 
 (* ---- calls ---- *)
 
-let function_named t way f = match Hashtbl.find_opt t.functions f with Some known -> known | None -> refuse t way "there is no function %s" f
+let function_named t way f = match t.function_named f with Some known -> known | None -> refuse t way "there is no function %s" f
 
 (* Whoever calls a function value does not know which function it is. So that one takes over all objects, itself first, and gives one word. The runtime calls the other sort,
    which takes over nothing. *)
@@ -1352,23 +1352,39 @@ let signature t { func; given; gives; _ } =
   said_right t "its parameters" (List.map snd func.params) given;
   said_right t "its results" func.results gives
 
-(* What is wrong, the first fault of each function. `modes`: which parameters each function says it takes over. *)
-(* `asked`: which of them it looks at. It has to know the others too, since these call them. *)
-let faults ?(shapes = { of_params = Hashtbl.create 1; of_results = Hashtbl.create 1; of_many = Hashtbl.create 1 }) ?(asked = fun _ -> true) (functions, kinds, (modes : (string, bool array) Hashtbl.t)) =
-  let known = Hashtbl.create (List.length functions) in
-  let all = List.map (fun (func : func) -> 
-        let said table = Option.value ~default:[] (Hashtbl.find_opt table func.name) in
-        { func; takes = Option.value ~default:[||] (Hashtbl.find_opt modes func.name); given = said shapes.of_params; gives = said shapes.of_results }) functions in
-  List.iter (fun one -> Hashtbl.replace known one.func.name one) all;
+let no_shapes = { of_params = Hashtbl.create 1; of_results = Hashtbl.create 1; of_many = Hashtbl.create 1 }
+
+(* What the plan and its tables say of each function, in the order of the plan. `modes`: which parameters each function says it takes over. *)
+let signatures ~shapes (functions, _, (modes : (string, bool array) Hashtbl.t)) =
+  let one (func : func) =
+    let hash = Hashtbl.hash func.name in
+    let said table = Option.value ~default:[] (Hashtbl.find_hashed table func.name hash) in
+    { func; takes = Option.value ~default:[||] (Hashtbl.find_hashed modes func.name hash); given = said shapes.of_params; gives = said shapes.of_results }
+  in
+  List.map one functions
+
+(* If some functions have passed before (passed_plans.ml): how to find any of them, and those that are left to look at. *)
+type known = { function_named : string -> signature option; left : signature list }
+
+(* What is wrong, the first fault of each function. `asked`: which of them it looks at, if nobody says `known`. It has to know the others too, since these call them. *)
+let faults ?known ?(shapes = no_shapes) ?(asked = fun _ -> true) ((_, kinds, _) as plan) =
+  let { function_named; left } = match known with
+    | Some known -> known
+    | None ->
+        let all = signatures ~shapes plan in
+        let by_name = Texts.create (List.length all) in
+        List.iter (fun one -> Texts.replace by_name one.func.name one) all;
+        { function_named = Texts.find_opt by_name; left = List.filter (fun one -> asked one.func) all }
+  in
   let self = { name = ""; params = []; results = []; body = Int 0L } in
   let t =
-    { functions = known; kinds; self; values = [||]; set_in = [||]; now = 0; words_of = Table.create 64; left_out = Table.create 8; labels = Table.create 8; unknown = 0; gives = []; of_many = shapes.of_many; cases = Table.create 16; count_of_cases = 0; named = [||]; cases_of_objects = Hashtbl.create 8; things = Array.make 32 nothing; count = 0; question = 0 }
+    { function_named; kinds; self; values = [||]; set_in = [||]; now = 0; words_of = Table.create 64; left_out = Table.create 8; labels = Table.create 8; unknown = 0; gives = []; of_many = shapes.of_many; cases = Table.create 16; count_of_cases = 0; named = [||]; cases_of_objects = Hashtbl.create 8; things = Array.make 32 nothing; count = 0; question = 0 }
   in
-  let wrong look = List.filter_map (fun one -> if not (asked one.func) then None else match look t one with () -> None | exception Wrong why -> Some why) all in
-  match wrong signature with [] -> wrong one | found -> found
+  let wrong look all = List.filter_map (fun func -> match look t func with () -> None | exception Wrong why -> Some why) all in
+  match wrong signature left with [] -> wrong one left | found -> found
 
-let check ?shapes ?asked plan =
-  match faults ?shapes ?asked plan with
+let check ?known ?shapes ?asked plan =
+  match faults ?known ?shapes ?asked plan with
   | [] -> ()
   | first :: others ->
       let more = if others = [] then "" else Printf.sprintf "\n  and %d more functions with such a fault" (List.length others) in

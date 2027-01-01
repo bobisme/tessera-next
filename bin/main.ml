@@ -386,6 +386,9 @@ let main () =
       exit 1
 
 let () =
+  (match if !Plan_check.on then Build.kept_code () else [] with
+  | [] -> ()
+  | _ -> Planned.passed := Some { file = Filename.concat (Build.cache_folder "plans") "passed"; version = lazy (Build.compiler ()); writes = Sys.getenv_opt "TESSERA_KEEP_CODE" <> Some "old" });
   (* A quarter less work for a large program and a third less for a small one, for 80 MB more and 8 MB more (notes/quick-check.md). With 1000 in place of 400
      it is another 3 %, and at most a seventh more memory: 1.0 GB to check 300,000 lines. *)
   Gc.set { (Gc.get ()) with minor_heap_size = 1024 * 1024; space_overhead = 1000 };

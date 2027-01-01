@@ -82,6 +82,11 @@ let find t key = match look t key with Cell c -> c.value | Empty -> raise Not_fo
 let find_opt t key = match look t key with Cell c -> Some c.value | Empty -> None
 let mem t key = look t key != Empty
 
+(* For whoever asks several tables for one key: `hash` is that of the key. *)
+let find_hashed t key hash =
+  tell t key hash;
+  match cell key hash t.cells.(place t hash) with Cell c -> Some c.value | Empty -> None
+
 let find_all t key =
   let hash = hash key in
   tell t key hash;

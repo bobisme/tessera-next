@@ -124,7 +124,17 @@ let shown step =
 module Counts = Hashtbl.Make (struct
   type t = step
 
-  let equal (a : step) b = a = b
+  (* The general `=` took a third of the time here, and these are nearly all steps. *)
+  let equal a b =
+    let same (p : Place.pos) (q : Place.pos) = p == q || (p.line = q.line && p.col = q.col && String.equal p.file q.file) in
+    let same_place p q = match (p, q) with Text a, Text b -> String.equal a b | Given, Given -> true | _ -> false in
+    match (a, b) with
+    | Calls (f, p), Calls (g, q) -> same p q && String.equal f g
+    | Checks (f, p), Checks (g, q) -> f = g && same_place p q
+    | Stops a, Stops b -> String.equal a b
+    | Asks (f, a, p), Asks (g, b, q) -> same p q && String.equal f g && List.equal String.equal a b
+    | _ -> a = b
+
   let at (pos : Place.pos) = (pos.line * 1021) + pos.col
   let named = function Text text -> Hashtbl.hash text | Given -> 7
 
@@ -231,21 +241,25 @@ let of_function (before : func) (plan : func) =
   in
   List.filter_map fault (List.rev !all)
 
-let faults ~(before : func list) (plan : func list) =
-  let left = Hashtbl.create (List.length before) in
-  List.iter (fun (f : func) -> Hashtbl.replace left f.name f) before;
+(* `passed`: these functions of the plan, by their place in it, have been looked at before (passed_plans.ml). The function with this name stands at the same place in `before`, and there is
+   no second one. *)
+let faults ?passed ~(before : func list) (plan : func list) =
+  let not_passed all = match passed with None -> all | Some passed -> List.filteri (fun i _ -> not (passed i)) all in
+  let before = not_passed before and plan = not_passed plan in
+  let left = Texts.create (List.length before) in
+  List.iter (fun (f : func) -> Texts.replace left f.name f) before;
   let one (f : func) =
-    match Hashtbl.find_opt left f.name with
+    match Texts.find_opt left f.name with
     | None -> [ Printf.sprintf "in %s: the whole function is new, or stands there twice" f.name ]
     | Some was ->
-        Hashtbl.remove left f.name;
+        Texts.remove left f.name;
         of_function was f
   in
   let found = List.concat_map one plan in
-  found @ List.filter_map (fun (f : func) -> if Hashtbl.mem left f.name then Some (Printf.sprintf "in %s: the whole function is gone" f.name) else None) before
+  found @ List.filter_map (fun (f : func) -> if Texts.mem left f.name then Some (Printf.sprintf "in %s: the whole function is gone" f.name) else None) before
 
-let check ~before plan =
-  match faults ~before plan with
+let check ?passed ~before plan =
+  match faults ?passed ~before plan with
   | [] -> ()
   | first :: others ->
       let more = if others = [] then "" else Printf.sprintf "\n  and %d more such faults" (List.length others) in

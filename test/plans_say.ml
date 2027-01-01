@@ -207,15 +207,24 @@ let native seed count =
   List.iter print_endline faults;
   Printf.printf "small programs as machine code: %d, %d of them do something else\n" count (List.length faults)
 
+(* Whether the keys of src/passed_plans.ml say all that the checks read. *)
+let changed seed count =
+  let lowered path = match Files.program ~read:Build.try_read path (Build.read_file path) with Ok program, _ when program.tests <> [] -> [ Lower.tests_lowered program ] | _ -> [] | exception Syntax.Mistake _ -> [] in
+  let found = Changed_plans.look seed count (List.concat_map lowered (Pieces.files "good")) in
+  if not (Changed_plans.is_good found) then add "faults" 1;
+  print_endline (Changed_plans.said found)
+
 let () =
   let start = Unix.gettimeofday () in
   (match List.tl (Array.to_list Sys.argv) with
   | [] ->
       List.iter (fun path -> program path (Build.read_file path)) (Pieces.files "." @ Pieces.files "../programs" @ Pieces.files "../bench");
       List.iter listed (List.concat_map texts [ "."; "stops"; "look"; "explained"; "measured" ])
-  (* The small plans take a fiftieth of a millisecond each, the small programs half of one. *)
-  | [ "random"; seed; count ] -> let seed = int_of_string seed and count = int_of_string count in random seed count; small seed (20 * count); passes seed (10 * count); native seed (min 300 count)
+  (* Of 41 mistakes in the key 20,000 changed plans find 27, and 5,000 only 18. They take ten seconds.
+     The small plans take a fiftieth of a millisecond each, the small programs half of one. *)
+  | [ "random"; seed; count ] -> let seed = int_of_string seed and count = int_of_string count in random seed count; small seed (20 * count); passes seed (10 * count); native seed (min 300 count); changed seed (max 20_000 (5 * count))
   | [ "small"; seed; count ] -> small (int_of_string seed) (int_of_string count); exit (min 1 (bad ()))
+  | [ "changed"; seed; count ] -> changed (int_of_string seed) (int_of_string count); exit (min 1 (bad ()))
   | [ "native"; seed; count ] -> native (int_of_string seed) (int_of_string count); exit (min 1 (bad ()))
   | [ "passes"; seed; count ] -> passes (int_of_string seed) (int_of_string count); exit (min 1 (bad ()))
   | files -> List.iter (fun path -> program path (Build.read_file path)) files);

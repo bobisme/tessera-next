@@ -1,0 +1,294 @@
+== what passed before: the version of the checker does not count
+src/passed_plans.ml
+-- let version = sum_of nothing (fun () -> add_text version;
+++ let version = sum_of nothing (fun () -> add_text (String.sub version 0 0);
+
+== what passed before: which parameters a function takes over does not count
+src/passed_plans.ml
+--   Array.iter (fun one -> add (flag one)) takes;
+++   Array.iter (fun one -> add (flag (one && false))) takes;
+
+== what passed before: the kinds of parameters do not count
+src/passed_plans.ml
+--   List.iter (fun (_, k) -> add (kind k)) f.params;
+++   List.iter (fun (_, k) -> add (kind k * 0)) f.params;
+
+== what passed before: the kinds of results do not count
+src/passed_plans.ml
+--   List.iter (fun k -> add (kind k)) f.results;
+++   List.iter (fun k -> add (kind k * 0)) f.results;
+
+== what passed before: the table for parameters does not count
+src/passed_plans.ml
+--   table given;
+++   table (List.filter (fun _ -> false) given);
+
+== what passed before: the table for results does not count
+src/passed_plans.ml
+--   table given;
+--   table gives
+++   table given;
+++   table (List.filter (fun _ -> false) gives)
+
+== what passed before: the table for the words of a value does not count
+src/passed_plans.ml
+-- with all -> table all | exception
+++ with all -> table (List.filter (fun _ -> false) all) | exception
+
+== what passed before: as what an object may be opened does not count
+src/passed_plans.ml
+-- List.iter layout all) opened
+++ ignore layout) opened
+
+== what passed before: which words of a shape are there does not count
+src/passed_plans.ml
+--     List.iter add there;
+++     List.iter (fun at -> add (at * 0)) there;
+
+== what passed before: the numbers of a shape do not count
+src/passed_plans.ml
+-- List.iter (fun (at, n) -> int64 3 n; add at) numbers;
+++ List.iter (fun (at, _) -> add at) numbers;
+
+== what passed before: the kind of a variable does not count
+src/passed_plans.ml
+-- with k -> kind k | exception
+++ with k -> kind k * 0 | exception
+
+== what passed before: which variable it is does not count
+src/passed_plans.ml
+--   if at >= t.first then with_ what (at - t.first)
+--   else (
+++   if at >= t.first then with_ what 0
+++   else (
+
+== what passed before: which words of an object are objects does not count
+src/passed_plans.ml
+-- (many lsl 20) lor (!bits lsl 25)))
+++ (many lsl 20) lor (!bits * 0)))
+
+== what passed before: what a mark says does not count
+src/passed_plans.ml
+-- is 33; exp t value; int64 32 found
+++ is 33; exp t value; ignore found
+
+== what passed before: what a mark calls lost does not count
+src/passed_plans.ml
+--       all t 26 lost;
+++       ignore lost;
+
+== what passed before: what stood in front of the passes does not count
+src/passed_plans.ml
+--           steps t before.body
+++           if false then steps t before.body
+
+== what passed before: the stop of a pattern that is known to fit is one as any other
+src/passed_plans.ml
+-- is (flag (why = no_test))
+++ is (flag (why = no_test && false))
+
+== what passed before: the place of a call does not count
+src/passed_plans.ml
+--   if pos.col land 4095 = pos.col then with_ 1 ((lines lsl 12) lor pos.col) else
+++   if pos.col land 4095 = pos.col then with_ 1 pos.col else
+
+== what passed before: a function that is there twice has a key
+src/passed_plans.ml
+-- let each_once = Texts.length functions = count in
+++ let each_once = Texts.length functions <= count in
+
+== what passed before: a function has a key wherever it stands
+src/passed_plans.ml
+-- Some before -> String.equal f.name before.name |
+++ Some before -> String.equal f.name before.name || true |
+
+== what passed before: line numbers count, so one line more above makes all anew
+src/passed_plans.ml
+--       | None -> let file = { path = pos.file; line = pos.line } in
+++       | None -> let file = { path = pos.file; line = 0 } in
+
+== what passed before: half of a key is enough
+src/passed_plans.ml
+-- if half kept at = key.a && half kept (at + 8) = key.b then
+++ if half kept at = key.a && (half kept (at + 8) = key.b || true) then
+
+== what passed before: it is written down without a look
+src/planned.ml
+--       look ?passed:(Some
+++       (fun ?passed ?known () -> if not where.writes then look ?passed ?known ()) ?passed:(Some
+
+== what passed before: TESSERA_KEEP_CODE=0 does not count
+bin/main.ml
+--   (match if !Plan_check.on then Build.kept_code () else [] with
+++   (match if !Plan_check.on then [ "" ] else [] with
+
+== what passed before: in which arm something stood in front of the passes does not count
+src/passed_plans.ml
+-- is 24; steps t a; is 36; steps t b; is 36; steps t c; is 36
+++ is 24; steps t a; steps t b; steps t c
+
+== what passed before: what stood behind a label in front of the passes stood in front of it
+src/passed_plans.ml
+-- is 49; steps t a; steps t b; is 36
+++ steps t a; steps t b
+
+== what passed before: a jump in front of the passes does not count
+src/passed_plans.ml
+--   | Jump _ -> is 50
+++   | Jump _ -> ()
+
+== what passed before: what was handed to a call in front of the passes came behind it
+src/passed_plans.ml
+-- place t pos; each_steps t es; is 36
+++ place t pos; each_steps t es
+
+== what passed before: a step without a place is in the same file as one that had another one
+src/passed_plans.ml
+-- let in_no_file = { path = "\000"; line = 0 }
+++ let in_no_file = { path = ""; line = 0 }
+
+== what passed before: which variable a mark says is not read any more does not count
+src/passed_plans.ml
+-- variable t 37 v; exp t part
+++ ignore v; is 37; exp t part
+
+== what passed before: which read a mark says is left out does not count
+src/passed_plans.ml
+-- variable t 37 v; exp t part
+++ variable t 37 v; ignore part
+
+== what passed before: of a read that is left out only the object counts
+src/passed_plans.ml
+-- variable t 37 v; exp t part
+++ variable t 37 v; (match part with Part (x, _, _) -> exp t x | _ -> ())
+
+== what passed before: whether the runtime calls it does not count
+src/passed_plans.ml
+-- with_ (flag (is_for_the_runtime f.name)) (List.length f.params);
+++ with_ 0 (List.length f.params);
+
+== what passed before: what a function value gives does not count
+src/passed_plans.ml
+-- with_ 29 (kind k); place t pos;
+++ with_ 29 (0 * kind k); place t pos;
+
+== what passed before: to which label nothing jumps does not count
+src/passed_plans.ml
+-- | No_jump l -> label t 35 l
+++ | No_jump _ -> is 35
+
+== what passed before: the same and not the same are one
+src/passed_plans.ml
+-- IEqual -> 3 | INotEqual -> 4
+++ IEqual -> 3 | INotEqual -> 3
+
+== what passed before: the sign of a number does not count
+src/passed_plans.ml
+-- with_ what (flag (Int64.compare n 0L < 0));
+++ with_ what (0 * flag (Int64.compare n 0L < 0));
+
+== what passed before: the case of a large layout does not count
+src/passed_plans.ml
+-- add size; add case;
+++ add size; ignore case;
+
+== what passed before: which of the first words of a large layout are objects does not count
+src/passed_plans.ml
+-- if i land 31 = 31 then (add !bits; bits := 0)
+++ if i land 31 = 31 then bits := 0
+
+== what passed before: which of the last words of a large layout are objects does not count
+src/passed_plans.ml
+--   done;
+--   add !bits)
+++   done;
+++   add 0)
+
+== what passed before: the name of a function of the runtime does not count
+src/passed_plans.ml
+-- sum_of nothing (fun () -> add_text f) in
+++ sum_of nothing (fun () -> add_text (String.sub f 0 0)) in
+
+== what passed before: texts for the runtime in front of the passes do not count
+src/passed_plans.ml
+-- place t mark.pos; texts_in t es; is 28;
+++ place t mark.pos; is 28;
+
+== what passed before: texts for the runtime in the plan do not count
+src/passed_plans.ml
+-- place t mark.pos; texts_in t es; all t 26 es
+++ place t mark.pos; all t 26 es
+
+== what passed before: whether the whole body is worked out once does not count
+src/passed_plans.ml
+-- is (match before.body with Once _ -> 1 | _ -> 0);
+++ ignore before.body;
+
+== what passed before: the halves of a key never meet
+src/passed_plans.ml
+--   let q = (sum.two lxor p) * 0x165667B19E3779F9 in
+--   sum.one <- q lxor (q lsr 32);
+++   let q = sum.two in
+++   sum.one <- q;
+
+== what passed before: the second half of a key only takes the first one in
+src/passed_plans.ml
+-- let q = (sum.two lxor p) * 0x165667B19E3779F9 in
+--   sum.one <- q lxor (q lsr 32);
+++ let q = sum.two lxor p in
+++   sum.one <- q;
+
+== what passed before: a file that cannot be closed ends the build
+src/passed_plans.ml
+-- (fun () -> try Unix.close it with Unix.Unix_error _ -> ())
+++ (fun () -> Unix.close it)
+
+== what passed before: a file that may not get larger ends the build
+src/passed_plans.ml
+-- let before = Sys.signal Sys.sigxfsz Sys.Signal_ignore in
+++ let before = Sys.signal Sys.sigxfsz Sys.Signal_default in
+
+== what passed before: which function stands in a constant does not count
+src/passed_plans.ml
+--   | Function f -> ignore (called t 13 f)
+++   | Function _ -> is 13
+
+== what passed before: what passed as a filled loop passes the first look too
+src/planned.ml
+--   but_for_passed store ~before ~shapes plan look;
+++   ignore before; but_for_passed store ~shapes plan look;
+
+== what passed before: what passed with filled loops is not written down
+src/planned.ml
+--   but_for_passed store ~asked ~shapes plan (fun
+++   ignore store; but_for_passed (lazy None) ~asked ~shapes plan (fun
+
+== what passed before: what was in front of a function with filled loops has passed with it
+src/planned.ml
+-- let left = List.filteri (fun i (one : Plan_check.signature) -> asked one.func && not passed.(i)) signatures in
+++ let left = List.filteri (fun i (one : Plan_check.signature) -> asked one.func && before <> None && not passed.(i)) signatures in
+
+== what passed before: whoever names a function for the first time forgets what came before
+src/passed_plans.ml
+--     start before)
+++     ignore before)
+
+== what passed before: who calls a function reads nothing of it
+src/passed_plans.ml
+--   | one, signature -> say one signature; name t what one; one
+++   | one, _ -> name t what one; one
+
+== what passed before: whoever has a store does not look at filled loops
+src/planned.ml
+-- Hashtbl.find before f.name != f) (filled
+++ Hashtbl.find before f.name != f && !passed = None) (filled
+
+== what passed before: the tables of filled loops do not count
+src/planned.ml
+--   but_for_passed store ~asked ~shapes plan (fun
+++   but_for_passed store ~asked ~shapes:(no_shapes ()) plan (fun
+
+== what passed before: functions that nobody has looked at are written down too
+src/planned.ml
+-- ?before ~asked ~shapes ~kinds signatures in
+++ ?before ~shapes ~kinds signatures in

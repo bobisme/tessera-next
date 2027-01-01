@@ -224,17 +224,18 @@ let rec without_marks e =
   let go = without_marks in
   match e with
   | Gone (_, e) -> go e
-  | Let (v, a, b) -> let a = go a in Let (v, a, go b)
-  | Many (vs, a, b) -> let a = go a in Many (vs, a, go b)
-  | If (a, b, c) -> let a = go a in let b = go b in If (a, b, go c)
-  | Block (l, a, b) -> let a = go a in Block (l, a, go b)
-  | Return a -> Return (go a)
-  | Once (name, a, k) -> Once (name, go a, k)
-  | Sure (s, e) -> Sure (s, go e)
-  | Dup (v, e) -> Dup (v, go e)
-  | Drop (v, e) -> Drop (v, go e)
-  | Release (v, e) -> Release (v, go e)
-  | Open (v, layout, parts, memory, e) -> Open (v, layout, parts, memory, go e)
+  (* Most pieces have none, and stay the same object. *)
+  | Let (v, a, b) -> let a' = go a in let b' = go b in if a' == a && b' == b then e else Let (v, a', b')
+  | Many (vs, a, b) -> let a' = go a in let b' = go b in if a' == a && b' == b then e else Many (vs, a', b')
+  | If (a, b, c) -> let a' = go a in let b' = go b in let c' = go c in if a' == a && b' == b && c' == c then e else If (a', b', c')
+  | Block (l, a, b) -> let a' = go a in let b' = go b in if a' == a && b' == b then e else Block (l, a', b')
+  | Return a -> let b = go a in if b == a then e else Return b
+  | Once (name, a, k) -> let b = go a in if b == a then e else Once (name, b, k)
+  | Sure (s, a) -> let b = go a in if b == a then e else Sure (s, b)
+  | Dup (v, a) -> let b = go a in if b == a then e else Dup (v, b)
+  | Drop (v, a) -> let b = go a in if b == a then e else Drop (v, b)
+  | Release (v, a) -> let b = go a in if b == a then e else Release (v, b)
+  | Open (v, layout, parts, memory, a) -> let b = go a in if b == a then e else Open (v, layout, parts, memory, b)
   | e -> e
 
 (* For people: tessera core p.tes *)
