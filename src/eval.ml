@@ -999,6 +999,12 @@ and primitive program at id types arguments =
         stop "slice: %Ld to %Ld is not in an array of length %d" from until count;
       A (Array.sub store (Int64.to_int from) (Int64.to_int (Int64.sub until from)))
   | "Array.push", [ a; item ] -> extended ~plain:!known.counted a [| item |]
+  | "F64.sumsOfLines", [ row; lines ] ->
+      let number = function F x -> x | _ -> assert false in
+      let lines = Array.map (fun line -> Array.map number (items line)) (items lines) in
+      let cells = Array.make (if lines = [||] then 0 else Array.length lines.(0)) 0.0 in
+      Array.iteri (fun i x -> Array.iteri (fun at y -> cells.(at) <- cells.(at) +. (number x *. y)) lines.(i)) (items row);
+      A (Array.map (fun x -> F x) cells)
   | "Array.append", [ a; more ] -> extended ~plain:!known.counted a (items more)
   | "Array.repeat", [ I n; item ] -> A (Array.make (Int64.to_int (max 0L n)) item)
   | "I64.bitAnd", [ I a; I b ] -> I (Int64.logand a b)

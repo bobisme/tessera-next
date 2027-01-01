@@ -51,4 +51,21 @@ let large_frames () =
       check (Printf.sprintf "too deep with a frame of %d bytes" size) ~got:(show (Build.execute ~check:true base [])) ~wanted:"stopped: calls are nested too deeply\n(code 101)")
     [ 16000; 30000; 3000000 ]
 
-let () = part __FILE__ ~side:"small ones" (fun () -> refused_text (); large_frames (); good_file ~slow:true ~also_unknown:true "files/last_place.tes")
+(* A loop has its F64 in registers for floats, and nothing in it goes there and back: that takes longer than an addition (notes/floats.md). Nobody would see it by what a program says. *)
+let float_registers () =
+  let program =
+    "steps(xs: Array F64, i: I64, most: F64, before: F64, total: F64) → F64 ←\n  if i = length(xs) then total\n  else\n    other ← xs[length(xs) - 1 - i]\n    near ← if i > 2 then other else xs[i]\n\
+    \    steps(xs, i + 1, most, xs[i], if before > most then total else total + near)\nmain(input: String) → String ← f\"{steps(map(words(input), w ↦ F64.from(length(w))), 0, 2.0, 0.0, 0.5)}\"\n"
+  in
+  match mistakes "floats.tes" program with
+  | Error found -> check "floats in a loop" ~got:found ~wanted:"a good program"
+  | Ok program ->
+      let text = Clif.program (Lower.run program) in
+      let from what text = match Str.search_forward (Str.regexp_string what) text 0 with at -> String.sub text at (String.length text - at) | exception Not_found -> "" in
+      let own = List.hd (Str.split (Str.regexp "\n}") (from "; steps\n" text)) in
+      let loop = from "\nblock1(" own in
+      let head = List.hd (Str.split (Str.regexp ":\n") loop) in
+      check "floats in a loop: what each round gets" ~got:(Str.global_replace (Str.regexp "v[0-9]+: ") "" (String.trim head)) ~wanted:"block1(i64, i64, f64, f64, f64)";
+      check "floats in a loop: none comes out of another register" ~got:(from "bitcast.f64" loop) ~wanted:""
+
+let () = part __FILE__ ~side:"small ones" (fun () -> refused_text (); large_frames (); float_registers (); good_file ~slow:true ~also_unknown:true "files/last_place.tes")

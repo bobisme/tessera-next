@@ -15,7 +15,7 @@ let version = "2"
    such as env_values, may give another answer the next time. Hashes (mix) do, but no program can see one, not even by the order of a Dict. *)
 let only_arguments = function
   | "Array_append" | "Array_exchange" | "Array_join" | "Array_push" | "Array_put" | "Array_repeat" | "Array_slice" | "Array_sortByKeys" | "Array_sortInPlace" | "Array_withRoom" | "F64_formatFixed"
-  | "F64_read" | "F64_text" | "I64_sumOf" | "I64_text" | "Rune_isLetter" | "Rune_isLower" | "Rune_isUpper" | "Rune_text" | "String_byteAt"
+  | "F64_read" | "F64_sumsOfLines" | "F64_text" | "I64_sumOf" | "I64_text" | "Rune_isLetter" | "Rune_isLower" | "Rune_isUpper" | "Rune_text" | "String_byteAt"
   | "String_byteSlice" | "String_compare" | "String_equal" | "String_from" | "String_hash" | "String_lower" | "String_runeAtByte" | "String_upper" | "mix"
   | "fs_addText" | "fs_enter" | "fs_entries" | "fs_line" | "fs_load" | "fs_loaded" | "fs_look" | "fs_looked" | "fs_makeFolder" | "fs_move" | "fs_nextChunk" | "fs_nextLine" | "fs_open" | "fs_removeOne" | "fs_removeTree" | "fs_replaceText"
   | "hash_add" | "hash_finish" | "http_ask" | "http_clock" (* no test has a network: Clif.runtime_name *) | "io_reason" | "randomBelow" | "random_bits" | "random_derived" | "startRandom" | "stop" | "testFail" | "testFailed" | "testRound"

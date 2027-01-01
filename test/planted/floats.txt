@@ -1,0 +1,39 @@
+== what goes into the next round of a loop comes out of a register for whole numbers
+src/floats.ml
+--     | Call (name, es, _) when name = f.name -> List.iter2 (fun e (v, _) -> go [ v ] e) es f.params
+++     | Call (name, es, _) when name = f.name -> List.iter (go []) es
+
+== an if gives its float in a register for whole numbers
+src/floats.ml
+--     | Var v -> ( match into with [ w ] -> hand v w | _ -> ())
+++     | Var v -> ( match into with [ w; _ ] -> hand v w | _ -> ())
+
+== nobody hands on that a variable is wanted as a float
+src/floats.ml
+--   List.iter back !first;
+++   ignore back;
+
+== the parameters of a loop are all in registers for whole numbers
+src/clif.ml
+-- if Table.length s.wanted > 0 then s.in_loop <-
+++ if Table.length s.wanted > 1000 then s.in_loop <-
+
+== a product of two matrices does not look whether its cells are numbers
+lib/prelude.tes
+--   if F64.areFinite(cells, 0) then cells
+++   if length(cells) ≥ 0 then cells
+
+== and looks only at the first cell of a row
+lib/prelude.tes
+-- ≠ 9218868437227405312 ∧ F64.areFinite(xs, i + 1))
+++ ≠ 9218868437227405312 ∧ F64.areFinite(xs, length(xs)))
+
+== the sums of a row begin with -0.0
+backend/runtime/src/lib.rs
+--         sums.fill(0.0);
+++         sums.fill(-0.0);
+
+== the parts of each sum come in another order
+backend/runtime/src/lib.rs
+-- in items(row).iter().zip(lines) {
+++ in items(row).iter().zip(lines).rev() {

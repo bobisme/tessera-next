@@ -1,0 +1,43 @@
+# a @ b for F64 has a way of its own in the library: a row at once, one line of b after the other. It has to give what one sum after the other gives, to the last bit.
+next(seed: I64) → I64 ← modulo(seed × 1103515245 + 12345, 2147483648)
+
+## Numbers of very different size, 2⁻⁴⁰ to 2⁴⁰ times 1 to 2, half of them below zero, and now and then 0.0 or -0.0: with these each other order of a sum gives another result.
+numbers(n: I64, seed: I64) → Array F64 ←
+  seeds ← scan(0..<2 × n, seed, (x, _) ↦ next(x))
+  map(chunks(seeds, 2), pair ↦
+    size ← pow(2.0, F64.from(modulo(pair[0] // 1024, 81) - 40))
+    x ← (1.0 + F64.from(modulo(pair[1], 1000003)) ÷ 1000003.0) × size
+    match modulo(pair[1] // 4096, 8)
+      0 → 0.0
+      1 → -0.0
+      k → if modulo(k, 2) = 0 then x else -x)
+
+grid(rows: I64, columns: I64, seed: I64) → Array (Array F64) ←
+  if columns = 0 then Array.repeat(rows, []) else chunks(numbers(rows × columns, seed), columns)
+
+## One sum after the other, as it is defined.
+slowly(a: Array (Array F64), b: Array (Array F64)) → Array (Array F64) ←
+  columns ← if isEmpty(b) then [] else transpose(b)
+  map(a, row ↦ map(columns, column ↦ sum(row × column)))
+
+sameToTheBit(a: Array (Array F64), b: Array (Array F64)) → Bool ←
+  # 1 ÷ x would show the sign of a zero, but stops. Its text shows it too.
+  a = b ∧ map(a, row ↦ map(row, x ↦ f"{x}")) = map(b, row ↦ map(row, x ↦ f"{x}"))
+
+test "the same as one sum after the other"
+  assert all([(1, 7, 3), (3, 4, 2), (2, 5, 1)], ((rows, both, columns)) ↦
+    (a, b) ← (grid(rows, both, both), grid(both, columns, both + 100))
+    sameToTheBit(a @ b, slowly(a, b)))
+
+test "another order would be seen"
+  (a, b) ← (grid(2, 9, 7), grid(9, 2, 8))
+  assert slowly(a, b) ≠ slowly(map(a, reverse), reverse(b))
+
+test "signs of zero, and sizes"
+  assert f"{[[-0.0]] @ [[1.0]]} {[[-1.0]] @ [[0.0, 2.0]]}" = f"{slowly([[-0.0]], [[1.0]])} {slowly([[-1.0]], [[0.0, 2.0]])}"
+  none: Array (Array F64) ← []
+  assert none @ [[1.0]] = []
+    ∧ Array.repeat(2, drop([1.0], 1)) @ none = [[], []]
+    ∧ [[1.0]] @ [drop([1.0], 1)] = [[]]
+  assert [[2.0]] @ [[3.0]] @ [[0.5, 0.25]] = [[3.0, 1.5]]
+  assert 9.0e307 × 1.0 > 0.0 ∧ [[1.0e308, -1.0e308]] @ [[1.0], [0.5]] = [[5.0e307]]

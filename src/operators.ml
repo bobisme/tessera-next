@@ -319,7 +319,7 @@ let rec square env want (e : expr) value =
         let body = plain_arithmetic (bind env [ (left_item, (own, value.ty)) ]) want e Mul x x in
         Items.first [ (Items.name own value.ty, value) ] body
 
-(* a @ b: for each row of a, the sum of row × b, or one such sum for each column of b. *)
+(* a @ b: for each row of a, the sum of row × b, or one such sum for each column of b. For F64 the library has a quicker way to the same numbers. *)
 let product env want (e : expr) a b =
   let side x = if is_literal_array x then `Open x else `Done (expr env (fresh ()) x) in
   let left = side a in
@@ -353,6 +353,8 @@ let product env want (e : expr) a b =
     else
       let numbers = item (item right.ty) in
       let even = ({ T.p = T.PAny; pty = unit }, Items.call e.pos "Array.isEven" [ numbers ] [ other ] unit) in
+      if look numbers = f64 then each (lets @ [ even ]) rows (fun row -> Items.call e.pos "F64.timesLines" [] [ row; { other with pos = e.pos } (* a node of its own *) ] (array f64))
+      else
       let columns_are, columns = named "columns" (Items.call e.pos "Array.columns" [ numbers ] [ other ] right.ty) in
       each (lets @ [ even; columns_are ]) rows (fun row -> each [] columns (fun column -> sum_of row column))
   in

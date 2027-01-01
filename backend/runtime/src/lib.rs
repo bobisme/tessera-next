@@ -676,6 +676,25 @@ pub unsafe extern "C" fn tes_I64_sumOf(numbers: *const Word, place: *const Word)
     }
 }
 
+/// For each column of `lines` the sum of `row` × column, from 0.0 on and in this order, so to the last bit what one sum after the other would give. Whoever calls this
+/// has looked that all lines are equally long, and that there is one for each item of `row`. Two columns at once, which is up to the compiler of Rust.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tes_F64_sumsOfLines(row: *const Word, lines: *const Word) -> *mut Word {
+    unsafe {
+        let lines = items(lines);
+        let array = tes_array(lines.first().map_or(0, |line| *(*line as *const Word)), 0);
+        let sums = core::slice::from_raw_parts_mut(*array.add(1) as *mut f64, *array as usize);
+        sums.fill(0.0);
+        for (x, line) in items(row).iter().zip(lines) {
+            let x = f64::from_bits(*x as u64);
+            for (sum, y) in sums.iter_mut().zip(items(*line as *const Word)) {
+                *sum += x * f64::from_bits(*y as u64);
+            }
+        }
+        array
+    }
+}
+
 // ---------------------------------------------------------------- random values for properties
 
 static mut SEED: u64 = 1;

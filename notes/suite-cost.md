@@ -4,66 +4,66 @@
 
 Line: 54.0 G
 
-In all: 54.49 G
+In all: 54.57 G
 
 | Part | Millions of instructions |
 |---|---:|
-| good | 13112 |
-| command | 4354 |
-| compiler | 3074 |
-| stops | 2465 |
-| planted | 2230 |
-| programs that the command starts | 2042 |
-| comparing | 2030 |
+| good | 13318 |
+| command | 4404 |
+| compiler | 3095 |
+| planted | 2237 |
+| programs that the command starts | 2160 |
+| comparing | 2031 |
+| stops | 2015 |
 | refused | 1618 |
 | own_names | 1593 |
-| other_programs | 1459 |
-| linkcheck | 1250 |
-| tasks | 1185 |
+| other_programs | 1462 |
+| linkcheck | 1257 |
+| tasks | 1183 |
 | promising | 1147 |
-| site | 1026 |
-| outside | 1012 |
-| hinted | 934 |
-| foldiff | 860 |
-| several_files | 838 |
-| brackets | 797 |
+| site | 1036 |
+| outside | 1017 |
+| hinted | 937 |
+| foldiff | 864 |
+| several_files | 842 |
+| brackets | 828 |
 | kept_tests | 791 |
-| checker | 761 |
-| endless | 743 |
-| code_size | 713 |
-| printing | 578 |
-| sales | 576 |
-| tstat | 568 |
-| markdown | 516 |
-| copies | 480 |
-| tickets | 459 |
+| checker | 762 |
+| endless | 741 |
+| code_size | 715 |
+| sales | 582 |
+| printing | 580 |
+| tstat | 573 |
+| markdown | 522 |
+| copies | 482 |
+| tickets | 464 |
 | showing | 448 |
 | query | 433 |
 | reached | 354 |
-| hotspots | 328 |
-| machine_code | 317 |
+| hotspots | 330 |
+| machine_code | 322 |
 | smaller_values | 248 |
-| money | 239 |
-| numbers | 215 |
+| money | 241 |
+| numbers | 217 |
 | guide | 210 |
 | using_packages | 201 |
 | same_program | 166 |
 | fixes | 161 |
 | other_words | 159 |
-| failing | 155 |
-| stock | 145 |
-| library again | 144 |
+| failing | 157 |
+| stock | 147 |
+| library again | 146 |
+| dice | 123 |
 | library_shown | 123 |
-| dice | 122 |
 | plans | 107 |
 | broken_promises | 103 |
-| clock | 96 |
+| clock | 97 |
+| items_not_made | 97 |
 | before the tests | 95 |
 | hash_tables | 95 |
 | birds | 86 |
-| items_not_made | 81 |
-| collect | 78 |
-| kept_answers | 75 |
+| collect | 76 |
+| kept_answers | 76 |
 | repairs | 57 |
 | same_code | 48 |
 | scores | 42 |

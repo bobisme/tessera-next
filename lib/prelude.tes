@@ -836,6 +836,19 @@ Array.isEven(right: Array (Array a)) → Unit
   requires all(right, row ↦ length(row) = length(right[0]))
   ← ()
 
+# A row of a @ b, if both hold F64: in each cell what sum(row × column) gives, to the last bit. The sums of all cells grow side by side there, one line of b after the
+# other, which is the order of the parts in each sum too. What gets too large stays infinite or no number, so one look at the end is enough; then all is done once more,
+# one sum after the other, and that stops at the first mistake.
+F64.timesLines(row: Array F64, lines: Array (Array F64)) → Array F64 ←
+  cells ← F64.sumsOfLines(row, lines)
+  if F64.areFinite(cells, 0) then cells
+  else map(0..<length(cells), i ↦ sum(map(zip(row, lines), ((x, line)) ↦ x × line[i])))
+
+F64.sumsOfLines(row: Array F64, lines: Array (Array F64)) → Array F64 ← ?
+
+F64.areFinite(xs: Array F64, i: I64) → Bool ←
+  i = length(xs) ∨ (I64.bitAnd(F64.bits(Array.at(xs, i)), 9218868437227405312) ≠ 9218868437227405312 ∧ F64.areFinite(xs, i + 1))
+
 ## Rows become columns.
 pub Array.transpose(grid: Array (Array a)) → Array (Array a)
   requires all(grid, row ↦ length(row) = length(grid[0]))

@@ -1,5 +1,5 @@
 (* Items of windows, chunks, pairs and stencils that are only read are not made (notes/joined-loops.md), and each stop comes as if they were: the same words, line and order, in the
-   evaluator too, which makes them all. One program for all of them, since each program costs 20 M. *)
+   evaluator too, which makes them all. So it is with a product of matrices that is made by rows (notes/floats.md). One program for all of them, since each program costs 20 M. *)
 
 open Tessera
 open Harness
@@ -34,6 +34,11 @@ let cases =
     ("a place among neighbors that are left out", "xs ← [1, 2, n]\n      all ← stencil(xs, [1], Edge.Skip, (x, near) ↦\n        x + near[0])", 2, "index 0 is out of bounds, the length is 0");
     ("a slice that nobody looks at", "xs ← [2, 1, n]\n      all ← map(map(xs, until ↦ slice(xs, 1, until)), _ ↦ 1)", 0, "slice: 1 to 0 is not in an array of length 3");
     ("a slice that only a sum goes through", "xs ← [2, 1, n]\n      all ← [sum(slice(xs, 1, 4))]", 0, "slice: 1 to 4 is not in an array of length 3");
+    (* Products by rows. *)
+    ( "a product of two matrices: a part that is too large, in a row whose other cells are fine",
+      "x ← F64.from(n) + 1.0e200\n      all ← [[1.0, 2.0], [3.0, x]] @\n        [[1.0, 2.0], [3.0, x]]", 1, "the result is too large for an F64" );
+    ( "parts that fit, and their sum does not, though the last part would bring it back", "x ← F64.from(n) + 1.0e308\n      all ← [[1.0, 1.0, -1.0]] @ [[x], [x], [x]]", 1,
+      "the result is too large for an F64" );
   ]
 
 let all () =

@@ -455,6 +455,17 @@ pub product(
   (value, state) ← match self.whole_arrays.itemType(state.store, otherType)
     None → eachRow(state, at, lets, rows, rowType, (before, row) ↦
       sumOfProducts(scope, before, at, a, b, row, other))?
+    # The library has a quicker way to the same numbers.
+    Some(number) if self.whole_arrays.innermost(state.store, number) = self.types.f64 →
+      eachRow(
+        state,
+        at,
+        [..lets, line("Array.isEven", [number], [other])],
+        rows,
+        rowType,
+        (before, row) ↦
+          Ok((self.whole_arrays.called(at, "F64.timesLines", [], [row, other], rowType), before)),
+      )?
     Some(number) →
       (own, state) ← made(state, "columns")
       columns ← (

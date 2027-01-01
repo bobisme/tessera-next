@@ -133,6 +133,8 @@ type state = {
   mutable out : Out.t;
   cold : Out.t; (* the stops, behind everything else *)
   floats : (string, string) Hashtbl.t; (* the F64 that the bits in a value were made of *)
+  wanted : unit Table.t; (* the variables that belong into a register for floats *)
+  mutable in_loop : bool list; (* which parameters of the block for the next round do *)
   mutable loop : string; (* the block that a call of itself in the last place goes to *)
   mutable round : string; (* only for counted.ml: which call of this function it is *)
 }
@@ -280,6 +282,22 @@ let bits s x =
   let v = compute s [ "bitcast.i64 "; x ] in
   Hashtbl.replace s.floats v x;
   v
+
+let is_wanted s v = Table.mem s.wanted v
+
+(* A word of an object or an array. Cranelift leaves out what nobody asks for. *)
+let load s ~wanted texts = if wanted then bits s (compute s ("load.f64 notrap aligned " :: texts)) else compute s ("load.i64 notrap aligned " :: texts)
+
+(* What a block gets: for a float its own register. `wants` may be shorter than the list of values. *)
+let rec to_block s wants vs = match (wants, vs) with | true :: wants, v :: vs -> float s v :: to_block s wants vs | _ :: wants, v :: vs -> v :: to_block s wants vs | [], vs -> vs | _, [] -> []
+
+(* Its head, and the values as everybody else names them. *)
+let start_with s block wants count =
+  let rec types wants i = if i = count then [] else match wants with want :: wants -> want :: types wants (i + 1) | [] -> false :: types [] (i + 1) in
+  let all = List.map (fun want -> (new_value s, want)) (types wants 0) in
+  let shown (v, want) = v ^ if want then ": f64" else ": i64" in
+  start_block s (if all = [] then block else String.concat "" [ block; "("; String.concat ", " (List.map shown all); ")" ]);
+  List.map (fun (v, want) -> if want then bits s v else v) all
 
 (* ---- task.bracket: backend/runtime/src/task.rs ---- *)
 
@@ -475,7 +493,14 @@ let if_there s v name act =
     start_block s after
 
 (* `stand`: what was read out of the memory that a variable names, and where in it. *)
-type env = { vars : string M.t; labels : (int * string) list; stand : (int * string) list M.t }
+type env = {
+  vars : string M.t;
+  labels : (int * string) list;
+  stand : (int * string) list M.t;
+  wants : bool list; (* which of the words that this expression gives are wanted as floats; shorter if nobody asks *)
+}
+
+let wanting env wants = if env.wants = wants then env else { env with wants }
 
 (* A way out of a long function drops all that it had by then. So many at once are a call of the runtime, one line and not seven for each: with 500 `?` one behind
    the other that is most of the code. Fewer are done in place, which takes less time. *)
@@ -514,7 +539,8 @@ let marks_word s refs =
     static s ("marks " ^ table) "data" table text_layout ""
 
 let fill ?(there = []) s at values =
-  List.iteri (fun i v -> if not (List.mem (i, v) there) then line s [ "store notrap aligned "; v; ", "; at; "+"; string_of_int (8 * i) ]) values
+  let stored v = Option.value (Hashtbl.find_opt s.floats v) ~default:v in
+  List.iteri (fun i v -> if not (List.mem (i, v) there) then line s [ "store notrap aligned "; stored v; ", "; at; "+"; string_of_int (8 * i) ]) values
 
 let create s refs values =
   let size = Array.length refs in
@@ -548,10 +574,12 @@ let rec emit s env ~last e =
   in
   let give v = give_all [ v ] in
   (* All of them, from left to right. *)
+  let apart = wanting env [] in
+  let is_wanted_here = match env.wants with want :: _ -> want | [] -> false in
   let rec all es k =
     match es with
     | [] -> k []
-    | e :: rest -> ( match one s env e with None -> None | Some v -> all rest (fun vs -> k (v :: vs)))
+    | e :: rest -> ( match one s apart e with None -> None | Some v -> all rest (fun vs -> k (v :: vs)))
   in
   let place_of = function Message text -> text_data s text | Var v -> M.find v env.vars | _ -> assert false in
   match e with
@@ -562,11 +590,11 @@ let rec emit s env ~last e =
   | Closure (name, [], _) -> give (address s ~behind:"+8" (closure_number s name))
   | Fixed x -> give (fixed s x)
   | Let (v, value, body) -> (
-      match one s env value with
+      match one s (wanting env (if is_wanted s v then [ true ] else [])) value with
       | None -> None
       | Some name -> emit s { env with vars = M.add v name env.vars } ~last body)
   | Many (vs, value, body) -> (
-      match emit s env ~last:false value with
+      match emit s (wanting env (if List.exists (is_wanted s) vs then List.map (is_wanted s) vs else [])) ~last:false value with
       | None -> None
       | Some names -> emit s { env with vars = List.fold_left2 (fun vars v name -> M.add v name vars) env.vars vs names } ~last body)
   | Words es -> all es give_all
@@ -575,8 +603,8 @@ let rec emit s env ~last e =
       let block_of = function Jump label -> (List.assoc label env.labels, false) | _ -> (new_block s, true) in
       let a, a_is_new = block_of yes in
       let b, b_is_new = block_of no in
-      branch s env test a b;
-      join s ~last (fun side ->
+      branch s apart test a b;
+      join s env.wants ~last (fun side ->
           let go block is_new e =
             if is_new then (
               start_block s block;
@@ -586,7 +614,7 @@ let rec emit s env ~last e =
           go b b_is_new no)
   | Block (label, first, second) ->
       let other = new_block s in
-      join s ~last (fun side ->
+      join s env.wants ~last (fun side ->
           side first { env with labels = (label, other) :: env.labels };
           start_block s other;
           side second env)
@@ -597,7 +625,7 @@ let rec emit s env ~last e =
   | Call (name, es, pos) ->
       all es (fun vs ->
           from_line s { nowhere with pos; by = pos };
-          let arguments = String.concat ", " vs in
+          let arguments = String.concat ", " (if last && name = s.self then to_block s s.in_loop vs else vs) in
           if last && name = s.self then (
             line s [ "jump "; s.loop; "("; arguments; ")" ];
             None)
@@ -677,14 +705,14 @@ let rec emit s env ~last e =
           fill s at vs;
           give (runtime s "join" [ at; compute s [ "iconst.i64 "; string_of_int count ] ]))
   | Tag (e, _) | Length e -> all [ e ] (fun vs -> give (compute s [ "load.i64 notrap aligned "; List.hd vs ]))
-  | Part (e, i, _) -> all [ e ] (fun vs -> give (compute s [ "load.i64 notrap aligned "; List.hd vs; "+"; string_of_int (8 * i) ]))
+  | Part (e, i, _) -> all [ e ] (fun vs -> give (load s ~wanted:is_wanted_here [ List.hd vs; "+"; string_of_int (8 * i) ]))
   | Item (e, i, _) ->
-      two s env e i (fun a i ->
+      two s apart e i (fun a i ->
           let items = compute s [ "load.i64 notrap aligned "; a; "+8" ] in
           let three = compute s [ "iconst.i64 3" ] in
           let offset = compute s [ "ishl "; i; ", "; three ] in
           let at = compute s [ "iadd "; items; ", "; offset ] in
-          give (compute s [ "load.i64 notrap aligned "; at ]))
+          give (load s ~wanted:is_wanted_here [ at ]))
   | Byte (e, i) ->
       two s env e i (fun text i ->
           let at = compute s [ "iadd "; text; ", "; i ] in
@@ -733,7 +761,7 @@ let rec emit s env ~last e =
       (* The same as below: if nobody else has it, freeing it takes one holder from each part again. *)
       let v = M.find v env.vars in
       in_function s "drop" v;
-      let loaded = List.map (fun (i, own) -> (i, own, compute s [ "load.i64 notrap aligned "; v; "+"; string_of_int (8 * i) ])) parts in
+      let loaded = List.map (fun (i, own) -> (i, own, load s ~wanted:(is_wanted s own) [ v; "+"; string_of_int (8 * i) ])) parts in
       List.iter
         (fun (i, _, part) ->
           if is_ref layout i then (
@@ -748,7 +776,7 @@ let rec emit s env ~last e =
       | None ->
       let v = M.find v env.vars in
       in_function s "open" v;
-      let loaded = List.map (fun (i, own) -> (i, own, compute s [ "load.i64 notrap aligned "; v; "+"; string_of_int (8 * i) ])) parts in
+      let loaded = List.map (fun (i, own) -> (i, own, load s ~wanted:(is_wanted s own) [ v; "+"; string_of_int (8 * i) ])) parts in
       let left = one_less s v in
       let alone = new_block s and shared = new_block s and after = new_block s in
       line s [ "brif "; left; ", "; shared; ", "; alone ];
@@ -837,7 +865,7 @@ and two s env a b k =
   | Some a -> ( match one s env b with None -> None | Some b -> k a b)
 
 (* Several ways that end with one value. *)
-and join s ~last sides =
+and join s wants ~last sides =
   if last then (
     sides (fun e env -> ignore (emit s env ~last:true e));
     None)
@@ -849,9 +877,8 @@ and join s ~last sides =
         | None -> ()
         | Some vs ->
             reached := List.length vs;
-            line s [ "jump "; after; "("; String.concat ", " vs; ")" ]);
-    let vs = List.init (max 1 !reached) (fun _ -> new_value s) in
-    start_block s (Printf.sprintf "%s(%s)" after (String.concat ", " (List.map (fun v -> v ^ ": i64") vs)));
+            line s [ "jump "; after; "("; String.concat ", " (to_block s wants vs); ")" ]);
+    let vs = start_with s after wants (max 1 !reached) in
     if !reached > 0 then Some vs
     else (
       line s [ "trap user1" ];
@@ -875,11 +902,11 @@ and branch s env test yes no =
       go first first_is_new a;
       go second second_is_new b
   | Let (v, value, body) -> (
-      match one s env value with
+      match one s (wanting env (if is_wanted s v then [ true ] else [])) value with
       | None -> ()
       | Some name -> branch s { env with vars = M.add v name env.vars } body yes no)
   | Many (vs, value, body) -> (
-      match emit s env ~last:false value with
+      match emit s (wanting env (if List.exists (is_wanted s) vs then List.map (is_wanted s) vs else [])) ~last:false value with
       | None -> ()
       | Some names -> branch s { env with vars = List.fold_left2 (fun vars v name -> M.add v name vars) env.vars vs names } body yes no)
   | Dup (v, e) ->
@@ -933,17 +960,22 @@ let func n code (f : func) =
   let entry = f.name = Core.entry in
   let number = (if entry then function_number n "export" "tessera_entry" else function_number n "local" f.name) in
   let s =
-    { n; self = f.name; value = -1; block = 0; declared = Hashtbl.create 16; counts = Hashtbl.create 8; called = Hashtbl.create 8; used = Hashtbl.create 8; top = Out.create 256; out = Out.create 1024; cold = Out.create 256; floats = Hashtbl.create 16; loop = "block1"; round = "" }
+    { n; self = f.name; value = -1; block = 0; declared = Hashtbl.create 16; counts = Hashtbl.create 8; called = Hashtbl.create 8; used = Hashtbl.create 8; top = Out.create 256; out = Out.create 1024; cold = Out.create 256; floats = Hashtbl.create 16; wanted = Floats.wanted f; in_loop = []; loop = "block1"; round = "" }
   in
   let given = List.map (fun _ -> new_value s) f.params in
   let is_loop = calls f.name f.body in
-  let own = List.map2 (fun (v, _) given -> (v, if is_loop then new_value s else given)) f.params given in
   let list names = if names = [] then "" else "(" ^ String.concat ", " (List.map (fun v -> v ^ ": i64") names) ^ ")" in
   start_block s ("block0" ^ list given);
-  if is_loop then (
-    s.loop <- new_block s;
-    line s [ "jump "; s.loop; (if given = [] then "" else "(" ^ String.concat ", " given ^ ")") ];
-    start_block s (s.loop ^ list (List.map snd own)));
+  let own =
+    if not is_loop then given
+    else (
+      if Table.length s.wanted > 0 then s.in_loop <- List.map (fun (v, _) -> is_wanted s v) f.params;
+      s.loop <- new_block s;
+      let first = to_block s s.in_loop given in
+      line s [ "jump "; s.loop; (if given = [] then "" else "(" ^ String.concat ", " first ^ ")") ];
+      start_with s s.loop s.in_loop (List.length given))
+  in
+  let own = List.map2 (fun (v, _) own -> (v, own)) f.params own in
   (* Whatever takes long goes through a loop, or through functions that call others. *)
   if n.has_brackets && (is_loop || mentions (function Call _ | Apply _ -> true | _ -> false) f.body) then look s;
   counted s (fun counting ->
@@ -952,7 +984,7 @@ let func n code (f : func) =
       (* A function with values gets itself first. Whoever calls it does not give it away by that: values handed over as arguments would do. *)
       let is_itself i = i = 0 && Hashtbl.mem counting.closures f.name in
       List.iteri (fun i ((_, kind), (_, own)) -> if is_object kind then note s (if is_itself i then "called" else "passed") [ own ]) (List.combine f.params own));
-  ignore (emit s { vars = M.of_list own; labels = []; stand = M.empty } ~last:true f.body);
+  ignore (emit s { vars = M.of_list own; labels = []; stand = M.empty; wants = [] } ~last:true f.body);
   List.iter (Out.add code)
     [ "\n; "; f.name; "\nfunction u0:"; string_of_int number; "("; words (List.length f.params); ") -> "; words (List.length f.results); (if from_outside f.name then " system_v {\n" else " tail {\n") ];
   List.iter (Out.add_all code) [ s.top; s.out; s.cold ];
