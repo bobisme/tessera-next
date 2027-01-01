@@ -607,6 +607,19 @@ pub unsafe extern "C" fn tes_Array_exchange(array: *mut Word, index: Word, item:
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tes_Array_put(array: *mut Word, index: Word, item: Word) -> *mut Word {
     unsafe {
+        let held = *array.add(2) as *const Word;
+        // Numbers that nobody else sees. The other ways stand apart, since whoever calls something has to save registers first, on every way through it.
+        if *count(array) | *count(held) == 1 && layout(held) & 4 == 0 {
+            *(*array.add(1) as *mut Word).add(index as usize) = item;
+            return array;
+        }
+        put_and_drop(array, index, item)
+    }
+}
+
+#[inline(never)]
+unsafe fn put_and_drop(array: *mut Word, index: Word, item: Word) -> *mut Word {
+    unsafe {
         let array = own(array);
         let place = (*array.add(1) as *mut Word).add(index as usize);
         if layout(*array.add(2) as *const Word) & 4 != 0 {

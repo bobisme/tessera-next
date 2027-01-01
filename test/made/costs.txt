@@ -2,7 +2,7 @@
     2419  new in all
    66188  bytes
      896  dup
-    1504  drop
+    1204  drop
     1786  taken apart
        0  arrays copied
        6  arrays that moved to grow
@@ -23,7 +23,7 @@
     3319  new in all
    89588  bytes
     1203  dup
-    2704  drop
+    2404  drop
     2086  taken apart
        0  arrays copied
        6  arrays that moved to grow
@@ -134,9 +134,9 @@
 == tickets
     6932  new in all
   265341  bytes
-   10847  dup
-   13521  drop
-    1602  taken apart
+   10843  dup
+   13350  drop
+    1604  taken apart
        0  arrays copied
       10  arrays that moved to grow
     1700  JsonMember in Json.member

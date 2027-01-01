@@ -22,8 +22,8 @@ lib/prelude.tes
 
 == get at the end
 lib/prelude.tes
--- if 0 ≤ index < length(xs) then Some(xs[index]) else None
-++ if 0 ≤ index ≤ length(xs) then Some(xs[index]) else None
+-- if 0 ≤ index < length(xs) then Some(Array.at(xs, index)) else None
+++ if 0 ≤ index ≤ length(xs) then Some(Array.at(xs, index)) else None
 
 == pairs leaves out the last pair
 lib/prelude.tes

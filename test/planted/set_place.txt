@@ -1,12 +1,12 @@
 == the arms stay behind the case that a write makes
 src/cases.ml
---           if is_small t name && makes_cases f.body && exists writes f.body then Some f else None
-++           if is_small t name && makes_cases f.body && exists writes f.body && 1 > 2 then Some f else None
+--           if is_small t name && makes_cases f.body && is_worth_it f.body then Some f else None
+++           if is_small t name && makes_cases f.body && is_light f.body then Some f else None
 
 == only a match right behind set gets its arms brought there
 src/cases.ml
---     | Let (w, a, b) when count v a = 0 && (made_calm || calm_anywhere a) -> before ((w, a) :: front) b
-++     | Let (w, a, b) when 1 > 2 && count v a = 0 && (made_calm || calm_anywhere a) -> before ((w, a) :: front) b
+--     let front, rest = before most_between [] rest in
+++     let front, rest = before 0 [] rest in
 
 == the arm of the other case is taken
 src/cases.ml
@@ -37,3 +37,33 @@ src/cases.ml
 src/cases.ml
 --       match copy t ~left:(ref (4 * small_size)) ~decided:(ref false) { nothing with put; by } f.body with e -> Some e | exception Give_up -> None)
 ++       Some (copy t ~left:(ref (4 * small_size)) ~decided:(ref false) { nothing with put; by } f.body))
+
+== a small function that only reads stays a call
+src/cases.ml
+-- let is_worth_it maker = exists writes maker || is_light maker
+++ let is_worth_it maker = ignore is_light; exists writes maker
+
+== a function with three calls stands in the place of its call too
+src/cases.ml
+--   !calls <= 2 && size small_size e <= small_size
+++   !calls <= 3 && size small_size e <= small_size
+
+== a large arm stands behind each case that a small function makes
+src/cases.ml
+-- let little = 30 (* where it saves a call and a test *)
+++ let little = 3000 (* where it saves a call and a test *)
+
+== what may stop moves in front of a small function that may stop too, if that writes nothing
+src/cases.ml
+--     | Let (w, a, b) when n > 0 && count v a = 0 && (made_calm || calm_anywhere a) -> before
+++     | Let (w, a, b) when n > 0 && count v a = 0 && (made_calm || calm_anywhere a || not (exists writes made)) -> before
+
+== what looks at a case takes along a name that somebody behind it needs
+src/cases.ml
+--           if inner = [] || are_hidden uses inner piece then Some (piece, Some (w, b)) else None
+++           if inner = [] || are_hidden uses inner piece || 1 < 2 then Some (piece, Some (w, b)) else None
+
+== what looks at a case is looked for however far behind it stands
+src/cases.ml
+-- let most_between = 100
+++ let most_between = 1000000

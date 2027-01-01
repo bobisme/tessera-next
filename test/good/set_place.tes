@@ -88,3 +88,97 @@ test levels
   "first": fresh(0), 0 ⇒ [0, 1, 0]
   "last": fresh(0), 2 ⇒ [0, 0, 2]
   "none": fresh(0), 3 ⇒ [0, 0, 0]
+
+# Small functions that give a case, which is looked at right there: they stand in the place of their calls (src/cases.ml).
+
+type Part ← Name(String) | Number(I64) | End
+type Token ← ⟨part: Part, line: I64⟩
+
+partAt(tokens: Array Token, i: I64) → Part ← getOr(map(get(tokens, i), .part), End)
+
+value(tokens: Array Token, i: I64) → I64 ←
+  match partAt(tokens, i)
+    Name(text) → length(text)
+    Number(n) → n
+    End → 100
+
+test "get, map and getOr"
+  assert value([⟨part: Name("abc"), line: 1⟩, ⟨part: Number(7), line: 2⟩], 0) = 3
+  assert value([⟨part: Name("abc"), line: 1⟩, ⟨part: Number(7), line: 2⟩], 1) = 7
+  assert value([⟨part: Name("abc"), line: 1⟩, ⟨part: Number(7), line: 2⟩], 2) = 100
+  assert value([⟨part: Name("abc"), line: 1⟩, ⟨part: Number(7), line: 2⟩], -1) = 100
+
+## The case itself is needed too, behind the test.
+both(xs: Array String, i: I64) → (String, Option String) ←
+  found ← get(xs, i)
+  (
+    match found
+      Some(text) → f"{text}!"
+      None → "none",
+    found,
+  )
+
+test "the case itself is needed too"
+  assert both(["a", "b"], 1) = ("b!", Some("b"))
+  assert both(["a", "b"], 2) = ("none", None)
+
+## What is found is used twice, and the array is used behind it.
+usedTwice(xs: Array String, i: I64) → Array String ←
+  match get(xs, i)
+    Some(text) → [..xs, text, text]
+    None → xs
+
+test "what is found is used twice"
+  assert usedTwice(["a", "b"], 0) = ["a", "b", "a", "a"]
+  assert usedTwice(["a", "b"], 5) = ["a", "b"]
+
+small(n: I64) → Result I64 String ← if n > 3 then Ok(n × 2) else Err(f"{n} is too small")
+
+## Leaves the function in the middle.
+bothSmall(n: I64, m: I64) → Result I64 String ←
+  a ← small(n)?
+  b ← small(m)?
+  Ok(a + b)
+
+test "leaves the function in the middle"
+  assert bothSmall(4, 5) = Ok(18)
+  assert bothSmall(1, 2) = Err("1 is too small")
+  assert bothSmall(4, 2) = Err("2 is too small")
+
+third(n: I64) → Option (Option I64) ←
+  if n = 0 then None else if n = 1 then Some(None) else Some(Some(n))
+
+## A case in a case.
+inner(n: I64) → I64 ←
+  match third(n)
+    Some(Some(k)) → k
+    Some(None) → -1
+    None → -2
+
+test "a case in a case"
+  assert map([0, 1, 5], inner) = [-2, -1, 5]
+
+## The part has one holder, but its items are those of the whole array.
+overPart(xs: Array I64, n: I64) → (Array I64, Array I64) ←
+  part ← take(xs, n)
+  (getOr(set(part, 0, 99), []), xs)
+
+test "an array that shares its items is not written to"
+  assert overPart([1, 2, 3, 4], 2) = ([99, 2], [1, 2, 3, 4])
+
+## More fields than fit in registers, so it is an object, and its memory is used again.
+type Wide ← ⟨a: I64, b: I64, c: I64, d: I64, e: String, f: String, g: I64, h: I64, k: F64, l: F64⟩
+
+turned(w: Wide, n: I64) → Wide ←
+  if n = 0 then w
+  else
+    turned(
+      if n = 2 then ⟨..w, c: n⟩ else ⟨..w, a: w.b, b: w.a, e: w.f, f: w.e, k: w.l, l: w.k⟩,
+      n - 1,
+    )
+
+test "fields that change their places"
+  assert turned(
+    ⟨a: 1, b: 2, c: 3, d: 4, e: "e", f: "f", g: 5, h: 6, k: 0.5, l: 1.5⟩,
+    2,
+  ) = ⟨a: 2, b: 1, c: 2, d: 4, e: "f", f: "e", g: 5, h: 6, k: 1.5, l: 0.5⟩

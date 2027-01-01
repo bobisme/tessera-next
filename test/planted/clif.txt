@@ -59,3 +59,23 @@ src/clif.ml
 ++   | Apply (f, es, kind, pos) ->
 ++       let last = false in
 ++       all (f :: es) (fun vs ->
+
+== a new word of a record is not written, since something was read from its place
+src/clif.ml
+--   List.iteri (fun i v -> if not (List.mem (i, v) there) then line s
+++   List.iteri (fun i v -> if not (ignore v; List.mem_assoc i there) then line s
+
+== a number is put into an array that somebody else holds
+backend/runtime/src/lib.rs
+--         if *count(array) | *count(held) == 1 && layout(held) & 4 == 0 {
+++         if *count(array) == 1 && layout(held) & 4 == 0 {
+
+== what stood in the place of an array is never freed
+backend/runtime/src/lib.rs
+--         if *count(array) | *count(held) == 1 && layout(held) & 4 == 0 {
+++         if *count(array) | *count(held) == 1 {
+
+== a word that only changes its place in a record is not written
+src/clif.ml
+--   List.iteri (fun i v -> if not (List.mem (i, v) there) then line s
+++   List.iteri (fun i v -> if not (ignore i; List.exists (fun (_, was) -> was = v) there) then line s

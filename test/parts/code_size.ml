@@ -237,4 +237,37 @@ let known_functions () =
     ~got:(Printf.sprintf "%d %d, %d %d, %d %d" (copies ~of_:"large" (large 40)) (copies ~others:130 ~of_:"large" (large 340)) (copies (taken 20)) (copies (taken 30)) (copies ~others:40 (nested 30)) (copies ~others:40 (nested 45)));
   check "the name of the original" ~got:(String.concat ", " (List.map Core.original [ "over ~12"; "over ~12, the body of over"; "a ~ b"; "~7"; "over ~3 ~45" ])) ~wanted:"over, over, the body of over, a ~ b, ~7, over"
 
-let () = part __FILE__ ~side:"stops" (fun () -> known_functions (); only_objects (); opened_for_a_call (); proven_lengths (); calls_in_two_places (); handed_on (); one_field_for_each_arm (); one_change_for_each_arm (); many_cases_in_a_record (); twice_the_same_inside ())
+(* A function that does little and gives a case stands where that is looked at. Not one with three calls, and not if an arm would stand there many times. *)
+let small_functions () =
+  let called text =
+    match mistakes "p.tes" (text ^ "main(input: String) → String ← f\"{run([4, 5], length(input))}\"\n") with
+    | Error found -> found
+    | Ok program ->
+        let run = List.find (fun (f : Core.func) -> f.name = "run") (fst (Lower.run program)) in
+        String.concat " " (List.filter (fun name -> name <> "run") (List.rev (Cases.look run).calls))
+  in
+  check "get, map and getOr stand in the place of their calls" ~got:(called "run(xs: Array I64, k: I64) → I64 ← getOr(map(get(xs, k), x ↦ x × 3), 7)\n") ~wanted:"";
+  let steps = "step(n: I64) → I64 ← if n < 9 then n else step(n - 7) + step(n - 8)\n" in
+  let calls n =
+    called
+      (Printf.sprintf "%sfound(k: I64) → Option I64 ← if k > 3 then Some(%s) else None\nrun(xs: Array I64, k: I64) → I64 ← getOr(found(k), xs[0])\n" steps
+         (String.concat " + " (List.init n (Printf.sprintf "step(k + %d)"))))
+  in
+  check "with two calls, and with three" ~got:(calls 2 ^ ", " ^ calls 3) ~wanted:"step, found Option.getOr<I64>";
+  let arms n =
+    called
+      (Printf.sprintf "found(k: I64) → Option I64 ← if k > 9 then Some(1) else if k > 7 then Some(k) else if k > 5 then Some(3) else None\n\
+                       run(xs: Array I64, k: I64) → I64 ← match found(k)\n  Some(x) → %s\n  None → 0\n"
+         (String.concat " + " (List.init n (Printf.sprintf "x × k × %d"))))
+  in
+  check "a small arm, and a large one that would stand there three times" ~got:(arms 1 ^ ", " ^ arms 30) ~wanted:", found";
+  (* Without a limit, 800 cases that are made first and looked at later took 51 s. *)
+  let between n =
+    called
+      (Printf.sprintf "%sfound(k: I64) → Option I64 ← if k > 3 then Some(k) else None\nrun(xs: Array I64, k: I64) → I64 ←\n  one ← found(k)\n%s  getOr(one, xs[0])%s\n" steps
+         (String.concat "" (List.init n (fun i -> Printf.sprintf "  y%d ← step(k + %d)\n" i i)))
+         (String.concat "" (List.init n (Printf.sprintf " + y%d"))))
+  in
+  check "looked at behind 5 other names, and behind 101" ~got:(between 5 ^ ", " ^ between 101) ~wanted:"step, found step Option.getOr<I64>"
+
+let () = part __FILE__ ~side:"stops" (fun () -> small_functions (); known_functions (); only_objects (); opened_for_a_call (); proven_lengths (); calls_in_two_places (); handed_on (); one_field_for_each_arm (); one_change_for_each_arm (); many_cases_in_a_record (); twice_the_same_inside ())

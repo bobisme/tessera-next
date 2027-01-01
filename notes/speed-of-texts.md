@@ -116,7 +116,41 @@ All three gave the same output, byte for byte.
 The question was `select city, count(*), avg(price), sum(sold) from sales group by city`. The version in Rust (in `~/.cache/tstat-speed`, beside the scripts) can answer only this
 one: it reads the file twice and finds the kinds by the same rules, but has neither a plan nor an interpreter. So it is a lower bound.
 
-**What is largest now**, in per cent of the cycles, from three samples of each on that busy machine:
+## Small functions in place of their calls (2026-12-31, bn-2pzn and bn-22z)
 
-- **`tstat`:** cut the rows 24 to 34, objects 14 to 17, read lines and check UTF-8 11 to 13, find the group 10 to 13, texts to numbers 10 to 11.
-- **`query`:** objects about 30, `tes_free` alone 15. It makes about 47 a row, and 6 of them are the Option of `get(row, i)` (`notes/allocations.md`).
+`query` makes 40 objects a row now instead of 47: `get(row, i)` no longer makes its Option (bn-2pzn). Small functions that give a case, such as `get`, `map` and `getOr`, stand in place of
+their calls, a step of the reader writes only the fields of its state that change, and the search for the end of a line is done once (bn-22z). Against `main` with bn-2pzn:
+
+| | instructions | cycles |
+|---|---:|---:|
+| `query` | -8.2 % | -12 % |
+| `query` with `where` and `order by` | -7.8 % | -12 % |
+| `tstat` | -4.4 % | -4 % |
+| `loops` | -3.8 % | -5 % |
+| `site` | -2.3 % | -2 % |
+
+Seven other programs: -0.9 to +0.2 % instructions. Builds of seven programs: -0.8 to +1.3 %.
+
+**Where the cycles of `tstat` go**, for a row of a table of 4 million, in three runs in turns, each the middle one of three:
+
+| | before | now | Rust |
+|---|---:|---:|---:|
+| cut the rows: state of the reader | 132 | 102 | 38 |
+| cut the rows: places of the cells | 48 | 44 | |
+| cut the rows: cells to texts | 43 | 45 | |
+| cut the rows: search for comma and quote | 35 | 34 | 48 |
+| find the group | 91 | 90 | 40 |
+| objects | 84 | 86 | 0 |
+| sort and sum | 71 | 71 | 80 |
+| read lines, check UTF-8 | 61 | 63 | in the others |
+| texts to numbers | 70 | 61 | 29 |
+| other | 37 | 45 | 43 |
+| **all** | **672** | **634** | **279** |
+
+So the state that goes from step to step is the largest part, not the search: eight bytes at a time for comma and quote would gain little.
+
+**The shares by function in the parts above this one are only rough.** `perf record -e cycles` often puts a sample some instructions too late, so with functions of 20 instructions
+it is booked on the next one. Exact are samples by IBS on this processor: `perf record -e ibs_op/swfilt=1/u`, with a build under `TESSERA_SYMBOLS=1`. The totals are right in both.
+
+**What is left in `query`:** 16 of the 40 objects a row are arrays, each with its items as a second object. Both in one piece was tried: 1 % fewer instructions, and `birds` 1.8 % more, so
+it is not done.

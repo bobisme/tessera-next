@@ -10,7 +10,8 @@
        if there is a place i then (new ← put(xs, i, x); …) else xs
 
    nobody needs xs behind the write any more. The same for getOr(set(…), xs), for okOr(set(…), …)?, and for functions of one's own like them.
-   This is done only where a case is made behind a write to an array, and only if the code does not grow by more than a little.
+   This is done where a case is made behind a write to an array, and for functions that do so little that the call and the test of what it gives are a
+   good part of it, such as getOr(get(xs, i), 0). In both only if the code does not grow by more than a little.
 
    Nothing changes its order that could stop or have an effect: what makes the case may move down to where it is looked at first only if it is
    `calm`, and otherwise only what is calm may move in front of it. *)
@@ -31,7 +32,8 @@ type t = {
 }
 
 let small_size = 60 (* of a function that may stand in place of its call *)
-let growth = 80
+let growth = 80 (* behind a write, where it saves a copy of the array *)
+let little = 30 (* where it saves a call and a test *)
 
 let parts e =
   match e with
@@ -88,6 +90,18 @@ let calm e =
 
 (* May also be done before something that it stood behind: it does not count on a test there. *)
 let calm_anywhere e = calm e && not (exists (function Item _ | Byte _ -> true | Part (_, _, layout) -> not layout.always | _ -> false) e)
+
+(* It does little besides, so the call counts. With three calls, programs that start others and read folders took 4 % more to build, for nothing. *)
+let is_light e =
+  let calls = ref 0 in
+  let rec go e =
+    (match e with Call _ | Apply _ | Runtime _ | Closure _ | Array _ | Join _ -> incr calls | _ -> ());
+    if !calls <= 2 then List.iter go (parts e)
+  in
+  go e;
+  !calls <= 2 && size small_size e <= small_size
+
+let is_worth_it maker = exists writes maker || is_light maker
 
 (* Does this give a new case on every way that gives something? *)
 let rec makes_cases e =
@@ -194,32 +208,43 @@ let copy t ~left ~decided env e =
   in
   go env e
 
+(* Behind so many other names nobody looks for it any more: with each of 800 cases looked at behind all the others, that took 51 s. *)
+let most_between = 100
+
 let nothing = { put = M.empty; known = M.empty; labels = M.empty; by = nowhere.pos }
+
+(* Are these names used in this piece only? *)
+let are_hidden uses names piece =
+  let inside = Table.create 16 in
+  tally inside 1 piece;
+  let times table w = Option.value (Table.find_opt table w) ~default:0 in
+  List.for_all (fun (w, _) -> times inside w = times uses w) names
 
 (* What looks at `v`, out of what stands behind it: (what may stand in front of `v`, what looks at it, and the name of that and the rest). *)
 let split uses v made rest =
   let all = Option.value (Table.find_opt uses v) ~default:0 in
   let made_calm = calm made in
-  let rec before front e =
+  let rec before n front e =
     match e with
-    | Let (w, a, b) when count v a = 0 && (made_calm || calm_anywhere a) -> before ((w, a) :: front) b
+    | Let (w, a, b) when n > 0 && count v a = 0 && (made_calm || calm_anywhere a) -> before (n - 1) ((w, a) :: front) b
     | _ -> (List.rev front, e)
   in
-  let front, rest = before [] rest in
   (* `inner`: names within what looks at it. Nobody behind it may need them. *)
-  let rec look inner found e =
+  let rec look n inner found e =
     match e with
+    | Let _ when n = 0 -> None
     | Let (w, a, b) ->
         let found = found + count v a in
-        let inner = (w, a) :: inner in
-        if found < all then look inner found b
+        if found < all then look (n - 1) ((w, a) :: inner) found b
         else
-          let piece = List.fold_left (fun e (w, a) -> Let (w, a, e)) a (List.tl inner) in
-          let hidden (w, _) = count w piece = Option.value (Table.find_opt uses w) ~default:0 in
-          if List.for_all hidden (List.tl inner) then Some (piece, Some (w, b)) else None
+          let piece = List.fold_left (fun e (w, a) -> Let (w, a, e)) a inner in
+          if inner = [] || are_hidden uses inner piece then Some (piece, Some (w, b)) else None
     | _ -> Some (List.fold_left (fun e (w, a) -> Let (w, a, e)) e inner, None)
   in
-  if all = 0 then None else Option.map (fun (piece, more) -> (front, piece, more)) (look [] 0 rest)
+  if all = 0 then None
+  else
+    let front, rest = before most_between [] rest in
+    Option.map (fun (piece, more) -> (front, piece, more)) (look most_between [] 0 rest)
 
 let rec finish t name =
   match Hashtbl.find_opt t.finished name with
@@ -229,7 +254,7 @@ let rec finish t name =
       (* If it is needed for itself, it is taken as it is. *)
       Hashtbl.replace t.finished name f;
       (* Most functions have nothing to do with it. *)
-      let concerned = function Call (g, _, _) -> g <> name && makes_after_write t g <> None | e -> writes e in
+      let concerned = function Call (g, _, _) -> g <> name && maker_of t g <> None | e -> writes e in
       if not (exists concerned f.body) then f
       else
         let uses = lazy (let uses = Table.create 64 in tally uses 1 f.body; uses) in
@@ -240,8 +265,8 @@ let rec finish t name =
         Hashtbl.remove t.makers name;
         f
 
-(* The function, if it can stand in place of its call and makes a case after a write. *)
-and makes_after_write t name =
+(* The function, if it can stand in place of its call and makes a case, and if that is worth it. *)
+and maker_of t name =
   match Hashtbl.find_opt t.makers name with
   | Some known -> known
   | None ->
@@ -252,7 +277,7 @@ and makes_after_write t name =
         else
           let f = finish t name in
           let f = if is_small t name then { f with body = with_its_last_calls t f.body } else f in
-          if is_small t name && makes_cases f.body && exists writes f.body then Some f else None
+          if is_small t name && makes_cases f.body && is_worth_it f.body then Some f else None
       in
       Hashtbl.replace t.makers name found;
       found
@@ -268,7 +293,7 @@ and with_its_last_calls t e =
 
 (* None also if it got too large by what it hands on itself: small functions that call each other in several places. *)
 and in_place t name es by =
-  Option.bind (makes_after_write t name) (fun f ->
+  Option.bind (maker_of t name) (fun f ->
       let put = List.fold_left2 (fun put (v, _) e -> M.add v e put) M.empty f.params es in
       match copy t ~left:(ref (4 * small_size)) ~decided:(ref false) { nothing with put; by } f.body with e -> Some e | exception Give_up -> None)
 
@@ -293,7 +318,7 @@ and join t uses v a b =
   let maker =
     match a with
     | Call (name, es, pos) -> in_place t name es pos
-    | (If _ | Block _ | Let _) when makes_cases a && exists writes a -> Some a
+    | (If _ | Block _ | Let _) when makes_cases a && is_worth_it a -> Some a
     | _ -> None
   in
   match maker with
@@ -303,7 +328,7 @@ and join t uses v a b =
       match split uses v maker b with
       | None -> as_it_was
       | Some (front, piece, more) -> (
-          let decided = ref false and left = ref (size 5000 piece + growth) in
+          let decided = ref false and left = ref (size 5000 piece + if exists writes maker then growth else little) in
           let rec push e =
             match e with
             | Object (true, words, mark) -> copy t ~left ~decided { nothing with known = M.singleton v (words, mark) } piece

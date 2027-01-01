@@ -424,9 +424,9 @@ go(n: I64, all: I64) → I64 ←
       Ok(k) → k
       Err(w) → length(w.all)))
 main(input: String) → String ← f"{go(10, 0)}"
--- line 2 Why: new 1, of bytes 24, returned 1, parts 1, saved 1
+-- line 2 Why: new 1, of bytes 24, returned 1, saved 1, drop 1
 -- line 2 tuple: new 1, of bytes 24, returned 1, parts 1, saved 1
--- line 3 Option: new 9, of bytes 24, returned 9, saved 9
+-- line 3 Option: new 9, of bytes 24, returned 9, saved 9, drop 9
 -- line 6 array: new 1
 -- line 6 items: new 1
 

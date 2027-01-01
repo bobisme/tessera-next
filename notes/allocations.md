@@ -51,7 +51,7 @@ The other programs, in thousands (`main.tes` reads the same 5,000 functions):
 - **Too low:** an object with a second holder for a moment only counts as shared, and one that a callee takes apart has its own column.
 - **Too high:** it holds for these inputs. A place whose object is kept on some ways and not on others still has to make it there.
 - **passed, but taken apart at once:** given to one call only, which neither hands it on, keeps it nor gives it back. Not in "allocations fewer": to save it, its parts would
-  have to be the arguments, or the function put in the place of the call. In the large table 1.27 M of 1.71 M are one thing, `get(…) → map(…) → getOr(…)`.
+  have to be the arguments, or the function put in the place of the call. In the large table 1.27 M of 1.71 M were one thing, `get(…) → map(…) → getOr(…)`: gone with bn-22z.
 - **new** has the texts and arrays that the runtime makes too. What stands in the program as a constant is not made, so it is not counted.
 
 Checked against: 16 small programs worked out by hand (`test/made/hand.txt`), and callgrind on the ordinary programs: objects, all allocations and copied arrays
@@ -108,8 +108,8 @@ In the order of the second reader, and I agree: the first two change only the co
 it an object for every `get(row, i)`. Now caller and function are one group only if both are in words:
 
 - **A parameter in words, and an object:** the caller takes it apart for the call, behind the test of its case, so a call stands there up to 4 times (`most_copies`). Only for a case: a
-  record that is there already is cheaper as one word (0.5 % more instructions for `tstat` otherwise). Not if the function reads the parameter and makes an object of the same size, whatever stands in it: that can use the memory. Then it takes objects from all callers, and those that
-  have only the words make one for the call. (Asking whether it really uses it cost `query` 3 % of a build and brought nothing.)
+  record that is there already is cheaper as one word (0.5 % more instructions for `tstat` otherwise). Not if the function reads the parameter and makes an object of the same size,
+  whatever stands in it: that can use the memory. Then it takes objects from all callers, and those that have only the words make one for the call. (Asking whether it really uses it cost `query` 3 % of a build and brought nothing.)
 - **A result in words, and somebody who stores it:** the function makes it, unless it makes a new one each time anyway. Then the caller does, and all others get the words.
 - **It begins again** when it finds out late that a value has to be an object: 2 to 10 rounds for the programs here. After 40 both sides of each call are one group, as before, so that no
   program takes the square of its size.
@@ -122,9 +122,11 @@ Records on their own bring nothing: more than half are made in place already, an
 **Not touched by any of this:** 40 % of what the checker makes are texts and arrays. And 5.9 M of the 22.8 M dups are in `raw`, `place` and `peek`
 of the parser, which take one token out of the array to look at it.
 
-**For clear code:** `map(get(tokens, i), .token) → getOr(End)` makes an Option that three small functions of the library pass along. If the core put `get`, `map` and `getOr` in the
-place of their calls, and a `match` on a case that is just being made picked its arm at once, that would cost no object. It is the last column of the tables, and no part of the three steps.
-`usedModules` in the parser asked that for three tokens behind every token. Since it looks for the lines with `use` first (workspace `use-lines`), after these tables, the checker needs
+**For clear code:** `map(get(tokens, i), .token) → getOr(End)` passes an Option along through three small functions of the library. Since 2026-12-31 (bn-22z) `src/cases.ml` puts such
+functions in the place of their calls, and a `match` on a case that is just being made picks its arm at once: no object, no call, no test (the last column of the tables). Only functions with at most 2 calls and 60 parts,
+and only if the code grows by at most 30 parts at that place. With 3 calls `planted` took 4 % more to build, for nothing. What
+looks at the case is looked for behind at most 100 other names: without that limit, 800 cases that are made first and looked at later took 51 s.
+Before that, `usedModules` in the parser asked that for three tokens behind every token. Since it looks for the lines with `use` first (workspace `use-lines`), after these tables, the checker needs
 8.1 % fewer instructions on the large file and 11.0 % fewer on the programs here. That was the wrong order of work, not clear code that is slow.
 
 ## Cranelift: several results with `tail`

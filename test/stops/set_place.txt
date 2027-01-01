@@ -8,3 +8,14 @@ both(xs: Array I64, x: I64, y: I64) → Array I64 ←
     None → xs
 main(input: String) → String ← f"{both([1, 2], 9223372036854775807 - length(input), 9223372036854775807)}"
 -- stopped: line 1: 9223372036854775807 + 1 does not fit into 64 bits
+
+== a sum in a small function that writes nothing stops before a product that stands behind it
+risky(n: I64, d: I64) → Option I64 ← if n > 3 then Some(n + d) else None
+first(n: I64, d: I64, y: I64) → I64 ←
+  found ← risky(n, d)
+  more ← y × 2
+  match found
+    Some(k) → k + more
+    None → more
+main(input: String) → String ← f"{first(5 + length(input), 9223372036854775807, 9223372036854775807)}"
+-- stopped: line 1: 5 + 9223372036854775807 does not fit into 64 bits

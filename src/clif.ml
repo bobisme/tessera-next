@@ -474,7 +474,8 @@ let if_there s v name act =
     line s [ "jump "; after ];
     start_block s after
 
-type env = { vars : string M.t; labels : (int * string) list }
+(* `stand`: what was read out of the memory that a variable names, and where in it. *)
+type env = { vars : string M.t; labels : (int * string) list; stand : (int * string) list M.t }
 
 (* A way out of a long function drops all that it had by then. So many at once are a call of the runtime, one line and not seven for each: with 500 `?` one behind
    the other that is most of the code. Fewer are done in place, which takes less time. *)
@@ -512,7 +513,8 @@ let marks_word s refs =
     let table = String.concat "" (word (Int64.of_int size) :: List.init ((size + 63) / 64) (fun i -> word (marks refs (64 * i)))) in
     static s ("marks " ^ table) "data" table text_layout ""
 
-let fill s at values = List.iteri (fun i v -> line s [ "store notrap aligned "; v; ", "; at; "+"; string_of_int (8 * i) ]) values
+let fill ?(there = []) s at values =
+  List.iteri (fun i v -> if not (List.mem (i, v) there) then line s [ "store notrap aligned "; v; ", "; at; "+"; string_of_int (8 * i) ]) values
 
 let create s refs values =
   let size = Array.length refs in
@@ -772,20 +774,27 @@ let rec emit s env ~last e =
       let free = new_value s in
       start_block s (Printf.sprintf "%s(%s: i64)" after free);
       let vars = List.fold_left (fun vars (_, own, part) -> M.add own part vars) env.vars loaded in
-      let vars = match memory with Some m -> M.add m free vars | None -> vars in
-      emit s { env with vars } ~last e)
+      let env = { env with vars } in
+      let env =
+        match memory with
+        | Some m -> { env with vars = M.add m free vars; stand = M.add m (List.map (fun (i, _, part) -> (i, part)) loaded) env.stand }
+        | None -> env
+      in
+      emit s env ~last e)
   | Reuse (memory, es, mark) ->
       all es (fun vs ->
           at_site s "object" mark (List.length es);
           let refs = refs_of s es in
           let size = Array.length refs in
+          let again = memory in
           let memory = M.find memory env.vars in
           let old = new_block s and fresh = new_block s and after = new_block s in
           line s [ "brif "; memory; ", "; old; ", "; fresh ];
           start_block s old;
           if size > 23 then line s [ "store notrap aligned "; marks_word s refs; ", "; memory; "-16" ];
           line s [ "store notrap aligned "; compute s [ "iconst.i64 "; Int64.to_string (header 1L (object_layout size (marks refs 0))) ]; ", "; memory; "-8" ];
-          fill s memory vs;
+          (* ⟨..r, line: 7⟩ writes only the line: nothing writes into this memory in between, so what was read out of it is still there. *)
+          fill s memory vs ~there:(Option.value (M.find_opt again env.stand) ~default:[]);
           counted s (fun _ -> note s "again" [ memory ]);
           line s [ "jump "; after; "("; memory; ")" ];
           start_block s fresh;
@@ -943,7 +952,7 @@ let func n code (f : func) =
       (* A function with values gets itself first. Whoever calls it does not give it away by that: values handed over as arguments would do. *)
       let is_itself i = i = 0 && Hashtbl.mem counting.closures f.name in
       List.iteri (fun i ((_, kind), (_, own)) -> if is_object kind then note s (if is_itself i then "called" else "passed") [ own ]) (List.combine f.params own));
-  ignore (emit s { vars = M.of_list own; labels = [] } ~last:true f.body);
+  ignore (emit s { vars = M.of_list own; labels = []; stand = M.empty } ~last:true f.body);
   List.iter (Out.add code)
     [ "\n; "; f.name; "\nfunction u0:"; string_of_int number; "("; words (List.length f.params); ") -> "; words (List.length f.results); (if from_outside f.name then " system_v {\n" else " tail {\n") ];
   List.iter (Out.add_all code) [ s.top; s.out; s.cold ];

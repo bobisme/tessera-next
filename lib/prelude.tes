@@ -875,7 +875,7 @@ Array.tryMapFrom(xs: Array a, f: a → Result b e, i: I64, out: Array b) → Res
     Err(error) → Err(error)
 
 ## The item at this place. None if there is no such item.
-pub Array.get(xs: Array a, index: I64) → Option a ← if 0 ≤ index < length(xs) then Some(xs[index]) else None
+pub Array.get(xs: Array a, index: I64) → Option a ← if 0 ≤ index < length(xs) then Some(Array.at(xs, index)) else None
 # get([1, 2], 5) ⇒ None
 
 ## The items for which it is true.
@@ -3389,12 +3389,14 @@ csv.reader(source: String, onlyNames: Bool) → csv.Reader ←
 csv.step(reader: csv.Reader, next: String → StreamNext String e, wanted: csv.Wanted) → Result (Option (csv.Row, csv.Reader)) (csv.RowsError e) ←
   if reader.at < String.byteLength(reader.text) then csv.take(reader, next, wanted)
   else match next(reader.source)
-    Item(line, source) → csv.take(⟨..reader, source, text: csv.withEnd(line), extra: csv.extra(line), at: if reader.line = 1 ∧ csv.isMarked(line) then 3 else 0⟩, next, wanted)
+    Item(line, source) →
+      extra ← csv.extra(line)
+      csv.take(⟨..reader, source, text: csv.withEnd(line, extra), extra, at: if reader.line = 1 ∧ csv.isMarked(line) then 3 else 0⟩, next, wanted)
     End → if reader.width = 0 then Err(csv.RowsError.Table(⟨line: 1, message: "the table is empty"⟩)) else Ok(None)
     Failed(why) → Err(csv.RowsError.Reading(why))
 
 # Of \r\r\n the first \r is still there, and it is the end of a line by itself.
-csv.withEnd(line: String) → String ← if csv.extra(line) > 0 then f"{line}\r\n" else line
+csv.withEnd(line: String, extra: I64) → String ← if extra > 0 then f"{line}\r\n" else line
 
 csv.extra(line: String) → I64 ←
   size ← String.byteLength(line)
@@ -3414,7 +3416,9 @@ csv.take(reader: csv.Reader, next: String → StreamNext String e, wanted: csv.W
     Err(why) if why.message = csv.unclosed() →
       rest ← String.byteSlice(text, reader.at, String.byteLength(text) - reader.extra)
       match csv.gather(reader.source, next, [rest], String.byteLength(rest))
-        Ok((whole, source, true)) → csv.take(⟨..reader, source, text: csv.withEnd(whole), extra: csv.extra(whole), at: 0⟩, next, wanted)
+        Ok((whole, source, true)) →
+          extra ← csv.extra(whole)
+          csv.take(⟨..reader, source, text: csv.withEnd(whole, extra), extra, at: 0⟩, next, wanted)
         # The end of the file. With a \r alone in the last line, some rows can still be good.
         Ok((whole, source, false)) → match csv.row(whole, String.byteLength(whole), 0, line, line, [], 0)
           Err(first) → csv.refused(reader, first)
