@@ -1,0 +1,35 @@
+# What is not made keeps the array that it is read from. So a loop gets slices that are made if its state could hold the same array, here one of a thousand numbers
+# that it changes in place: else each of the 50 rounds would copy all of it, 8 kB. Other chains stay unmade, such as the range of 5,000 in `counted`, which only
+# reads a number out of the state. And the pairs of each row are made once, though partition looks at its items twice.
+type State ← ⟨xs: Array I64, step: I64⟩
+
+slices(all: Array I64) → Array I64 ←
+  b ← all
+  fold(zip(take(b, 3), [1, 2, 3]), all, (out, (p, k)) ↦ update(out, 5, x ↦ modulo(x + p × k, 1000)))
+
+given(all: Array I64) → Array I64 ←
+  start ← (reset: Bool) ↦ if reset then [..all, 0] else all
+  fold(take(all, 3), start(false), (out, p) ↦ update(out, 5, x ↦ modulo(x + p, 1000)))
+
+fields(state: State) → State ←
+  all ← state.xs
+  fold(drop(all, 997), state, (now, p) ↦ ⟨..now, xs: update(now.xs, 5, x ↦ modulo(x + p, 1000))⟩)
+
+rows(grid: Array (Array I64)) → Array (Array I64) ←
+  row ← grid[1]
+  fold(slice(row, 2, 4), grid, (now, p) ↦
+    update(now, 1, xs ↦ update(xs, 5, x ↦ modulo(x + p, 1000))))
+
+counted(state: State) → State ←
+  fold(map(0..<5000, i ↦ i × state.step), state, (now, x) ↦ ⟨..now, step: modulo(now.step + x, 7)⟩)
+
+numbers(n: I64) → Array I64 ← map(0..<n, i ↦ i)
+
+main(input: String) → String ←
+  n ← 1000 + length(input)
+  all ← iterate(iterate(numbers(n), 10, slices), 10, given)
+  state ← iterate(iterate(State⟨xs: numbers(n), step: 1⟩, 20, fields), 2, counted)
+  grid ← iterate([numbers(n), numbers(n)], 10, rows)
+  lines ← map(0..<10, i ↦ [all[i], i])
+  (long, short) ← partition(map(lines, row ↦ pairs(row)), row ↦ length(row) > 3)
+  f"{sum(all)} {sum(state.xs)} {state.step} {sum(flatten(grid))} {length(long)} {length(short)}"

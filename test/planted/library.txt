@@ -10,8 +10,8 @@ lib/prelude.tes
 
 == the last window gets lost
 lib/prelude.tes
---   if start > length(xs) - width then out
-++   if start ≥ length(xs) - width then out
+--   ← map(0..<length(xs) - width + 1, start ↦
+++   ← map(0..<length(xs) - width, start ↦
 
 == takeLast of more than there is
 lib/prelude.tes
@@ -152,13 +152,13 @@ lib/prelude.tes
 
 == Constant is left out like Skip
 lib/prelude.tes
---  Constant(x) → push(out, x)
-++  Constant(_) → out
+--  Constant(x) → Some(x)
+++  Constant(_) → None
 
 == a grid takes its height for its width
 lib/prelude.tes
---    j ← Edge.place(edge, c, right, width)
-++    j ← Edge.place(edge, c, right, length(grid))
+-- Edge.place(edge, c, right, length(Array.at(grid, i)))
+++ Edge.place(edge, c, right, length(grid))
 
 == a run may be empty
 src/proven.ml

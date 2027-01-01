@@ -84,11 +84,6 @@ src/known.ml
 --         | Let (w, Call (g, es, _), _) when is_maker t g -> put_into w es
 ++         | Let (_, Call (g, _, _), _) when is_maker t g -> ()
 
-== known functions: one that never comes has the kind of a number
-src/known.ml
---   | _ when Table.mem t.valueless v -> t.changed <- true; a
-++   | _ when 1 > 2 && Table.mem t.valueless v -> t.changed <- true; a
-
 == known functions: what is given away is given away again on each way to it
 src/known.ml
 -- if not (Table.mem t.handed_out v) then (Table.replace
@@ -123,3 +118,8 @@ src/memory.ml
 src/known.ml
 -- Object (false, es, _), _) -> put_into ~record:true w es;
 ++ Object (false, es, _), _) -> put_into w es;
+
+== the place that a stop names counts as an object in a copy
+src/known.ml
+-- let kind = match kind with Some kind -> kind | None -> kind_of t e in
+++ let kind = match kind with Some Ref -> Ref | _ -> kind_of t e in

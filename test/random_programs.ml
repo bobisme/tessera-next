@@ -439,7 +439,19 @@ and chain scope functions depth ty =
   let small more ty = typed (make (more @ scope) functions (depth - 2) ty) ty in
   let from ty = if depth > 1 && Random.bool () then chain scope functions (depth - 1) ty else typed (make scope functions (depth - 2) (Arr ty)) (Arr ty) in
   let t = some_type 0 in
-  match Random.int 9 with
+  match Random.int 13 with
+  (* Items that are arrays or tuples of the library, and mostly only read. *)
+  | 9 | 10 ->
+      let body = reading scope functions (depth - 1) ty x t in
+      Printf.sprintf "map(%s(%s, %d), %s ↦ %s)" (pick [ "windows"; "windows"; "chunks" ]) (from t) (1 + Random.int 3) (if_used x [ body ]) body
+  | 11 -> let body = small [ (x, t); (y, t) ] ty in Printf.sprintf "map(pairs(%s), ((%s, %s)) ↦ %s)" (from t) (if_used x [ body ]) (if_used y [ body ]) body
+  | 12 ->
+      let near = fresh () in
+      let body = match Random.int 3 with 0 -> small [ (x, t); (near, Arr t) ] ty | _ -> reading ((x, t) :: scope) functions (depth - 1) ty near t in
+      let edge = pick [ "Edge.Skip"; "Edge.Nearest"; "Edge.Wrap"; Printf.sprintf "Edge.Constant(%s)" (small [] t) ] in
+      let f = Printf.sprintf "(%s, %s) ↦ %s" (if_used x [ body ]) (if_used near [ body ]) body in
+      if Random.bool () then Printf.sprintf "stencil(%s, %s, %s, %s)" (from t) (pick [ "[-1, 1]"; "[0, -2, 9]"; "[]"; "[1]" ]) edge f
+      else Printf.sprintf "flatten(gridStencil(chunks(%s, %d), %s, %s, %s))" (from t) (1 + Random.int 2) (pick [ "[(-1, 0), (0, 1)]"; "[(1, 1), (0, -3), (0, 0)]" ]) edge f
   | 0 | 1 -> let body = small [ (x, t) ] ty in Printf.sprintf "map(%s, %s ↦ %s)" (from t) (if_used x [ body ]) body
   | 2 | 3 -> let body = small [ (x, ty) ] Boo in Printf.sprintf "filter(%s, %s ↦ %s)" (from ty) (if_used x [ body ]) body
   | 4 -> let body = small [ (x, t) ] (Opt ty) in Printf.sprintf "filterMap(%s, %s ↦ %s)" (from t) (if_used x [ body ]) body
@@ -450,6 +462,27 @@ and chain scope functions depth ty =
       let other = if Random.int 4 = 0 then from Num else Printf.sprintf "map(%s, _ ↦ %s)" z (small [] Num) in
       Printf.sprintf "((%s: %s) ↦ map(zip(%s, %s), ((%s, %s)) ↦ %s))(%s)" z (name (Arr t)) z other (if_used x [ body ]) (if_used y [ body ]) body (typed (from t) (Arr t))
   | _ -> let body = small [ (x, Num) ] ty in Printf.sprintf "map(0..<%d, %s ↦ %s)" (Random.int 6) (if_used x [ body ]) body
+
+(* `own` is an array of `t`, an item of another one. Mostly it is only gone through, once or more often, and then it need not be made. *)
+and reading scope functions depth ty own t =
+  let x = fresh () and y = fresh () in
+  let small more ty = typed (make (more @ scope) functions (depth - 2) ty) ty in
+  let test () = let body = small [ (x, t) ] Boo in Printf.sprintf "%s ↦ %s" (if_used x [ body ]) body in
+  let over all t = let body = small [ (x, ty); (y, t) ] ty in Printf.sprintf "fold(%s, %s, (%s, %s) ↦ %s)" all (small [] ty) (if_used x [ body ]) (if_used y [ body ]) body in
+  match (ty, Random.int 10) with
+  | (Num | Dec), (0 | 1 | 2) when ty = t -> Printf.sprintf "sum(%s)" own
+  | Num, 3 -> Printf.sprintf "(length(%s) + count(%s, %s))" own own (test ())
+  | Num, (4 | 5) -> Printf.sprintf "count(%s, %s)" own (test ())
+  | Boo, (0 | 1 | 2) -> Printf.sprintf "%s(%s, %s)" (pick [ "any"; "all" ]) own (test ())
+  | Boo, 3 -> Printf.sprintf "(if %s then %s(%s, %s) else %s(%s, %s))" (small [] Boo) (pick [ "any"; "all" ]) own (test ()) (pick [ "any"; "all" ]) own (test ())
+  | _, (6 | 7) when ty = t -> Printf.sprintf "(if length(%s) > 1 then %s[%d] else %s)" own own (Random.int 2) (small [] ty)
+  | _, 8 -> small [ (own, Arr t) ] ty
+  | _, 9 ->
+      let i = fresh () in
+      let body = small [ (x, ty); (i, Num); (y, t) ] ty in
+      Printf.sprintf "fold(enumerate(%s), %s, (%s, (%s, %s)) ↦ %s)" own (small [] ty) (if_used x [ body ]) (if_used i [ body ]) (if_used y [ body ]) body
+  | _, 2 -> let keep = test () in over (Printf.sprintf "filter(%s, %s)" own keep) t
+  | _ -> over own t
 
 (* What goes through such a chain: all of it, or not to its end. *)
 and through scope functions depth ty =

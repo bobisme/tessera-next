@@ -110,3 +110,46 @@ test "two names for one array"
   assert sameArray([length("abc"), 5]) = Ok(4)
   assert sameInFunction([length("abc"), 5], 9) = Ok([10, 14])
     ∧ sameInFunction([length("abc"), 5], 4) = Err("5")
+
+test "windows, chunks and neighbors that are only read"
+  xs ← [3, 1, 4, 1, 5]
+  assert map(windows(xs, 3), near ↦ sum(near)) = [8, 6, 10]
+    ∧ map(windows(xs, 2), sum) = [4, 5, 5, 6]
+  assert map(windows(xs, 2), near ↦ near[1] - near[0]) = [-2, 3, -3, 4]
+    ∧ map(windows(xs, 2), near ↦ getOr(max(near), 0) - sum(near) × length(near)) = [-5, -6, -6, -7]
+  assert filter(windows(xs, 2), near ↦ sum(near) = 5) = [[1, 4], [4, 1]]
+  assert map(chunks(xs, 2), chunk ↦ sum(chunk) × length(chunk)) = [8, 10, 5]
+  assert map(
+    enumerate(windows(xs, 4)),
+    ((i, near)) ↦ i × 100 + sum(map(near, x ↦ x × x)),
+  ) = [27, 143]
+  assert map(zip(windows(xs, 2), [1, 2, 3, 4]), ((near, by)) ↦ by × sum(near)) = [4, 10, 15, 24]
+  assert fold(pairs(xs), 0, (most, (a, b)) ↦ max(most, b - a)) = 4
+  assert map(pairs(xs), pair ↦ pair.0) = [3, 1, 4, 1]
+    ∧ map(windows(xs, 2), near ↦ [..near, 0]) = [[3, 1, 0], [1, 4, 0], [4, 1, 0], [1, 5, 0]]
+
+test "windows that a function inside takes along, or that somebody needs"
+  xs ← [3, 1, 4]
+  assert map(windows(xs, 2), near ↦ sum(map(xs, x ↦ x × length(near)))) = [16, 16]
+    ∧ map(windows(xs, 2), near ↦ map(near, x ↦ x - getOr(min(near), 0))) = [[2, 0], [0, 3]]
+
+test "stencils whose neighbors are only read"
+  xs ← [1, 5, 3]
+  assert stencil(xs, [-1, 1], Edge.Skip, (x, near) ↦ all(near, n ↦ n < x)) = [false, true, false]
+    ∧ stencil(xs, [-1, 1], Edge.Skip, (x, near) ↦ x × length(near)) = [1, 10, 3]
+    ∧ stencil(xs, [-1, 1], Edge.Wrap, (x, near) ↦ sum(near) - x) = [7, -1, 3]
+    ∧ stencil(
+      xs,
+      [1],
+      Edge.Skip,
+      (_, near) ↦ fold(enumerate(near), 9, (t, (i, n)) ↦ t × i + n),
+    ) = [5, 3, 9]
+  grid ← [[1, 2, 3], [4, 5, 6]]
+  cross ← [(-1, 0), (0, -1), (0, 1), (1, 0)]
+  assert gridStencil(
+    grid,
+    cross,
+    Edge.Constant(0),
+    (x, near) ↦ sum(near) - x,
+  ) = [[5, 7, 5], [2, 7, 2]]
+    ∧ gridStencil(grid, cross, Edge.Wrap, (x, near) ↦ x + sum(near)) = [[14, 16, 18], [17, 19, 21]]

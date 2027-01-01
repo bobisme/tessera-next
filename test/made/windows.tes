@@ -1,0 +1,11 @@
+# Windows, neighbors and the cells around a cell that are only read: for each of these four loops only the array of its results is made, and a row of places for
+# each row of the grid. An array for each item would be 400 more.
+numbers(n: I64) → Array I64 ← map(0..<n, x ↦ modulo(x × 7, 11))
+
+main(input: String) → String ←
+  xs ← numbers(100 + length(input))
+  rising ← map(windows(xs, 4), near ↦ near[0] + sum(near))
+  steps ← map(zip(pairs(xs), xs → drop(1)), (((a, b), c)) ↦ a × b + c)
+  around ← stencil(xs, [-1, 1], Edge.Skip, (x, near) ↦ x + sum(near))
+  grid ← gridStencil(chunks(xs, 10), [(-1, 0), (0, 1)], Edge.Wrap, (x, near) ↦ x - sum(near))
+  f"{sum(rising)} {sum(steps)} {sum(around)} {sum(map(grid, sum))}"

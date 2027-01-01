@@ -121,6 +121,8 @@ let fixed folder =
         ("states", Filename.concat folder "states.tes", "", []);
         (unknown, Filename.concat folder "states.tes", "", []);
         ("rows", Filename.concat folder "rows.tes", sales, []);
+        ("windows", Filename.concat folder "windows.tes", "", []);
+        ("held", Filename.concat folder "held.tes", "", []);
         ("birds", "../programs/birds/program.tes", birds, []);
         ("tickets", "../programs/tickets/program.tes", "", [ tickets_file; "--today"; "2026-12-27" ]);
       ]

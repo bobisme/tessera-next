@@ -19,6 +19,7 @@ type state = {
   goes_through : string -> bool; (* Ranges *)
   goes : string -> Joined.goes;
   in_place : string -> int -> bool; (* Joined.calls_in_one_place *)
+  gives : string -> Joined.chain option;
   hides : bool; (* some opaque type has no text of its own *)
 }
 
@@ -31,12 +32,13 @@ type env = {
   locals : C.exp Names.t;
   range : (string * C.exp * C.exp) option; (* the parameter that is no array but a range: its first number, and how many *)
   known : (string * known) list; (* parameters that this copy of a function of the library has no value for: `joined` *)
-  read : C.exp option; (* the item of that array which this round of the loop is about *)
+  read : given option; (* the item of that array which this round of the loop is about *)
   name : string;
   stops_as : C.exp option; (* the place that a stop names, if not its own: what the caller gave (Typed.in_name_of_caller), or the name of this function of the library *)
   finite : bool; (* Typed.stays_finite of the function that this is a part of *)
   told : bool; (* `stops_as` is no name of a function but a line, in a copy for one call *)
-  library : bool; (* the names here are those of a function of the library. Only for Explain *)
+  trusted : bool; (* this is a function of the library whose items cannot stop: Joined.items_never_stop *)
+  library : bool; (* this is a function of the library: its names are for nobody (Explain), and what keeps an array was asked at the call from the program (Joined.keeps_from) *)
   itself : (string * string) option; (* the local function around this place that can call itself: its name in there, and in Core *)
 }
 
@@ -57,6 +59,13 @@ and source =
   | Picked of source * func_value * ty (* filterMap; the type of the item *)
   | Zipped of source * source
   | Enumerated of source
+  | View of C.exp * C.exp * C.exp * C.kind (* slice: of this array, from here on, so many *)
+
+(* An item, or an argument of a function that is known. Whoever takes a tuple apart needs none, and whoever only goes through an array neither: Joined.passes. *)
+and given =
+  | Made of C.exp
+  | Apart of given list * C.mark
+  | Unmade of { found : Joined.chain; opened : (source -> C.exp) -> C.exp; (* works out what comes before its first item *) made : unit -> C.exp }
 
 let fresh s =
   s.next <- s.next + 1;
@@ -616,7 +625,7 @@ and own_call s id types values =
         | (pattern, _) :: rest, value :: left -> take env pattern value (fun env -> go env (rest, left))
         | _ -> lower env body
       in
-      bind_all s values (fun values -> go { s; vars; locals = Names.empty; range = None; known = []; read = None; told = false; finite = stays_finite f.id; name = id; stops_as = own_place f; library = C.in_library f.at; itself = None } (f.params, values))
+      bind_all s values (fun values -> go { s; vars; locals = Names.empty; range = None; known = []; read = None; told = false; trusted = false; finite = stays_finite f.id; name = id; stops_as = own_place f; library = C.in_library f.at; itself = None } (f.params, values))
   | _ -> called (func s id types, values)
 
 (* total + item for each item, from the 0 of the type on. *)
@@ -882,14 +891,14 @@ and lower_here env e : C.exp =
   | Array items -> array env (match type_of e with Con (_, [ item ]) -> items_flag s item | _ -> assert false) items
   | (Index ({ e = Local own; _ }, i) | Call ({ e = Global ("Array.at", _); _ }, [ { e = Local own; _ }; i ])) when items_of env own <> None -> (
       match env.read with
-      | Some item -> item
+      | Some item -> whole_of s item
       | None ->
           let source = Option.get (items_of env own) in
           bind s (lower env i) (fun i ->
               let count = count_of source in
               let inside = both (C.Op (C.ILessEqual, [ C.Int 0L; i ])) (C.Op (C.ILess, [ i; count ])) in
               let outside = C.StopNumbers (C.Message (place s e.pos ^ "index "), i, " is out of bounds, the length is ", count, "") in
-              C.If (inside, item s source i ~skip:(fun () -> failwith "nothing is left out here") Fun.id, outside)))
+              C.If (inside, item s source i ~skip:(fun () -> failwith "nothing is left out here") (whole_of s), outside)))
   | Index ({ e = Local own; _ }, i) when is_range env own ->
       let _, low, count = Option.get env.range in
       bind s (lower env i) (fun i ->
@@ -924,20 +933,17 @@ and lower_here env e : C.exp =
       joined env e.pos id (List.map (concrete env.vars) types) arguments
   | Call ({ e = Local own; _ }, arguments) when by_name own env.known <> None -> (
       match List.assoc own env.known with
-      | { what = Function f; _ } -> applied s f (List.map (lower env) arguments) Fun.id
+      | { what = Function f; _ } -> applied s f (List.map (given_of env) arguments) (whole_of s)
       | _ -> assert false)
-  | Call ({ e = Global ("Array.sum", [ item ]); _ }, [ first ]) when Ranges.ends first = None && List.mem (concrete env.vars item) [ i64; f64 ] && items_can_go env "I64.sumItems" first [] ->
-      let sum_items = if concrete env.vars item = i64 then "I64.sumItems" else "F64.sumItems" in
-      let local name ty = { e = Local name; ty; pos = e.pos } and pattern name ty = ({ p = PName name; pty = ty }, ty) in
-      let same = { e = Lambda ([ ({ p = PAny; pty = i64 }, i64); pattern "the item" item ], local "the item" item); ty = Fun ([ i64; item ], item); pos = e.pos } in
-      joined env e.pos sum_items [ concrete env.vars item ] [ first; same ]
+  | Call ({ e = Global ("Array.sum", [ item ]); _ }, [ first ]) when Ranges.ends first = None && sum_of_items env item <> None && items_can_go env (Option.get (sum_of_items env item)) first [] ->
+      joined env e.pos (Option.get (sum_of_items env item)) [] [ first ]
   | Call ({ e = Global (id, types); _ }, first :: rest) when Ranges.ends first = None && items_can_go env id first rest ->
       joined env e.pos id (List.map (concrete env.vars) types) (first :: rest)
   (* As in `call`: into the array itself. *)
   | Call ({ e = Global (("Array.eachItem" as id), types); _ }, [ xs; ({ e = Lambda _; _ } as f) ])
-    when !joins && List.mem (List.map (concrete env.vars) types) [ [ i64; i64 ]; [ f64; f64 ] ] && not (Joined.chain xs <> None && items_can_go env id xs [ f ]) ->
+    when !joins && List.mem (List.map (concrete env.vars) types) [ [ i64; i64 ]; [ f64; f64 ] ] && not (Joined.chain ~gives:s.gives xs <> None && items_can_go env id xs [ f ]) ->
       joined env e.pos "Array.renewItems" [ concrete env.vars (List.hd types) ] [ xs; f; { e = Int 0L; ty = i64; pos = e.pos } ]
-  | Call ({ e = Global (id, types); _ }, (_ :: rest as all)) when !joins && Joined.has_function ~in_place:s.in_place ~goes:s.goes ~goes_through:s.goes_through id rest ->
+  | Call ({ e = Global (id, types); _ }, (_ :: rest as all)) when !joins && Joined.has_function ~in_place:s.in_place ~goes:s.goes ~goes_through:s.goes_through ~gives:s.gives id rest && is_copied s id ->
       joined env e.pos id (List.map (concrete env.vars) types) all
   | Call ({ e = Global (id, types); _ }, first :: rest) when Ranges.ends first <> None && (Ranges.is_known id || s.goes_through id) ->
       let which, low, high = Option.get (Ranges.ends first) in
@@ -1157,7 +1163,7 @@ and call env pos id types arguments =
         | (pattern, _) :: rest, value :: left -> take inner pattern value (fun inner -> go inner (rest, left))
         | _ -> lower inner (Option.get (the_body f))
       in
-      bind env.s a (fun a -> go { env with vars = []; locals = Names.empty; range = None; known = []; read = None; told = false; finite = false; name = id; library = C.in_library f.at; itself = None; stops_as = Some (place_in env pos) } (f.params, [ a; C.Int n ]))
+      bind env.s a (fun a -> go { env with vars = []; locals = Names.empty; range = None; known = []; read = None; told = false; trusted = false; finite = false; name = id; library = C.in_library f.at; itself = None; stops_as = Some (place_in env pos) } (f.params, [ a; C.Int n ]))
   (* Numbers of the same type: into the array itself, which is copied first if somebody else still has it. *)
   | "Array.eachItem", [ xs; f ] when List.mem types [ [ i64; i64 ]; [ f64; f64 ] ] -> library env.s "Array.renewItems" [ List.hd types ] [ xs; f; C.Int 0L ]
   | _ -> (
@@ -1244,7 +1250,7 @@ and made s f types name ?(more = []) result body =
         | (pattern, _) :: rest, value :: left -> take env pattern value (fun env -> go env (rest, left))
         | _ -> body env values
       in
-      { C.name; params = more @ params @ last; results = [ result ]; body = go { s; vars; locals = Names.empty; range = None; known = []; read = None; told = false; finite = stays_finite f.id; name; stops_as; library = C.in_library f.at; itself = None } (f.params, values) })
+      { C.name; params = more @ params @ last; results = [ result ]; body = go { s; vars; locals = Names.empty; range = None; known = []; read = None; told = false; trusted = false; finite = stays_finite f.id; name; stops_as; library = C.in_library f.at; itself = None } (f.params, values) })
 
 (* The place as a parameter, if this function wants one, and what its stops name. It comes last, so that all others stay in their registers. *)
 and stops_as s f =
@@ -1271,86 +1277,163 @@ and over_range s id types =
         | (pattern, _) :: rest, (v, _) :: left -> take env pattern (C.Var v) (fun env -> go env (rest, left))
         | _ -> lower env (whole f (Option.get (the_body f)))
       in
-      let env = { s; vars; locals = Names.empty; range = Some (first, C.Var low, C.Var count); known = []; read = None; told = false; finite = stays_finite f.id; name; stops_as; library = C.in_library f.at; itself = None } in
+      let env = { s; vars; locals = Names.empty; range = Some (first, C.Var low, C.Var count); known = []; read = None; told = false; trusted = false; finite = stays_finite f.id; name; stops_as; library = C.in_library f.at; itself = None } in
       { C.name; params = ((low, C.Raw) :: (count, C.Raw) :: params) @ last; results = [ kind_of s (concrete vars f.result) ]; body = go env (others, params) })
 
 (* ---- arrays that are not made: joined.ml ---- *)
 
 and items_of env own = match by_name own env.known with Some { what = Items source; _ } -> Some source | _ -> None
 
+(* The function of the library that adds up the items of an array that is not made. *)
+and sum_of_items env item = match concrete env.vars item with Con ("I64", _) -> Some "I64.sumEach" | Con ("F64", _) -> Some "F64.sumOf" | _ -> None
+
 and count_of = function
-  | Range (_, count) -> count
+  | Range (_, count) | View (_, _, count, _) -> count
   | Array_of (xs, _) -> C.Length xs
   | Mapped (below, _) | Mapped_by_index (below, _) | Filtered (below, _) | Picked (below, _, _) | Zipped (below, _) | Enumerated below -> count_of below
 
 and leaves_out = function
-  | Range _ | Array_of _ -> false
+  | Range _ | Array_of _ | View _ -> false
   | Filtered _ | Picked _ -> true
   | Mapped (below, _) | Mapped_by_index (below, _) | Enumerated below -> leaves_out below
   | Zipped (a, b) -> leaves_out a || leaves_out b
 
 (* As in Joined.chain. *)
 and is_still = function
-  | Range _ | Array_of _ -> true
-  | Mapped (below, f) | Mapped_by_index (below, f) -> is_still below && (match f with Written (_, f) -> Joined.is_still_function f | Value _ -> false)
-  | Filtered _ | Picked _ -> false
+  | Range _ | Array_of _ | View _ -> true
+  | Mapped (below, f) | Mapped_by_index (below, f) | Filtered (below, f) | Picked (below, f, _) ->
+      is_still below && (match f with Written (env, f) -> Joined.is_still_function f || env.trusted | Value _ -> false)
   | Zipped (a, b) -> is_still a && is_still b
   | Enumerated below -> is_still below
 
-(* A function of the library that gets a copy for this call: any that has a body and asks nothing of its arguments. *)
-and is_copied s id =
-  match Hashtbl.find_opt s.program.functions id with Some { body = Some _; requires = []; validates = []; ensures = []; at; _ } -> at.file = "library" | _ -> false
+and was_cut = function
+  | Range _ | Array_of _ -> false
+  | View _ -> true
+  | Mapped (below, _) | Mapped_by_index (below, _) | Filtered (below, _) | Picked (below, _, _) | Enumerated below -> was_cut below
+  | Zipped (a, b) -> was_cut a || was_cut b
 
-(* Goes on with item `i` of the source, or with `skip` if it is left out. A tuple that is made here is handed on as it is, so that whoever takes it
-   apart at once needs none. *)
+and is_quick = function
+  | Range _ | Array_of _ | View _ -> true
+  | Mapped (below, f) | Mapped_by_index (below, f) -> is_quick below && (match f with Written (_, f) -> Joined.is_quick_function f | Value _ -> false)
+  | Filtered _ | Picked _ -> false
+  | Zipped (a, b) -> is_quick a && is_quick b
+  | Enumerated below -> is_quick below
+
+(* A function of the library that gets a copy for this call: any that has a body. If it asks something of its arguments, it has to stand in the place of the call,
+   and the question in front of it. *)
+and is_copied s id =
+  match Hashtbl.find_opt s.program.functions id with
+  | Some ({ body = Some _; validates = []; ensures = []; at; _ } as f) -> at.file = "library" && (f.requires = [] || not (has_own_name f))
+  | _ -> false
+
+(* It calls itself, or a ? ends it. *)
+and has_own_name (f : func) =
+  let body = Option.get (the_body f) in
+  Joined.count_of (fun e -> match e.e with Global (other, _) -> other = f.id | _ -> false) body > 0 || Joined.returns body
+
+(* Goes on with item `i` of the source, or with `skip` if it is left out. *)
 and item s source i ~skip next =
   match source with
-  | Range (low, _) -> next (C.Op (C.IAdd, [ low; i ]))
-  | Array_of (xs, kind) -> next (C.Item (xs, i, kind))
+  | Range (low, _) -> next (Made (C.Op (C.IAdd, [ low; i ])))
+  | Array_of (xs, kind) -> next (Made (C.Item (xs, i, kind)))
+  | View (xs, from, _, kind) -> next (Made (C.Item (xs, C.Op (C.IAdd, [ from; i ]), kind)))
   | Mapped (below, f) -> item s below i ~skip (fun x -> applied s f [ x ] next)
-  | Mapped_by_index (below, f) -> item s below i ~skip (fun x -> applied s f [ i; x ] next)
-  | Enumerated below -> item s below i ~skip (fun x -> bind s x (fun x -> next (C.Object (false, [ i; x ], mark "tuple"))))
-  | Zipped (a, b) -> item s a i ~skip (fun x -> bind s x (fun x -> item s b i ~skip (fun y -> bind s y (fun y -> next (C.Object (false, [ x; y ], mark "tuple"))))))
+  | Mapped_by_index (below, f) -> item s below i ~skip (fun x -> applied s f [ Made i; x ] next)
+  | Enumerated below -> item s below i ~skip (fun x -> atoms s x (fun x -> next (Apart ([ Made i; x ], mark "tuple"))))
+  | Zipped (a, b) -> item s a i ~skip (fun x -> atoms s x (fun x -> item s b i ~skip (fun y -> atoms s y (fun y -> next (Apart ([ x; y ], mark "tuple"))))))
   | Filtered (below, keep) ->
-      item s below i ~skip (fun x -> atoms s ~whole:(wants_whole keep) x (fun x -> applied s keep [ x ] (fun kept -> C.If (kept, next x, skip ()))))
+      let twice x next = if wants_whole keep then bind s (whole_of s x) (fun x -> next (Made x)) else atoms s x next in
+      item s below i ~skip (fun x -> twice x (fun x -> applied s keep [ x ] (fun kept -> C.If (whole_of s kept, next x, skip ()))))
   | Picked (below, f, ty) ->
       item s below i ~skip (fun x ->
           applied s f [ x ] (fun found ->
-              bind s found (fun found ->
+              bind s (whole_of s found) (fun found ->
                   let layout = case_layout s 1 [ ty ] in
-                  C.If (equal_int (C.Tag (found, 2)) (C.Int 1L), next (C.Part (found, 1, layout)), skip ()))))
+                  C.If (equal_int (C.Tag (found, 2)) (C.Int 1L), next (Made (C.Part (found, 1, layout))), skip ()))))
 
 and wants_whole f = match f with Written (_, { e = Lambda ([ ({ p = PProduct _ | PAny; _ }, _) ], _); _ }) -> false | _ -> true
 
-(* What may stand in several places: a variable, or a tuple of variables that is not made yet. *)
-and atoms s ~whole value next =
-  match value with
-  | C.Object (case, parts, mark) when not whole -> bind_all s parts (fun parts -> next (C.Object (case, parts, mark)))
-  | _ -> bind s value next
+(* The value itself, for whoever needs it. *)
+and whole_of s = function Made value -> value | Apart (parts, mark) -> C.Object (false, List.map (whole_of s) parts, mark) | Unmade { made; _ } -> made ()
 
-(* One argument for a pattern. *)
-and take_argument env (pattern : pattern) value body =
-  match (pattern.p, value) with
-  | PProduct parts, C.Object (_, values, _) when List.length parts = List.length values ->
-      bind_all env.s values (fun values ->
-          let rec go env = function part :: parts, value :: values -> take env part value (fun env -> go env (parts, values)) | _ -> body env in
-          go env (parts, values))
-  | PAny, C.Object (_, values, _) -> bind_all env.s values (fun _ -> body env)
-  | _ -> bind env.s value (fun value -> take env pattern value body)
+(* A tuple that stands here is taken apart before it is made. *)
+and apart = function C.Object (false, parts, mark) when mark != in_parts -> Apart (List.map apart parts, mark) | value -> Made value
+
+(* What may stand in several places: a variable, or a tuple of variables that is not made yet. *)
+and atoms s value next =
+  match value with
+  | Made value -> bind s value (fun value -> next (Made value))
+  | Apart (parts, mark) ->
+      let rec go done_ = function part :: rest -> atoms s part (fun part -> go (part :: done_) rest) | [] -> next (Apart (List.rev done_, mark)) in
+      go [] parts
+  (* Its items lie somewhere already, or it is made now, for both. *)
+  | Unmade { found = { is_there = true; _ }; _ } -> next value
+  | Unmade { made; _ } -> bind s (made ()) (fun value -> next (Made value))
+
+(* `e` as an argument of a function that is known. *)
+and given_of env (e : expr) =
+  match (e.e, env.read) with
+  | (Index ({ e = Local own; _ }, _) | Call ({ e = Global ("Array.at", _); _ }, [ { e = Local own; _ }; _ ])), Some item when items_of env own <> None -> item
+  | _ -> (
+      match if !joins && Ranges.ends e = None then chain_of env e else None with
+      | Some found when env.trusted || Joined.is_calm e -> Unmade { found; opened = (fun next -> source_of ~slices:false env e next); made = (fun () -> lower env e) }
+      | _ -> apart (lower env e))
+
+(* What a function gives that stands in the place of its call. Its lines come first. *)
+and result_of env (body : expr) next =
+  match body.e with
+  | Let (pattern, value, rest) -> bind env.s (lower env value) (fun value -> take env pattern value (fun env -> result_of env rest next))
+  | _ -> next (given_of env body)
+
+(* One argument for a pattern. `inside`: where its names stand. *)
+and take_argument env (pattern : pattern) given ~inside body =
+  let s = env.s in
+  match (pattern.p, given) with
+  | PProduct parts, Apart (values, _) when List.length parts = List.length values ->
+      let rec go env = function part :: parts, value :: values -> take_argument env part value ~inside (fun env -> go env (parts, values)) | _ -> body env in
+      atoms s given (function Apart (values, _) -> go env (parts, values) | _ -> assert false)
+  | PAny, Apart _ -> atoms s given (fun _ -> body env)
+  | PAny, Unmade _ -> body env
+  | PName own, Unmade { found; opened; _ } when is_passed env own found inside ->
+      opened (fun source -> body { env with known = (own, { number = fresh s; what = Items source }) :: env.known; read = None })
+  | _ -> bind s (whole_of s given) (fun value -> take env pattern value body)
+
+(* Is the array that `own` stands for only gone through in `e`? Once, if its items would have to be made again. *)
+and is_passed env own found e =
+  let s = env.s in
+  let found = { found with is_still = true } in
+  let known name = if name = own then Some found else known_chain env name in
+  let joined id first rest =
+    match (id, first.ty) with
+    | "Array.sum", ty -> ( match concrete env.vars ty with Con (_, [ item ]) -> Option.fold ~none:false ~some:(fun id -> is_joined s ~known ~in_library:env.library id first rest) (sum_of_items env item) | _ -> false)
+    | _ -> is_copied s id && is_joined s ~known ~in_library:env.library id first rest
+  in
+  match Joined.passes ~joined found own e with Some n -> n <= 1 || found.is_there | None -> false
 
 (* Calls a function that is known, in place if it can stand there. *)
 and applied s f arguments next =
+  let all next = bind_all s (List.map (whole_of s) arguments) next in
   match f with
-  | Value (f, kind) -> bind_all s arguments (fun arguments -> next (C.Apply (f, arguments, kind, place_for_explain ())))
-  | Written (env, { e = Global (id, types); pos; _ }) -> bind_all s arguments (fun arguments -> next (call env pos id (List.map (concrete env.vars) types) arguments))
+  | Value (f, kind) -> all (fun arguments -> next (Made (C.Apply (f, arguments, kind, place_for_explain ()))))
+  (* map(windows(xs, 3), sum): as if x ↦ sum(x) stood there. *)
+  | Written (env, ({ e = Global (id, _); pos; _ } as f)) when List.exists (function Unmade _ -> true | _ -> false) arguments && C.in_library (Hashtbl.find s.program.functions id).at -> (
+      match look f.ty with
+      | Fun (types, result) ->
+          let names = List.mapi (fun i ty -> (Printf.sprintf "argument %d" i, ty)) types in
+          let params = List.map (fun (own, ty) -> ({ p = PName own; pty = ty }, ty)) names in
+          let body = { e = Call (f, List.map (fun (own, ty) -> { e = Local own; ty; pos }) names); ty = result; pos } in
+          applied s (Written (env, { f with e = Lambda (params, body) })) arguments next
+      | _ -> assert false)
+  | Written (env, { e = Global (id, types); pos; _ }) -> all (fun arguments -> next (Made (call env pos id (List.map (concrete env.vars) types) arguments)))
   | Written (env, { e = Lambda (params, body); _ }) when not (Joined.returns body) ->
       let rec go env = function
-        | (pattern, _) :: params, value :: values -> take_argument env pattern value (fun env -> go env (params, values))
-        | _ -> next (lower env body)
+        | (pattern, _) :: params, value :: values -> take_argument env pattern value ~inside:body (fun env -> go env (params, values))
+        | _ -> result_of env body next
       in
       go env (params, arguments)
   | Written (env, ({ e = Lambda (params, body); _ } as f)) ->
       (* It ends at a ?, so it needs a function of its own. What it takes apart, it gets in parts. *)
+      let arguments = List.map (whole_of s) arguments in
       let shapes = List.map2 (fun ((p : pattern), _) value -> match (p.p, value) with PProduct _, C.Object (_, parts, _) -> Some (List.length parts) | _ -> None) params arguments in
       let flat = List.concat (List.map2 (fun shape value -> match (shape, value) with Some _, C.Object (_, parts, _) -> parts | _ -> [ value ]) shapes arguments) in
       let taken = captured_by (Written (env, f)) in
@@ -1369,13 +1452,13 @@ and applied s f arguments next =
           match (params, shapes) with
           | (pattern, _) :: params, Some n :: shapes ->
               let parts = List.filteri (fun i _ -> i < n) own and rest = List.filteri (fun i _ -> i >= n) own in
-              take_argument env pattern (C.Object (false, List.map (fun (v, _) -> C.Var v) parts, mark "tuple")) (fun env -> go env params shapes rest)
+              take_argument env pattern (Apart (List.map (fun (v, _) -> Made (C.Var v)) parts, mark "tuple")) ~inside:body (fun env -> go env params shapes rest)
           | (pattern, _) :: params, None :: shapes -> take env pattern (C.Var (fst (List.hd own))) (fun env -> go env params shapes (List.tl own))
           | _ -> lower env body
         in
         { C.name; params = taken @ own; results = [ kind_of s (concrete env.vars body.ty) ]; body = go { env with name } params shapes own }
       in
-      bind_all s flat (fun flat -> next (called (ask s name make, List.map (fun (v, _) -> C.Var v) taken @ flat)))
+      bind_all s flat (fun flat -> next (Made (called (ask s name make, List.map (fun (v, _) -> C.Var v) taken @ flat))))
   | Written _ -> assert false
 
 (* The variables that a copy needs for what it knows. They have the same names in there. Each once: with `xs ← zs` two names are one variable, and a function that has a
@@ -1405,26 +1488,27 @@ and captured_twice known =
     | Mapped (below, f) | Mapped_by_index (below, f) | Filtered (below, f) | Picked (below, f, _) -> go below @ captured_by f
     | Zipped (a, b) -> go a @ go b
     | Enumerated below -> go below
+    | View (xs, from, count, _) -> var C.Ref xs @ var C.Raw from @ var C.Raw count
   in
   match known.what with Function f -> captured_by f | Items source -> go source
 
 (* The source that `e` describes. Goes on when all that comes before the first item has been worked out. *)
-and source_of env (e : expr) next =
+and source_of ~slices env (e : expr) next =
   let s = env.s in
   let item_type (e : expr) = match concrete env.vars e.ty with Con (_, [ item ]) -> item | _ -> assert false in
   let whole () = bind s (lower env e) (fun xs -> next (Array_of (xs, kind_of s (item_type e)))) in
   let below ?(by_index = false) (xs : expr) next =
-    match Joined.chain xs with
+    match chain_of env xs with
     | Some { leaves_out = true; _ } when by_index -> bind s (lower env xs) (fun array -> next (Array_of (array, kind_of s (item_type xs))))
-    | _ -> source_of env xs next
+    | _ -> source_of ~slices env xs next
   in
   match (e.e, Ranges.ends e) with
   | Local own, _ when items_of env own <> None -> next (Option.get (items_of env own))
-  | _ when Joined.chain e = None -> whole ()
+  | _ when chain_of env e = None -> whole ()
   | _, Some (which, low, high) ->
       bind_all s [ lower env low; lower env high ] (fun ends ->
           bind s (with_place env e.pos (Ranges.count which) (func s (Ranges.count which) []) ends) (fun count -> next (Range (List.hd ends, count))))
-  | Let (pattern, value, rest), _ -> bind s (lower env value) (fun value -> take env pattern value (fun env -> source_of env rest next))
+  | Let (pattern, value, rest), _ -> bind s (lower env value) (fun value -> take env pattern value (fun env -> source_of ~slices env rest next))
   | Call ({ e = Global (id, types); _ }, arguments), _ -> (
       match (id, arguments) with
       | "Array.map", [ xs; f ] -> below xs (fun source -> func_value env f (fun f -> next (Mapped (source, f))))
@@ -1434,8 +1518,29 @@ and source_of env (e : expr) next =
       | "Array.enumerate", [ xs ] -> below ~by_index:true xs (fun source -> next (Enumerated source))
       | "Array.zip", [ xs; ys ] ->
           below ~by_index:true xs (fun a -> below ~by_index:true ys (fun b -> zipped env e.pos types a b (fun () -> next (Zipped (a, b)))))
-      | _ -> assert false)
+      | "Array.slice", [ _; _; _ ] when not slices ->
+          bind_all s (List.map (lower env) arguments) (function
+            | [ xs; from; until ] ->
+                let view () = bind s (C.Op (C.ISub, [ until; from ])) (fun count -> next (View (xs, from, count, kind_of s (item_type e)))) in
+                let at_most a b = C.Op (C.ILessEqual, [ a; b ]) in
+                let fits = both (at_most (C.Int 0L) from) (both (at_most from until) (at_most until (C.Length xs))) in
+                (* slice itself has the words for it. *)
+                let stops = C.Length (call env e.pos "Array.slice" (List.map (concrete env.vars) types) [ xs; from; until ]) in
+                if env.trusted then view () else ignore_then s (C.If (fits, C.Int 0L, stops)) (view ())
+            | _ -> assert false)
+      | "Array.slice", _ -> whole ()
+      | _ -> given_by ~slices env e.pos id (List.map (concrete env.vars) types) arguments next)
   | _ -> whole ()
+
+(* What a function of the library gives whose body says it: Joined.gives. *)
+and given_by ~slices env pos id types arguments next =
+  let s = env.s in
+  let f = Derived.find s.program id types in
+  bind_all s (List.map (lower env) arguments) (fun values ->
+      let rec go env = function (pattern, _) :: params, value :: values -> take env pattern value (fun env -> go env (params, values)) | _ -> source_of ~slices env (Option.get (the_body f)) next in
+      let inner = { env with vars = List.combine f.types types; locals = Names.empty; range = None; known = []; read = None; library = C.in_library f.at; itself = None; stops_as = own_place f; told = false; trusted = Joined.items_never_stop id; finite = false } in
+      let items = go inner (f.params, values) in
+      if requires_when_built f = [] then items else ignore_then s (called (owed s f types, place_in env pos :: values)) items)
 
 (* What zip requires. It asks only for the lengths, so nothing has to be made for that either. *)
 and zipped env pos types a b next =
@@ -1445,7 +1550,7 @@ and zipped env pos types a b next =
   | Array_of (xs, _), Array_of (ys, _) -> ignore_then s (called (owed s f types, [ place_in env pos; xs; ys ])) (next ())
   | _ ->
       let known = List.map2 (fun (p, _) source -> match p.p with PName own -> (own, { number = fresh s; what = Items source }) | _ -> assert false) f.params [ a; b ] in
-      let inner = { env with vars = List.combine f.types types; locals = Names.empty; range = None; known; read = None; library = C.in_library f.at; itself = None; stops_as = own_place f; told = false; finite = false } in
+      let inner = { env with vars = List.combine f.types types; locals = Names.empty; range = None; known; read = None; library = C.in_library f.at; itself = None; stops_as = own_place f; told = false; trusted = false; finite = false } in
       let check (c : condition) rest = ignore_then s (C.If (lower inner c.test, C.Int 0L, broken inner c (place_in env pos))) rest in
       List.fold_right check f.requires (next ())
 
@@ -1481,15 +1586,19 @@ and joined env pos id types arguments =
         | Local own when items_of env own <> None -> all (`Known (List.assoc own env.known) :: done_) rest
         | Local own when by_name own env.known <> None && s.in_place id i -> all (`Known (List.assoc own env.known) :: done_) rest
         | (Lambda _ | Global _) when (match look a.ty with Fun _ -> true | _ -> false) && s.in_place id i -> func_value env a (fun f -> known (Function f))
-        | _ when i = 0 && Joined.chain a <> None && items_can_go env id a (List.tl arguments) -> source_of env a (fun source -> known (Items source))
+        | _ when i = 0 && chain_of env a <> None && items_can_go env id a (List.tl arguments) ->
+            source_of ~slices:(keeps env a (List.tl arguments)) env a (fun source -> known (Items source))
         | _ -> bind s (lower env a) (fun value -> all (`Value value :: done_) rest))
   in
   all [] arguments
 
-and items_can_go env id first rest =
-  let s = env.s in
-  let known own = Option.map (fun source -> { Joined.made with is_still = is_still source; leaves_out = leaves_out source }) (items_of env own) in
-  !joins && Joined.is_joined ~known ~goes:s.goes ~goes_through:s.goes_through s.program.functions id first rest
+and known_chain env own =
+  Option.map (fun source -> { Joined.made with is_still = is_still source; leaves_out = leaves_out source; is_quick = is_quick source; was_cut = was_cut source; is_there = (match source with View _ | Array_of _ -> true | _ -> false) }) (items_of env own)
+
+and chain_of env e = Joined.chain ~gives:env.s.gives ~known:(known_chain env) e
+and is_joined s ~known ~in_library id first rest = Joined.is_joined ~in_library ~gives:s.gives ~known ~goes:s.goes ~goes_through:s.goes_through s.program.functions id first rest
+and items_can_go env id first rest = !joins && is_joined env.s ~known:(known_chain env) ~in_library:env.library id first rest
+and keeps env first rest = match chain_of env first with Some found -> Joined.keeps_from found rest | None -> false
 
 (* The function for these arguments. One that does not call itself stands in the place of its call. *)
 and copy env pos id types arguments =
@@ -1498,15 +1607,22 @@ and copy env pos id types arguments =
   let vars = List.combine f.types types in
   let body = Option.get (the_body f) in
   let stops_as = if in_name_of_caller id then Some (place_in env pos) else own_place f in
-  let calls_itself = Joined.count_of (fun e -> match e.e with Global (other, _) -> other = id | _ -> false) body > 0 in
   let given = List.combine f.params arguments in
   let known = List.filter_map (function (({ p = PName own; _ }, _), `Known known) -> Some (own, known) | _ -> None) given in
   let plain = List.filter_map (function param, `Value value -> Some (param, value) | _ -> None) given in
-  let inside name values =
-    let rec go env = function (pattern, _) :: params, value :: values -> take env pattern value (fun env -> go env (params, values)) | _ -> looped env f body in
-    go { s; vars; locals = Names.empty; range = None; known; read = None; name; stops_as; told = in_name_of_caller id; finite = stays_finite id; library = C.in_library f.at; itself = None } (List.map fst plain, values)
+  let inside ?(first = fun _ rest -> rest) name values =
+    let rec go env = function (pattern, _) :: params, value :: values -> take env pattern value (fun env -> go env (params, values)) | _ -> first env (looped env f body) in
+    go { s; vars; locals = Names.empty; range = None; known; read = None; name; stops_as; told = in_name_of_caller id; trusted = Joined.items_never_stop id; finite = stays_finite id; library = C.in_library f.at; itself = None } (List.map fst plain, values)
   in
-  if not (calls_itself || Joined.returns body) then inside env.name (List.map snd plain)
+  if not (has_own_name f) then (
+    let values = List.map snd plain in
+    let asks = requires_when_built f in
+    if asks = [] then inside env.name values
+    else if known = [] then ignore_then s (called (owed s f types, place_in env pos :: values)) (inside env.name values)
+    else
+      let at = place_in env pos in
+      let check (c : condition) env rest = ignore_then s (C.If (lower env c.test, C.Int 0L, broken env c at)) rest in
+      inside env.name values ~first:(fun env rest -> List.fold_right (fun c rest -> check c env rest) asks rest))
   else
     let name = String.concat " " ((named id types ^ ", joined") :: List.map (function `Known { number; _ } -> Printf.sprintf "#%d" number | `Value _ -> "_") arguments) in
     let place = match stops_as with Some (C.Var v) -> [ (v, C.Raw) ] | _ -> [] in
@@ -1625,7 +1741,7 @@ let finish s body =
 
 let start (program : program) =
   let program = built_program program in
-  { program; deep = Hashtbl.create 8; asked_by = C.nowhere.pos; from = None; made = Hashtbl.create 64; waiting = Queue.create (); next = 0; layouts = Hashtbl.create 64; goes_through = Ranges.goes_through program.functions; goes = Joined.goes program.functions; in_place = Joined.calls_in_one_place program.functions; hides = program.hides }
+  { program; deep = Hashtbl.create 8; asked_by = C.nowhere.pos; from = None; made = Hashtbl.create 64; waiting = Queue.create (); next = 0; layouts = Hashtbl.create 64; goes_through = Ranges.goes_through program.functions; goes = Joined.goes program.functions; gives = Joined.gives program.functions; in_place = Joined.calls_in_one_place program.functions; hides = program.hides }
 
 let main s (f : func) =
   (* `main() → Result Unit e` never fails: any type will do. *)
@@ -1692,7 +1808,7 @@ type tests = { state : state; functions : C.func list; tests : test list }
 (* The same words as in the evaluator. *)
 let all_tests program =
   let s = start program in
-  let env name = { s; vars = []; locals = Names.empty; range = None; known = []; read = None; told = false; finite = false; name; stops_as = None; library = false; itself = None } in
+  let env name = { s; vars = []; locals = Names.empty; range = None; known = []; read = None; told = false; trusted = false; finite = false; name; stops_as = None; library = false; itself = None } in
   let fail pieces = runtime ("testFail", [ join pieces ]) in
   let nothing = C.Int 0L in
   let rec statements env = function

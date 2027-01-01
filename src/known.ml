@@ -309,7 +309,7 @@ let rec go t env e =
 and bind t env v a b =
   match a with
   | Let (w, x, y) -> Let (w, x, bind t env v y b)
-  (* What stands behind it is never reached, and would get copies by a kind that is not true. *)
+  (* What stands behind it is never reached, and would get copies by a kind that is not true. No test needs this line: a parameter has the kind that the original gives it. *)
   | _ when Table.mem t.valueless v -> t.changed <- true; a
   | Var _ | Int _ -> go t { env with put = M.add v a env.put } b
   | _ ->
@@ -371,9 +371,10 @@ and has_put_together t = function Leaf _ -> false | Ignored one -> has_put_toget
 and copy_of t old trees =
   note t old;
   let leaves = ref [] and together = ref [] in
-  let rec again named = function
+  (* `kind`: what the original says of this parameter. The place that a stop names travels as a number, though it is a text. *)
+  let rec again ?kind named = function
     | Leaf e ->
-        let kind = kind_of t e in
+        let kind = match kind with Some kind -> kind | None -> kind_of t e in
         let v = fresh t kind in
         named v;
         leaves := (v, kind) :: !leaves;
@@ -392,7 +393,7 @@ and copy_of t old trees =
     if not (match code es with Closure _ -> es = [] | _ -> List.for_all is_free es) then Table.replace t.put_together v ();
     Var v
   in
-  let given = List.map2 (fun (v, _) one -> again (told_like v) one) old.params trees in
+  let given = List.map2 (fun (v, kind) one -> again ~kind (told_like v) one) old.params trees in
   let name = copy_name old.name (t.cases.fresh ()) in
   let copy = { name; of_ = old; leaves = List.rev !leaves; together = !together; raw = old.body; body = old.body; whole = false; users = [] } in
   t.give_results name old.results;

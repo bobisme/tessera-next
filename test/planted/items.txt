@@ -25,8 +25,8 @@ lib/prelude.tes
 
 == a sum that is too large is some number
 lib/prelude.tes
---     if -2147483648 ≤ all < 2147483648 then all × 4294967296 + I64.bitAnd(low, 4294967295) else stop("the sum does not fit into 64 bits")
-++     if -2147483648 ≤ all < 2147483648 then all × 4294967296 + I64.bitAnd(low, 4294967295) else 0
+--   if -2147483648 ≤ all < 2147483648 then all × 4294967296 + I64.bitAnd(low, 4294967295) else stop("the sum does not fit into 64 bits")
+++   if -2147483648 ≤ all < 2147483648 then all × 4294967296 + I64.bitAnd(low, 4294967295) else 0
 
 == in place, the first item stays as it is
 src/lower.ml

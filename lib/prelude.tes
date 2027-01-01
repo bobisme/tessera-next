@@ -857,13 +857,25 @@ F64.sumItemsFrom(xs: Array a, f: (I64, a) → F64, i: I64, total: F64) → F64 �
 I64.sumItems(xs: Array a, f: (I64, a) → I64) → I64 ← I64.sumItemsFrom(xs, f, 0, 0, 0)
 
 I64.sumItemsFrom(xs: Array a, f: (I64, a) → I64, i: I64, high: I64, low: I64) → I64 ←
-  if i = length(xs) then
-    all ← high + I64.shiftRight(low, 32)
-    if -2147483648 ≤ all < 2147483648 then all × 4294967296 + I64.bitAnd(low, 4294967295) else stop("the sum does not fit into 64 bits")
+  if i = length(xs) then I64.sumOfHalves(high, low)
   else
     n ← f(i, Array.at(xs, i))
     upper ← I64.shiftRight(n, 32)
     I64.sumItemsFrom(xs, f, i + 1, high + (if n < 0 then upper - 4294967296 else upper), low + I64.bitAnd(n, 4294967295))
+
+I64.sumOfHalves(high: I64, low: I64) → I64 ←
+  all ← high + I64.shiftRight(low, 32)
+  if -2147483648 ≤ all < 2147483648 then all × 4294967296 + I64.bitAnd(low, 4294967295) else stop("the sum does not fit into 64 bits")
+
+# The same without the index, so that items can be left out.
+I64.sumEach(xs: Array I64) → I64 ← I64.sumEachFrom(xs, 0, 0, 0)
+
+I64.sumEachFrom(xs: Array I64, i: I64, high: I64, low: I64) → I64 ←
+  if i = length(xs) then I64.sumOfHalves(high, low)
+  else
+    n ← Array.at(xs, i)
+    upper ← I64.shiftRight(n, 32)
+    I64.sumEachFrom(xs, i + 1, high + (if n < 0 then upper - 4294967296 else upper), low + I64.bitAnd(n, 4294967295))
 
 ## f of each item, for an f that gives a Result. Stops at the first error.
 pub Array.tryMap(xs: Array a, f: a → Result b e) → Result (Array b) e ← Array.tryMapFrom(xs, f, 0, Array.withRoom(length(xs)))
@@ -922,7 +934,7 @@ pub Array.any(xs: Array a, holds: a → Bool) → Bool ← Array.anyFrom(xs, hol
 # any([1, 2], x ↦ x > 1) ⇒ true
 
 Array.anyFrom(xs: Array a, holds: a → Bool, i: I64) → Bool ←
-  i < length(xs) ∧ (holds(xs[i]) ∨ Array.anyFrom(xs, holds, i + 1))
+  if i = length(xs) then false else if holds(xs[i]) then true else Array.anyFrom(xs, holds, i + 1)
 
 ## Is there an equal item? The same as item ∈ xs.
 pub Array.contains(xs: Array a, item: a) → Bool
@@ -1279,11 +1291,8 @@ pub Array.zip(xs: Array a, ys: Array b) → Array (a, b)
 # zip([1, 2], ["a", "b"]) ⇒ [(1, "a"), (2, "b")]
 
 ## Each item with the next one.
-pub Array.pairs(xs: Array a) → Array (a, a) ← Array.pairsFrom(xs, 1, Array.withRoom(length(xs)))
+pub Array.pairs(xs: Array a) → Array (a, a) ← map(1..<length(xs), i ↦ (Array.at(xs, i - 1), Array.at(xs, i)))
 # pairs([1]) ⇒ []
-
-Array.pairsFrom(xs: Array a, i: I64, out: Array (a, a)) → Array (a, a) ←
-  if i < length(xs) then Array.pairsFrom(xs, i + 1, push(out, (xs[i - 1], xs[i]))) else out
 
 # Stands behind the message if the lengths differ. By one: probably zip(xs, drop(xs, 1)).
 Array.zipAdvice(xs: Array a, ys: Array b) → String ←
@@ -1316,24 +1325,16 @@ Array.chunkByFrom(xs: Array a, key: a → k, current: k, start: I64, i: I64, out
 ## Pieces of this width, the last one with what is left.
 pub Array.chunks(xs: Array a, width: I64) → Array (Array a)
   requires 1 ≤ width
-  ← Array.chunksFrom(xs, width, 0, [])
+  ← map(0..<(length(xs) - 1) // width + 1, n ↦
+    start ← n × width
+    slice(xs, start, if width < length(xs) - start then start + width else length(xs)))
 # chunks([1, 2, 3], 2) ⇒ [[1, 2], [3]]
-
-Array.chunksFrom(xs: Array a, width: I64, start: I64, out: Array (Array a)) → Array (Array a) ←
-  if start = length(xs) then out
-  else
-    end ← if width < length(xs) - start then start + width else length(xs)
-    Array.chunksFrom(xs, width, end, push(out, slice(xs, start, end)))
 
 ## All pieces of this width, one for each place where they start.
 pub Array.windows(xs: Array a, width: I64) → Array (Array a)
   requires 1 ≤ width
-  ← Array.windowsFrom(xs, width, 0, [])
+  ← map(0..<length(xs) - width + 1, start ↦ slice(xs, start, start + width))
 # windows([1, 2, 3], 2) ⇒ [[1, 2], [2, 3]]
-
-Array.windowsFrom(xs: Array a, width: I64, start: I64, out: Array (Array a)) → Array (Array a) ←
-  if start > length(xs) - width then out
-  else Array.windowsFrom(xs, width, start + 1, push(out, slice(xs, start, start + width)))
 
 ## The array with f of the item at this place. Stops if there is no such place, like xs[i].
 pub Array.update(xs: Array a, i: I64, f: a → a) → Array a
@@ -1405,44 +1406,31 @@ Edge.place(edge: Edge a, i: I64, offset: I64, size: I64) → I64 ←
 
 ## A value for each item, from it and those at these offsets; -1 is the one before.
 pub Array.stencil(xs: Array a, offsets: Array I64, edge: Edge a, f: (a, Array a) → b) → Array b ←
-  Array.stencilFrom(xs, offsets, edge, f, 0, Array.withRoom(length(xs)))
+  map(enumerate(xs), ((i, x)) ↦ f(x, filterMap(offsets, offset ↦ Array.near(xs, edge, i, offset))))
 # stencil([1, 5, 3], [-1, 1], Edge.Skip, (x, near) ↦ all(near, n ↦ n < x)) ⇒ [false, true, false]
 
-Array.stencilFrom(xs: Array a, offsets: Array I64, edge: Edge a, f: (a, Array a) → b, i: I64, out: Array b) → Array b ←
-  if i = length(xs) then out
-  else Array.stencilFrom(xs, offsets, edge, f, i + 1, push(out, f(Array.at(xs, i), Array.near(xs, offsets, edge, i, 0, Array.withRoom(length(offsets))))))
+# The item that is `offset` away from place i, or what stands beyond the edge.
+Array.near(xs: Array a, edge: Edge a, i: I64, offset: I64) → Option a ←
+  place ← Edge.place(edge, i, offset, length(xs))
+  if place ≥ 0 then Some(Array.at(xs, place)) else Edge.beyond(edge)
 
-Array.near(xs: Array a, offsets: Array I64, edge: Edge a, i: I64, k: I64, out: Array a) → Array a ←
-  if k = length(offsets) then out
-  else
-    place ← Edge.place(edge, i, Array.at(offsets, k), length(xs))
-    if place ≥ 0 then Array.near(xs, offsets, edge, i, k + 1, push(out, Array.at(xs, place)))
-    else Array.near(xs, offsets, edge, i, k + 1, Edge.beyond(edge, out))
-
-Edge.beyond(edge: Edge a, out: Array a) → Array a ← match edge
-  Constant(x) → push(out, x)
-  _ → out
+Edge.beyond(edge: Edge a) → Option a ← match edge
+  Constant(x) → Some(x)
+  _ → None
 
 ## The same for a grid, with offsets for the row and the column: (-1, 0) is the one above.
 pub Array.gridStencil(grid: Array (Array a), offsets: Array (I64, I64), edge: Edge a, f: (a, Array a) → b) → Array (Array b)
   requires all(grid, row ↦ length(row) = length(grid[0]))
-  ← map(enumerate(grid), ((r, row)) ↦ Array.gridStencilFrom(grid, row, offsets, edge, f, r, 0, Array.withRoom(length(row))))
+  ← map(enumerate(grid), ((r, row)) ↦
+    # The rows of its neighbors are the same for the whole row.
+    places ← map(offsets, ((down, right)) ↦ (Edge.place(edge, r, down, length(grid)), right))
+    map(enumerate(row), ((c, x)) ↦ f(x, filterMap(places, ((i, right)) ↦ Array.gridNear(grid, edge, i, c, right)))))
 # gridStencil([[1, 2], [3, 4]], [(-1, 0), (0, 1)], Edge.Constant(0), (x, near) ↦ x + sum(near)) ⇒ [[3, 2], [8, 6]]
 
-Array.gridStencilFrom(grid: Array (Array a), row: Array a, offsets: Array (I64, I64), edge: Edge a, f: (a, Array a) → b, r: I64, c: I64, out: Array b) → Array b ←
-  if c = length(row) then out
-  else
-    near ← Array.gridNear(grid, length(row), offsets, edge, r, c, 0, Array.withRoom(length(offsets)))
-    Array.gridStencilFrom(grid, row, offsets, edge, f, r, c + 1, push(out, f(Array.at(row, c), near)))
-
-Array.gridNear(grid: Array (Array a), width: I64, offsets: Array (I64, I64), edge: Edge a, r: I64, c: I64, k: I64, out: Array a) → Array a ←
-  if k = length(offsets) then out
-  else
-    (down, right) ← Array.at(offsets, k)
-    i ← Edge.place(edge, r, down, length(grid))
-    j ← Edge.place(edge, c, right, width)
-    if i ≥ 0 ∧ j ≥ 0 then Array.gridNear(grid, width, offsets, edge, r, c, k + 1, push(out, Array.at(Array.at(grid, i), j)))
-    else Array.gridNear(grid, width, offsets, edge, r, c, k + 1, Edge.beyond(edge, out))
+# The item in row i that is `right` away from column c. A row of -1 is beyond the edge.
+Array.gridNear(grid: Array (Array a), edge: Edge a, i: I64, c: I64, right: I64) → Option a ←
+  j ← if i < 0 then -1 else Edge.place(edge, c, right, length(Array.at(grid, i)))
+  if j ≥ 0 then Some(Array.at(Array.at(grid, i), j)) else Edge.beyond(edge)
 
 ## Every item with its row and its column. The rows may have different lengths.
 pub Array.cells(grid: Array (Array a)) → Array ((I64[0..], I64[0..]), a) ←

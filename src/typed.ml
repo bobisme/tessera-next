@@ -345,7 +345,7 @@ let of_library functions id = match Hashtbl.find_opt functions id with Some (f :
    Any other function of the library hands them its own name, `in gcd: `, since nobody told it a line. *)
 let in_name_of_caller = function
   | ".stop" | ".impossible" | ".failed" | "I64.quotient" | "I64.remainder" | "I64.floorDiv" | "I64.modulo" | "I64.abs" | "F64.truncate" | "F64.floor" | "F64.ceiling"
-  | "F64.round" | "Array.sum" | "F64.sumOf" | "F64.sumFrom" | "F64.sumItems" | "F64.sumItemsFrom" | "I64.sumItems" | "I64.sumItemsFrom" | "date.Date.addDays"
+  | "F64.round" | "Array.sum" | "F64.sumOf" | "F64.sumFrom" | "F64.sumItems" | "F64.sumItemsFrom" | "I64.sumItems" | "I64.sumItemsFrom" | "I64.sumEach" | "I64.sumEachFrom" | "I64.sumOfHalves" | "date.Date.addDays"
   | "I64.sumOfRange" | "Array.product" | "Array.productOf" | "I64.productOf" | "I64.noProduct" | "Array.range" | "Array.through" | "Array.numbers"
   | "I64.countBelow" | "I64.countThrough" | "F64.exp" | "F64.pow" | "I64.pow" -> true
   | _ -> false

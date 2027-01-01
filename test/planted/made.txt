@@ -265,3 +265,29 @@ src/flat.ml
 src/flat.ml
 --     List.iter whole t.returned)
 ++     ignore t.returned)
+
+== an item that is an array is always made
+src/lower.ml
+--   match Joined.passes ~joined found own e with Some n -> n <= 1 || found.is_there | None -> false
+++   match Joined.passes ~joined found own e with Some n -> n < 0 && found.is_there | None -> false
+
+== a loop reads a slice out of the array that it changes in place
+src/joined.ml
+-- let keeps_from found rest = found.has_slices && List.exists names_objects rest
+++ let keeps_from found rest = found.has_slices && List.exists names_objects rest && 1 > 2
+
+== only a name can hold the array of a slice, and no record around it
+src/joined.ml
+-- | _ -> ( match e.e with Local _ -> true |
+++ | Con (name, _) when name <> "Array" -> false
+++ | _ -> ( match e.e with Local _ -> true |
+
+== nor a function that the program has only as a value
+src/joined.ml
+-- | Call _ -> true | _ -> List.exists names_objects (children e))
+++ | _ -> List.exists names_objects (children e))
+
+== an array for each item is made again each time that somebody looks at it
+src/joined.ml
+-- else (is_quick && goes_through id) || (goes id).all
+++ else ((is_quick || true) && goes_through id) || (goes id).all

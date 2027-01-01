@@ -27,5 +27,5 @@ lib/prelude.tes
 
 == pairs leaves out the last pair
 lib/prelude.tes
---   if i < length(xs) then Array.pairsFrom(xs, i + 1, push(out, (xs[i - 1], xs[i]))) else out
-++   if i < length(xs) - 1 then Array.pairsFrom(xs, i + 1, push(out, (xs[i - 1], xs[i]))) else out
+-- map(1..<length(xs), i ↦ (Array.at(xs, i - 1),
+++ map(1..<length(xs) - 1, i ↦ (Array.at(xs, i - 1),

@@ -44,10 +44,10 @@
        1  text in the entry
 
 == rows
-   17732  new in all
-  586373  bytes
-   10178  dup
-   15583  drop
+   17729  new in all
+  586301  bytes
+   10175  dup
+   15580  drop
     4098  taken apart
        0  arrays copied
      820  arrays that moved to grow
@@ -74,7 +74,6 @@
        4  text in the show
        3  Array_exchange in Dict.change
        3  DictEntry in Dict.change
-       3  tuple in Array.tryMapFrom, joined
        3  tuple in csv.placed
        2  array in Dict.change
        2  array in Dict.slotsFor
@@ -90,6 +89,58 @@
        1  csv.Reader in csv.reader
        1  object in Stream.unfold, a lambda
        1  text in main
+       1  text in the entry
+
+== windows
+      98  new in all
+    7715  bytes
+      50  dup
+      42  drop
+      20  taken apart
+      10  arrays copied
+       0  arrays that moved to grow
+      30  array in Array.mapFrom, joined
+      30  items in Array.mapFrom, joined
+      20  tuple in Array.mapFrom, joined
+       5  text in main
+       4  array in main
+       4  items in main
+       1  array in Array.chunks
+       1  array in numbers
+       1  items in Array.chunks
+       1  items in numbers
+       1  text in the entry
+
+== held
+     199  new in all
+   47161  bytes
+     102  dup
+      88  drop
+      20  taken apart
+      50  arrays copied
+       2  arrays that moved to grow
+      20  Array_exchange in Array.update
+      20  array in fields
+      20  items in fields
+      10  array in Array.mapFrom, joined
+      10  array in Array.pairs
+      10  array in given
+      10  array in rows
+      10  array in slices
+      10  items in Array.mapFrom, joined
+      10  items in Array.pairs
+      10  items in given
+      10  items in rows
+      10  items in slices
+      10  tuple in Array.mapFrom, joined
+       7  text in main
+       5  array in main
+       4  array in numbers
+       4  items in numbers
+       3  items in Array.partitionFrom, joined
+       3  items in main
+       1  array in Array.flatten
+       1  items in Array.foldFrom, joined
        1  text in the entry
 
 == birds

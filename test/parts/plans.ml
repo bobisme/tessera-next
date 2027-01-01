@@ -663,6 +663,17 @@ let cases_in_cases () =
       check "cases in cases travel as words" ~got:(string_of_bool (nested shapes.of_params (nested shapes.of_results 0) > 4)) ~wanted:"true";
       check "the plan of cases in cases" ~got:(match Plan_check.faults ~shapes plan with [] -> "" | first :: _ -> first) ~wanted:""
 
+(* The place that a stop names travels as a number, also through the copy of a function that gets a lambda. Only loops that are not joined have one that hands it on. *)
+let place_in_a_copy () =
+  match mistakes "place.tes" "main(input: String) → String ←\n  xs ← [1, length(input)]\n  f\"{sum(xs × [2, 3])}\"\n" with
+  | Error found -> check "a place in a copy" ~got:found ~wanted:"a good program"
+  | Ok program ->
+      Lower.joins := false;
+      let { Lower.code; last } = Fun.protect ~finally:(fun () -> Lower.joins := true) (fun () -> Lower.run_lowered program) in
+      let next = ref last and shapes = Planned.no_shapes () in
+      let plan = Memory.placed ~shapes code (fun () -> incr next; !next) in
+      check "a place in a copy" ~got:(match Plan_check.faults ~shapes plan with [] -> "" | first :: _ -> first) ~wanted:""
+
 (* A value that is a pair of one type on one way and of another one on the other, and here somebody reads both. The compiler makes no such code today: who reads the state of a stream is
    a function of its own. Then nothing may travel as words, so `Flat` leaves all as it is. *)
 let two_types () =
@@ -682,4 +693,4 @@ let two_types () =
   unchanged "as many words, of another kind" (f (Object (false, [ Var 5; Int 2L ], nowhere)) [| true; false |]);
   unchanged "more words" (f (Object (false, [ Var 5; Int 2L; Int 3L ], nowhere)) [| true; false; false |])
 
-let () = part __FILE__ ~side:"small ones" (fun () -> two_types (); on_one_way (); if planted <> None || not everything then small (); in_compiler (); holds (); values (); parts (); ways (); functions (); zeros (); cases_in_cases (); known_behind_a_value (); known_behind_a_read (); tables (); skipped (); reasons (); twice (); layouts (); marked (); runtime_table ())
+let () = part __FILE__ ~side:"small ones" (fun () -> two_types (); on_one_way (); if planted <> None || not everything then small (); in_compiler (); holds (); values (); parts (); ways (); functions (); zeros (); cases_in_cases (); place_in_a_copy (); known_behind_a_value (); known_behind_a_read (); tables (); skipped (); reasons (); twice (); layouts (); marked (); runtime_table ())

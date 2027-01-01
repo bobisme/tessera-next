@@ -31,9 +31,9 @@ src/typed.ml
 == chunks of width 0 are allowed
 lib/prelude.tes
 --   requires 1 ≤ width
---   ← Array.chunksFrom(xs, width, 0, [])
+--   ← map(0..<(length(xs) - 1) // width + 1, n ↦
 ++   requires 0 ≤ width
-++   ← Array.chunksFrom(xs, width, 0, [])
+++   ← map(0..<(length(xs) - 1) // width + 1, n ↦
 
 == the size of a value costs no steps while compiling
 src/promises.ml

@@ -4,9 +4,32 @@
 
 **The rule.** An array made by a range, `map`, `[]`, `filter`, `filterMap`, `enumerate`, `zip` or arithmetic, and handed straight to a function of the library that goes
 through all of it once from its beginning and reads each item once, is not made: each item goes on at once. If nothing can stop while its items are made (a range, `enumerate`, `zip`, fields),
-the function may also end early, as `any` and `find` do.
+the function may also end early, as `any` and `find` do. An item that such a source leaves out is skipped by a loop that ends early too (`filter` with a function that only reads).
 
-Made all the same if an item can stop, since they read it twice: `partition`, `distinct`, `product`, `minBy`, `max`. And always, since they cut the array: `take`, `takeWhile`.
+Made all the same if an item can stop, since they read it twice: `partition`, `distinct`, `product`, `minBy`, `max`. And always, since they cut the array: `take`, `takeWhile`; but what they give is a view, and that need not be an object.
+
+**The same for items** (2026-12-31, bn-ihc0). `windows`, `chunks`, `pairs`, `stencil` and `gridStencil` are written in the library as what they are, a `map` over places:
+
+    windows(xs, width) ← map(0..<length(xs) - width + 1, start ↦ slice(xs, start, start + width))
+    stencil(xs, offsets, edge, f) ← map(enumerate(xs), ((i, x)) ↦ f(x, filterMap(offsets, offset ↦ Array.near(xs, edge, i, offset))))
+
+So they need no names in the compiler, but two rules:
+
+- **A function of the library whose body is such an expression counts as that expression** (`Joined.gives`), if its items cannot stop. What it requires is asked in front of the first one.
+- **An item that is an array is not made if the function at the call only reads it** (`Joined.passes`): its length, `near[i]`, or straight into one that goes through it. Once on each way
+  through that function, or more often if the items lie in an array already, as those of a window do. In the same way a tuple in a tuple is taken apart before it is made.
+
+Both only where nothing can stop while the items are made, so each stop comes in the same order as with arrays, with the same words. That `slice` in `windows` cannot stop is said by a list
+of functions of the library, `Joined.never_stops` and `items_never_stop`; the compiler does not find it out. In a program, `map(0..<n, i ↦ slice(xs, i, i + 8))` still makes its slices, and `sum(slice(xs, a, b))` makes none.
+
+**What is not made keeps what it is read from**, until the last item. `fold(take(all, 3), all, (out, p) ↦ update(out, 5, x ↦ x + p))` changes `all` in place if the three items are an array of
+their own. Read out of `all`, they keep it, and each such loop copied all of it (found in the review of bn-ihc0). So a slice is made if a later argument names an object, whatever its type
+(`Joined.keeps_from`): `b ← all`, a record with the array in it and a row of it all hold the same one, and a slice for a loop costs little. Nothing else is made because of that. The review
+found that out too: without `map(0..<1000000, i ↦ i × state.step)` as a chain, a loop over a state needed 8 MB for its numbers. A function that reads from the array itself, as in
+`map([0, 1, 2], i ↦ all[i])`, keeps it as it did since bn-1b5: bn-ixi0.
+
+And what costs something to make (an array, a tuple from a function of the library) is not worked out twice: functions that look at an item more than once, such as `partition`, get a chain only if
+its functions read and no more (`is_quick`).
 
 "Straight" means as an argument or with `→`. An array with a name is made. That is what `allocates none` can promise later.
 
@@ -48,8 +71,10 @@ Instructions for each item, 200,000 items: before, now, and a loop by hand with 
 A second reader measured the same way and got 7.2 % fewer instructions for the checker and 4.0 % less size, but only 2.7 % less work to build it, not 8 %. A function of 500 lines
 written in a `map` takes 1,102 instead of 695 M instructions to build.
 
-The two of bn-1b5 keep most of their cost. Histogram, with `update` written as `set`: 121 → 94 for each item, since `set` makes an `Option`. Stencil, as `map(windows(…), …)`:
-381 → 331, since an array for each window stays, and that is no array in between: it is an item. `join(map(…))` still makes its array of texts.
+`join(map(…))` still makes its array of texts.
+
+Items that are arrays or tuples (bn-ihc0), M cycles of the programs in `test/cycles/wide`, before, now, and Rust: `average` 2,181 → 557 (32), `distance` 465 → 274 (45), `life` 581 → 349 (94).
+Programs here with none of these functions keep their speed and the work of their builds; that of `life` and `distance` needs 22 and 10 % more, for the loops that are written out.
 
 ## How
 
@@ -64,7 +89,7 @@ Which functions may read a source is found from their bodies, not from a list:
 - **goes through all of it once:** a loop `if i = length(xs) then … else …` that reads `xs[i]` and calls itself with `i + 1` on every way; or a function that hands `xs` to such a one.
 
 Of the functions of bn-1b5, `mapFold`, `table` and `cells` fit by themselves, the last one through `enumerate(grid)`: an array that is not made may be handed on inside of the
-library. Not `update` (one item), `splitWhen`, `allPairs`, `partitionPoint`, `stencil` and `gridStencil` (they read an item more than once), `zipWith` (it has a `requires`).
+library. Not `update` (one item), `splitWhen`, `allPairs`, `partitionPoint`, and the array of `stencil` and `gridStencil` (they read an item more than once).
 
 Sources are a short list: the names in the rule. `filter` and `filterMap` leave an item out by going on with `i + 1`, so they need a function that uses `i` for nothing else.
 A `?` in a later argument, or a function that has come as an argument (it might print), keeps the array if its items can stop.

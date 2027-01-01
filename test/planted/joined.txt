@@ -10,8 +10,8 @@ src/lower.ml
 
 == a loop that uses its index gets a source that leaves items out
 src/joined.ml
--- i_only_reads = count_of (is_local i) next = 1 + calls && count_of (is_local i) last = 0 }
-++ i_only_reads = true }
+-- i_only_reads = count_of (is_local i) next = 1 + calls && count_of (is_local i) last = 0;
+++ i_only_reads = true;
 
 == a ? in a later argument does not matter
 src/joined.ml
@@ -25,15 +25,13 @@ src/joined.ml
 
 == map with a division counts as one that cannot stop
 src/joined.ml
--- let is_still_function (e : expr) = match e.e with Lambda (_, body) -> only_reads body | _ -> false
-++ let is_still_function (e : expr) = match e.e with Lambda _ -> true | _ -> false
+-- and is_still_function (e : expr) = match e.e with Lambda (_, body) -> is_calm body |
+++ and is_still_function (e : expr) = match e.e with Lambda (_, body) -> is_calm body || true |
 
 == an item is worked out only where it is used
 src/lower.ml
---   | PAny, C.Object (_, values, _) -> bind_all env.s values (fun _ -> body env)
---   | _ -> bind env.s value (fun value -> take env pattern value body)
+--   | PAny, Unmade _ -> body env
 ++   | PAny, _ -> body env
-++   | _ -> bind env.s value (fun value -> take env pattern value body)
 
 == zip does not ask whether both are equally long
 src/lower.ml
@@ -75,3 +73,38 @@ src/lower.ml
 src/lower.ml
 -- if List.mem_assoc v all then all else (v, kind) :: all) [] taken)
 ++ if false && List.mem_assoc v all then all else (v, kind) :: all) [] taken)
+
+== a view begins at the first item of its array
+src/lower.ml
+--   | View (xs, from, _, kind) -> next (Made (C.Item (xs, C.Op (C.IAdd, [ from; i ]), kind)))
+++   | View (xs, _, _, kind) -> next (Made (C.Item (xs, i, kind)))
+
+== a slice that is not made does not look whether it is in the array
+src/lower.ml
+--                 if env.trusted then view () else
+++                 if env.trusted || stops <> C.Int 0L then view () else
+
+== the neighbors that are left out count for their length
+src/joined.ml
+-- when is_local own one -> if found.leaves_out then raise Needed else 0
+++ when is_local own one -> 0
+
+== and for their places
+src/joined.ml
+-- when is_local own one -> if found.leaves_out then raise Needed else 1 + go i
+++ when is_local own one -> 1 + go i
+
+== windows cannot stop, whatever they are given
+src/joined.ml
+-- let never_stops = function "Array.length"
+++ let never_stops = function "Array.windows" | "Array.length"
+
+== what a function of the library asks is forgotten where it stands in the place of its call
+src/lower.ml
+--       inside env.name values ~first:(fun env rest -> List.fold_right (fun c rest -> check c env rest) asks rest))
+++       inside env.name values ~first:(fun env rest -> ignore (List.fold_right (fun c rest -> check c env rest) asks rest); rest))
+
+== a loop that ends early goes to its end
+src/joined.ml
+-- to_the_end = ends = [] }
+++ to_the_end = ends = [] || true }
