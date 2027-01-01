@@ -1,12 +1,13 @@
-(* Random small programs in Core, run as they are and as Memory.placed plans them. A small program knows its right answer, so this sees what no checker of plans can: a test that was
+(* Random small programs in Core, run as they are and as Memory.placed plans them, with what In_loops makes of that plan. A small program knows its right answer, so this sees what no checker of plans can: a test that was
    decided wrongly, arms that were swapped, code at a wrong place. Compared are what is printed, how it ends, and in the plan that each object is given back exactly once and
    that nobody looks at one that is gone, or at a word of a case that is not there. ./check plans passes SEED COUNT; with `native` in place of `passes` the machine code runs too, which
    judges the interpreter below. It goes by what clif.ml and the runtime do.
 
-   Not in them: function values, constants that are worked out once, F64, loops and functions that call themselves, and jumps out of a value. A fault is shown as small as it gets;
+   Not in them: function values, constants that are worked out once, F64, loops inside of `f`, and jumps out of a value. A fault is shown as small as it gets;
    with SHOW=1 in front also what stood in front of Flat, and the plan.
 
-   A program has up to three small functions and `f`, which may call them. The entry makes the arguments of `f` from up to three digits, so there are 3, 9 or 27 inputs, and prints the result. *)
+   A program has up to three small functions and `f`, which may call them. The entry makes the arguments of `f` from up to three digits, so there are 3, 9 or 27 inputs, and prints the result.
+   In half of them a loop calls `f` twice with the same arguments and prints both results, so what is small comes into the place of its call there. *)
 
 open Tessera
 open Core
@@ -409,9 +410,16 @@ let rec show ty =
       shows := (ty, { name; params = [ (x, kind_of ty) ]; results = [ Raw ]; body }) :: !shows;
       name
 
+(* Twice the same: who changes what others still have, or keeps what is his, shows in the second round. *)
+let rounds (f : drawn) =
+  let left = fresh () and own = List.map (fun ty -> (fresh (), ty)) f.parameters in
+  let name = !named ^ "rounds" and given = List.map (fun (v, _) -> Var v) own in
+  let round = bind (call f.func.name given) (fun v -> then_ (call (show f.gives) [ Var v ]) (call name (Op (ISub, [ Var left; int 1 ]) :: given))) in
+  { name; params = (left, Raw) :: List.map (fun (v, ty) -> (v, kind_of ty)) own; results = [ Raw ]; body = If (is (Var left) 0, int 0, round) }
+
 (* Makes the arguments of `f` from the digits of the number of words that the program is started with, calls it, and shows what comes. Gives also which digits it uses. *)
 let entry_for (f : drawn) =
-  let used = Array.make 3 false in
+  let used = Array.make 3 false and loop = ref [] in
   let digit n k = bind (Op (IQuotient, [ Var n; int k ])) (fun d -> Op (IRemainder, [ Var d; int 3 ])) in
   let body =
     bind (Length (Runtime ("cli_args", [], nowhere))) @@ fun n ->
@@ -441,12 +449,16 @@ let entry_for (f : drawn) =
           let shown (v, ty) = call (show ty) [ Var v ] in
           (* Who is shown behind the call has two holders in it. *)
           let also = List.filter (fun _ -> chance 2) done_ in
-          bind (call f.func.name (List.map (fun (v, _) -> Var v) done_)) (fun v -> List.fold_right (fun one rest -> then_ (shown one) rest) ((v, f.gives) :: also) (int 0))
+          let given = List.map (fun (v, _) -> Var v) done_ and behind first = List.fold_right (fun one rest -> then_ (shown one) rest) (first @ also) (int 0) in
+          if chance 2 then bind (call f.func.name given) (fun v -> behind [ (v, f.gives) ])
+          else (
+            loop := [ rounds f ];
+            then_ (call (List.hd !loop).name (int 2 :: given)) (behind []))
       | ty :: rest -> bind (given at ty) (fun v -> arguments (at + 1) ((v, ty) :: done_) rest)
     in
     arguments 0 [] f.parameters
   in
-  ({ name = entry; params = []; results = [ Raw ]; body }, used)
+  ({ name = entry; params = []; results = [ Raw ]; body } :: !loop, used)
 
 (* `inputs`: with how many words it is to be started. Those that only differ in a digit that nobody uses are left out. *)
 type program = { functions : func list; last : int; inputs : int list }
@@ -458,7 +470,7 @@ let draw ?(first = 0) ?named:(name = "") () =
   any_function "f" ~size:40 ~depth:5;
   let main, used = entry_for (List.hd !functions) in
   let is_new n = (used.(0) || n mod 3 = 0) && (used.(1) || n / 3 mod 3 = 0) && (used.(2) || n / 9 = 0) in
-  { functions = (main :: List.map (fun f -> f.func) !functions) @ List.map snd !shows; last = !last; inputs = List.filter is_new (List.init most_inputs Fun.id) }
+  { functions = (main @ List.map (fun f -> f.func) !functions) @ List.map snd !shows; last = !last; inputs = List.filter is_new (List.init most_inputs Fun.id) }
 
 (* ---- 2. what a program does ---- *)
 
@@ -505,9 +517,11 @@ let ready ?kinds functions last =
 let fits kind word = match word with N 0L -> kind <> Ref | N _ | Free _ -> kind = Raw | O _ -> kind <> Raw | Several _ -> false
 let words_of = function Several words -> words | word -> [ word ]
 
-(* No function calls itself, so each variable has one value at a time. *)
+(* No function calls itself but for the next round of a loop, where nobody needs the values of the last one. So each variable has one value at a time. *)
+let most_calls = 10_000
+
 let run { by_name; values; kinds } input =
-  let out = Buffer.create 64 and alive = ref 0 in
+  let out = Buffer.create 64 and alive = ref 0 and calls = ref 0 in
   let counts = kinds <> None in
   let kinds = Option.value kinds ~default:[||] in
   let block ?(fixed = false) sort words = if not fixed then incr alive; { sort; words; holders = 1; fixed; is_gone = false } in
@@ -573,6 +587,9 @@ let run { by_name; values; kinds } input =
     | Return a -> raise (Returned (go a))
     | Call (name, es, _) ->
         let f = Hashtbl.find by_name name in
+        incr calls;
+        (* One that got smaller can have lost the test that ends its loop. *)
+        if !calls > most_calls then wrong "it does not end";
         put_all (List.map fst f.params) (List.map go es);
         let word = try go f.body with Returned word -> word in
         let words = words_of word in
@@ -669,12 +686,18 @@ let run { by_name; values; kinds } input =
 let shown { printed; stopped } = Printf.sprintf "%S%s" printed (match stopped with Some why -> ", then the stop " ^ why | None -> "")
 let program_text functions = String.concat "" (List.map print (List.filter (fun (f : func) -> not (String.starts_with ~prefix:"show" f.name)) functions))
 
-type planned = { plan : func list; kinds : kind Table.t; before : func list (* in front of Flat *); largest : int (* variable *) }
+type planned = { plan : func list; kinds : kind Table.t; before : func list (* in front of Flat *); alone : func list (* without In_loops *); doubts : string list (* what the checker of plans says of `plan` and not of `alone` *); largest : int (* variable *) }
 
 let planned { functions; last; _ } =
   let next = ref last and before = ref [] in
-  let marked, kinds, _ = Memory.placed ~before:(fun functions -> before := functions) functions (fun () -> incr next; !next) in
-  { plan = List.map (fun (f : func) -> { f with body = without_marks f.body }) marked; kinds; before = !before; largest = !next }
+  let shapes = Planned.no_shapes () and fresh () = incr next; !next in
+  let marked, kinds, modes = Memory.placed ~shapes ~before:(fun functions -> before := functions) functions fresh in
+  let alone = List.map (fun (f : func) -> { f with body = without_marks f.body }) marked in
+  let plan = In_loops.program fresh ~shapes (alone, kinds) in
+  (* Now and then one asks whether a case is 2 where the type has no such case. The checker refuses that, and the compiler writes no such thing. *)
+  let faults functions = Plan_check.faults ~shapes (functions, kinds, modes) in
+  let doubts = if plan == alone then [] else match faults plan with [] -> [] | all -> if faults alone = [] then all else [] in
+  { plan; doubts; kinds; before = !before; alone; largest = !next }
 
 (* What differs, and in which passes: None if nothing does. *)
 let fault { functions; inputs; _ } made =
@@ -686,11 +709,16 @@ let fault { functions; inputs; _ } made =
     match (wanted input, got input) with
     | Ok wanted, Ok got when wanted = got -> None
     | wanted, got ->
-        let between = answers made.before input in
-        let where = if Result.is_error wanted then "the program itself is no right one" else if between <> wanted then "in front of Flat" else "from Flat on" in
+        let is_right ?kinds functions = answers ?kinds functions input = wanted in
+        let where =
+          if Result.is_error wanted then "the program itself is no right one"
+          else if not (is_right made.before) then "in front of Flat"
+          else if not (is_right ~kinds:made.kinds made.alone) then "from Flat on"
+          else "in In_loops"
+        in
         Some (Printf.sprintf "%s, with %d words:\n  wanted: %s\n  got:    %s" where input (shown wanted) (shown got))
   in
-  List.find_map differs inputs
+  match made.doubts with doubt :: _ -> Some ("the checker of plans, with functions in loops: " ^ doubt) | [] -> List.find_map differs inputs
 
 let why_not program = match planned program with made -> fault program made | exception e -> Some ("the compiler ends with " ^ Printexc.to_string e)
 

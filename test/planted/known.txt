@@ -106,7 +106,7 @@ src/known.ml
 
 == a test that passed counts for a compiler that is set in another way
 src/unchanged.ml
--- Sys.getenv_opt "TESSERA_CHECK", !Flat.on, !Known.on, !Plan_check.on)
+-- Sys.getenv_opt "TESSERA_CHECK", !Flat.on, !Known.on, !In_loops.on, !Plan_check.on)
 ++ Sys.getenv_opt "TESSERA_CHECK", !Flat.on, !Plan_check.on)
 
 == known functions: a name for what never comes has the kind of a number

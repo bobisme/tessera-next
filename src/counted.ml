@@ -71,7 +71,7 @@ type built = { target : string; numbers : string; counting : Clif.counting; prog
 let build ?told ?(by_line = false) (program : Typed.program) =
   let counting = Clif.counting ?around:(Option.map (fun (told : Core.told) -> told.around) told) ~by_line (is_library program) in
   Core.told := told;
-  let code = Fun.protect ~finally:(fun () -> Core.told := None) (fun () -> Clif.program ~counting (Lower.run program)) in
+  let code = Fun.protect ~finally:(fun () -> Core.told := None) (fun () -> Clif.program ~counting (In_loops.without (fun () -> Lower.run program))) in
   let folder = Leftovers.folder "made" in
   let target = Filename.concat folder "program" and numbers = Filename.concat folder "counts" in
   link code target;

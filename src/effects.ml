@@ -244,26 +244,6 @@ let has_none id =
   else if is_json own then Some (own ^ " is called wherever JSON is made or read, so it has no effects")
   else None
 
-(* A number for each function; those that call each other, also through others, have the same (Tarjan's algorithm). *)
-let groups functions =
-  let calls = Hashtbl.create 64 and index = Hashtbl.create 64 and group = Hashtbl.create 64 in
-  List.iter (fun (id, called) -> Hashtbl.replace calls id called) functions;
-  let waiting = ref [] in
-  (* The first function of all that it reaches and that are still waiting. *)
-  let rec visit id =
-    match Hashtbl.find_opt index id with
-    | Some n -> if Hashtbl.mem group id then max_int else n
-    | None ->
-        let n = Hashtbl.length index in
-        Hashtbl.replace index id n;
-        waiting := id :: !waiting;
-        let low = List.fold_left (fun low other -> if Hashtbl.mem calls other then min low (visit other) else low) n (Hashtbl.find calls id) in
-        let rec take = function other :: rest -> Hashtbl.replace group other n; if other = id then waiting := rest else take rest | [] -> () in
-        if low = n then (take !waiting; max_int) else low
-  in
-  List.iter (fun (id, _) -> ignore (visit id)) functions;
-  group
-
 (* Does somebody call this function that a value holds? None: here; Some id: this function gets it, and may hand it on. `given`: what that one does with those that it gets. *)
 let calls_it given who =
   let seen = Hashtbl.create 8 in
@@ -375,7 +355,7 @@ let check_effects (library : (string, T.func) Hashtbl.t) summaries =
   (* Not if it calls another one that says it: then its own signature has to. But of functions that call each other, none has it only because of the others. *)
   let hints =
     lazy
-      (let group = if unused = [] then Hashtbl.create 1 else groups (List.map (fun (id, (_, _, mentioned)) -> (id, List.map fst mentioned)) own) in
+      (let group = if unused = [] then Hashtbl.create 1 else Circles.groups (List.map (fun (id, (_, _, mentioned)) -> (id, List.map fst mentioned)) own) in
        let needed = Hashtbl.create 16 in
        let is_with_it id other = match Hashtbl.find_opt group other with Some n -> n = Hashtbl.find group id | None -> false in
        let note (id, (_, _, mentioned)) = List.iter (fun (other, _) -> if not (is_with_it id other) then List.iter (fun one -> Hashtbl.replace needed (Hashtbl.find group id, one) ()) (real_of other)) mentioned in

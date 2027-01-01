@@ -208,7 +208,7 @@ let function_keys functions =
 
 (* Everything behind the code: the compiler, the object writer, the runtime, the linker, the checking mode for memory, whether somebody looks at the memory plan, and what is switched off in the ways from Core to the machine
    code. Lower.joins changes Core itself, so the keys of the functions say that. *)
-let setup () = digest (Build.compiler (), Build.setup (), Sys.getenv_opt "TESSERA_CHECK", !Flat.on, !Known.on, !Plan_check.on)
+let setup () = digest (Build.compiler (), Build.setup (), Sys.getenv_opt "TESSERA_CHECK", !Flat.on, !Known.on, !In_loops.on, !Plan_check.on)
 
 (* `setup`: as above. *)
 let keys ~setup functions works : key list =

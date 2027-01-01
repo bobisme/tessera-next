@@ -1,0 +1,113 @@
+== the names in what comes into a loop are those of the function: twice the same one
+src/in_loops.ml
+--     let n = t.fresh () in
+--     Option.iter (Table.replace t.kinds n) (Table.find_opt t.kinds v);
+++     let n = if v > 0 then v else t.fresh () in
+++     Option.iter (Table.replace t.kinds n) (Table.find_opt t.kinds v);
+
+== a new name has no kind
+src/in_loops.ml
+--     Option.iter (Table.replace t.kinds n) (Table.find_opt t.kinds v);
+++     ignore (Table.find_opt t.kinds v);
+
+== a function that somebody else calls is gone
+src/in_loops.ml
+-- let is_gone name = uses t name = 0 &&
+++ let is_gone name = uses t name <= 1 &&
+
+== a function that stands in a loop stays, though nobody calls it
+src/in_loops.ml
+-- let is_gone name = uses t name = 0 &&
+++ let is_gone name = uses t name < 0 &&
+
+== one that is a value counts as called by nobody
+src/in_loops.ml
+--     | Closure (name, es, _) -> seldom := name :: !seldom; List.iter inside es; false
+++     | Closure (_, es, _) -> List.iter inside es; false
+
+== nor is a value in a constant seen
+src/in_loops.ml
+-- let rec constant = function Function name -> seldom := name :: !seldom |
+++ let rec constant = function Function _ -> () |
+
+== an arm that always stops because of what came into it stays as it was, with a call of what is gone
+src/in_loops.ml
+-- else Call (name, es, pos)), false)
+++ else Call (name, es, pos)), Hashtbl.mem loop.taken name)
+
+== what only a stop needs comes into the loop
+src/in_loops.ml
+--     if ends then seldom_since before;
+++     if ends && last then seldom_since before;
+
+== a loop around another one gets functions too
+src/in_loops.ml
+-- known.is_loop && not (in_circle known || has_loop known)) all in
+++ known.is_loop && not (in_circle known || (known.size < 0 && has_loop known))) all in
+
+== a loop that waits for itself in the middle gets functions
+src/in_loops.ml
+-- is_loop = !goes_on && not !waits;
+++ is_loop = !goes_on && (!goes_on || not !waits);
+
+== nor is it seen that a loop comes back to itself through others
+src/in_loops.ml
+-- known.is_loop && not (in_circle known || has_loop known)) all in
+++ known.is_loop && not ((known.size < 0 && in_circle known) || has_loop known)) all in
+
+== nor through a function value
+src/in_loops.ml
+--     | Apply _ | Runtime (("task_enter" | "task_all"), _, _) -> calls_values := true;
+++     | Apply _ | Runtime (("task_enter" | "task_all"), _, _) -> calls_values := !calls_values;
+
+== what the words of a stop call is gone
+src/in_loops.ml
+--         List.iter inside (below e);
+--         seldom_since before;
+++         List.iter inside (below e);
+++         if last then seldom_since before;
+
+== the program grows without an end
+src/in_loops.ml
+-- && all <= loop.room && more <= t.room_left then (
+++ && all <= loop.room then (
+
+== a loop grows without an end
+src/in_loops.ml
+-- && all <= loop.room && more <= t.room_left then (
+++ && more <= t.room_left then (
+
+== a function is counted without what stands in it already
+src/in_loops.ml
+-- let all = places * whole loop name in
+++ let all = places * (if places > 0 then known.size else whole loop name) in
+
+== the largest ones come first
+src/in_loops.ml
+-- let ((_, i, name) as first) = Queue.min_elt !queue in
+++ let ((_, i, name) as first) = Queue.max_elt !queue in
+
+== what a function says of its words is forgotten when it stands in the place of its call
+src/in_loops.ml
+-- | Call (name, _, _) when Hashtbl.mem loop.taken name && not (Hashtbl.mem t.shapes.of_many first) ->
+++ | Call (name, _, _) when Hashtbl.mem loop.taken name && Hashtbl.mem t.shapes.of_many first ->
+
+== nor what it says of the words in it
+src/in_loops.ml
+--             Option.iter (Hashtbl.replace t.shapes.of_many (List.hd names)) (Hashtbl.find_opt t.shapes.of_many (List.hd vs));
+++             ignore (Hashtbl.find_opt t.shapes.of_many (List.hd vs));
+
+== the arguments are worked out from the right
+src/in_loops.ml
+-- arguments M.empty (List.combine f.params es)
+++ arguments M.empty (List.rev (List.combine f.params es))
+
+== the plan with functions in its loops is not looked at
+src/planned.ml
+-- (if !Plan_check.on && filled != functions then
+++ (if !Plan_check.on && filled == functions then
+
+== a function that calls itself in the middle is no loop in the one around it
+src/in_loops.ml
+-- let answer = known.calls_itself || in_circle known
+++ let answer = known.is_loop || in_circle known

@@ -16,5 +16,5 @@ val promises : (string, promise option Lazy.t) Hashtbl.t Lazy.t
 type plan := Core.func list * Core.kind Core.Table.t * (string, bool array) Hashtbl.t
 
 (* The first fault of each function. The last part of a plan: which parameters a function says it takes over. `shapes`: what Flat says of cases that travel as their words. *)
-val faults : ?shapes:Core.shapes -> plan -> string list
-val check : ?shapes:Core.shapes -> plan -> unit
+val faults : ?shapes:Core.shapes -> ?asked:(Core.func -> bool) -> plan -> string list
+val check : ?shapes:Core.shapes -> ?asked:(Core.func -> bool) -> plan -> unit

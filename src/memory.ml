@@ -1192,14 +1192,6 @@ let placed ?keep ?before ?shapes functions fresh =
   let functions = List.map one functions in
   (functions, t.kinds, t.modes)
 
-let program functions fresh =
-  let functions, kinds, _ = placed functions fresh in
-  (functions, kinds)
-
 (* A program before the counting of references. `last`: its largest variable. The rest of the way to the machine code sees nothing else. This stands here and not in
    lower.ml: what test/results.ml keeps for such a program hangs on this file, and not on that one. *)
 type lowered = { code : func list; last : int }
-
-let counted { code; last } =
-  let last = ref last in
-  program code (fun () -> incr last; !last)

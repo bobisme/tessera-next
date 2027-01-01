@@ -3,16 +3,29 @@
 open Tessera
 open Harness
 
-(* Those of the library in one program, each `main` a function of it: 30 programs cost 550 M. Their functions get the number of their case, and the lines count from where it begins. *)
-let of_library () =
+(* These lists are one program, each `main` a function of it: 68 programs cost 1,200 M. Their functions get the number of their case, and the lines count from where it begins. Not those with a
+   type, or with a function that is handed on by its name, and those that do not stop or are refused. The other lists are about what the compiler makes of one small program, so each of these stays alone. *)
+let functions_of code =
+  List.filter_map (fun line -> if Str.string_match (Str.regexp "\\([a-zA-Z]+\\)(") line 0 then Some (Str.matched_group 1 line) else None) (String.split_on_char '\n' code)
+
+let has what text = match Str.search_forward (Str.regexp what) text 0 with _ -> true | exception Not_found -> false
+
+let in_one (file, (_, program, wanted)) =
+  List.mem file [ "all.txt"; "asserts.txt"; "decimals.txt"; "exp_and_sin.txt"; "library.txt" ]
+  && String.starts_with ~prefix:"stopped: " wanted
+  && (not (has "^type " program))
+  (* f"…" is a text. *)
+  && not (List.exists (fun name -> has ("\\b" ^ name ^ "\\b[^(\"]") program) (functions_of program))
+
+let of_all_lists () = List.partition in_one (List.concat_map (fun file -> List.map (fun case -> (Filename.basename file, case)) (read_list file)) (files "stops" ".txt"))
+
+let together cases =
   let numbered i code =
-    let name line = if Str.string_match (Str.regexp "\\([a-zA-Z]+\\)(") line 0 then Some (Str.matched_group 1 line) else None in
     List.fold_left
       (fun code name -> Str.global_replace (Str.regexp ("\\b" ^ name ^ "(")) (Printf.sprintf "%s%d(" name i) code)
       code
-      (List.filter_map name (String.split_on_char '\n' code))
+      (functions_of code)
   in
-  let cases = read_list "stops/library.txt" in
   let lines text = List.length (String.split_on_char '\n' text) in
   let _, pieces =
     List.fold_left
@@ -34,15 +47,16 @@ let of_library () =
   let chooses = [ "main(input: String) → String ←"; "  nothing ← slice(input, length(input), length(input))"; "  match input" ] @ arms @ [ "    _ → \"none\"" ] in
   let program = String.concat "\n" (List.map (fun (_, code, _) -> code) pieces @ chooses) ^ "\n" in
   match mistakes "p.tes" program with
-  | Error found -> check "stops of the library" ~got:(found ^ "\n" ^ program) ~wanted:"a good program"
+  | Error found -> check "stops in one program" ~got:(found ^ "\n" ^ program) ~wanted:"a good program"
   | Ok checked ->
       let inputs = List.mapi (fun i _ -> string_of_int i) pieces in
       let compare how outcomes = List.iter2 (fun (name, _, wanted) (o : Eval.outcome) -> check ("stops: " ^ name ^ how) ~got:(if o.code = 101 && o.out = "" then String.trim o.err else show o) ~wanted) pieces outcomes in
       main_in_evaluator checked inputs (compare ", evaluator");
-      native "the library" checked main inputs (compare ", native")
+      native "stops in one program" checked main inputs (compare ", native")
 
 let stops () =
-  of_library ();
+  let simple, others = of_all_lists () in
+  together (List.map snd simple);
   List.iter
     (fun (name, program, wanted) ->
       match mistakes "p.tes" program with
@@ -59,6 +73,6 @@ let stops () =
           if joined <> None then (
             let apart program = Lower.joins := false; Fun.protect ~finally:(fun () -> Lower.joins := true) (fun () -> Lower.run_lowered program) in
             native (name ^ ", not joined") program ("not joined", apart) [ "" ] (compare ", not joined" evaluated)))
-    (List.concat_map (fun file -> if Filename.basename file = "library.txt" then [] else read_list file) (files "stops" ".txt"))
+    (List.map snd others)
 
 let () = part __FILE__ stops

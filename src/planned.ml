@@ -10,17 +10,25 @@ let approved ~before ~shapes ((marked, kinds, modes) as plan) =
   Plan_check.check ~shapes plan;
   (List.map (fun (f : Core.func) -> { f with body = Core.without_marks f.body }) marked, kinds, modes)
 
-let placed ?keep functions fresh =
+let placed ?keep ?(shapes = no_shapes ()) functions fresh =
   if not !Plan_check.on then Memory.placed ?keep functions fresh
   else
-    let shapes = no_shapes () in
     let before = ref [] in
     let plan = Memory.placed ?keep ~before:(fun functions -> before := functions) ~shapes functions fresh in
     approved ~before:!before ~shapes plan
 
+(* In_loops makes other functions out of some of this plan. So these are looked at too: what came into a loop has to fit in there. *)
+let with_loops_filled fresh ~shapes (functions, kinds, modes) =
+  let filled = In_loops.program fresh ~shapes (functions, kinds) in
+  (if !Plan_check.on && filled != functions then
+     let before = Hashtbl.create 256 in
+     List.iter (fun (f : Core.func) -> Hashtbl.replace before f.name f) functions;
+     Plan_check.check ~shapes ~asked:(fun (f : Core.func) -> Hashtbl.find before f.name != f) (filled, kinds, modes));
+  filled
+
 let counted ({ code; last } : Memory.lowered) =
-  if !Plan_check.on then
-    let next = ref last in
-    let functions, kinds, _ = placed code (fun () -> incr next; !next) in
-    (functions, kinds)
-  else Memory.counted { code; last }
+  let next = ref last in
+  let fresh () = incr next; !next in
+  let shapes = no_shapes () in
+  let ((_, kinds, _) as plan) = placed ~shapes code fresh in
+  (with_loops_filled fresh ~shapes plan, kinds)

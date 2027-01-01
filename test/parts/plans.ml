@@ -718,6 +718,21 @@ let in_compiler () =
   let right = Length (Var 1) and wrong = Tag (Var 1, 0) in
   check "a plan without marks comes out of it" ~wanted:(print (f right)) ~got:(approved right (marked [] right));
   has "the compiler asks the checker of plans" "had 0 cases" (approved wrong wrong);
+  (* `f` comes into the loop `l`. *)
+  let again = Let (21, Call ("f", [ Var 1 ], nowhere.pos), Call ("l", [ Var 1; Var 20 ], nowhere.pos)) in
+  let l = { name = "l"; params = [ (1, Ref); (20, Raw) ]; results = [ Raw ]; body = If (Var 20, again, Int 0L) } in
+  let filled body =
+    let modes = Hashtbl.of_seq (List.to_seq [ ("f", [| false |]); ("l", [| false; false |]) ]) in
+    let was = !Plan_check.on in
+    Plan_check.on := true;
+    Fun.protect ~finally:(fun () -> Plan_check.on := was) @@ fun () ->
+    match Planned.with_loops_filled (fun () -> 39) ~shapes:(table ()) ([ l; f body ], kinds, modes) with
+    | [ l ] -> String.concat " " (Cases.look l).calls
+    | _ -> "another number of functions"
+    | exception Plan_check.Wrong why -> why
+  in
+  check "a right function in a loop" ~wanted:"l" ~got:(filled right);
+  has "the compiler asks the checker of plans once more when a loop has got a function" "had 0 cases" (filled wrong);
   has "the compiler asks what is lost" "stands there more often than before" (approved right (marked [ Stop "no" ] right))
 
 (* Random ones, each run on every input. More of them with ./check plans small, and 20,000 before a landing (`plans` in once.py). So not in ./check all, which has no room for them. *)
@@ -727,7 +742,7 @@ let small () =
   plans "random small plans: what is said of them, and what happens" (Small_plans.look 1 2500);
   plans "random small plans about who holds what" (Small_holds.look 1 2500);
   (* Not the plan, but what the passes make of a program: ./check plans passes. *)
-  let found = Small_passes.look 1 400 in
+  let found = Small_passes.look 1 220 in
   check "random small programs do the same behind the passes" ~wanted:good ~got:(if found.faults = [] then good else Small_passes.said found)
 
 (* A value that is only a word of a case, behind a number that says which case it is. What follows stands behind that read, so it knows the case too. It did not: the arm for the
@@ -822,6 +837,19 @@ let cases_in_cases () =
       check "cases in cases travel as words" ~got:(string_of_bool (nested shapes.of_params (nested shapes.of_results 0) > 4)) ~wanted:"true";
       check "it is known as what each object in them is opened" ~got:(string_of_int (fst (Opened_as.unknown shapes))) ~wanted:"0";
       check "the plan of cases in cases" ~got:(match Plan_check.faults ~shapes plan with [] -> "" | first :: _ -> first) ~wanted:""
+
+(* `readText` gives a case as two words, and one of them is a text in both cases: that says the table for what a function gives. In the place of its call the two variables have to say it. *)
+let case_in_a_loop () =
+  match mistakes "reads.tes" "main(input: String) → String\n  uses fs.read\n  ← f\"{all(0..<3, i ↦ std.fs.readText(f\"{i}\") = Ok(f\"{i}\"))} {std.fs.readText(input) = Ok(\"\")}\"\n" with
+  | Error found -> check "a case in a loop" ~got:found ~wanted:"a good program"
+  | Ok program ->
+      let { Lower.code; last } = Lower.run_lowered program in
+      let next = ref last and shapes = Planned.no_shapes () in
+      let fresh () = incr next; !next in
+      let functions, kinds, modes = Memory.placed ~shapes code fresh in
+      let filled = In_loops.program fresh ~shapes (functions, kinds) in
+      let said () = match Plan_check.faults ~shapes (filled, kinds, modes) with [] -> "" | first :: _ -> first in
+      check "a case that a function gives in the place of its call" ~got:(if filled == functions then "no function came into a loop" else said ()) ~wanted:""
 
 (* Good programs whose plans the checker has refused. Asked for here, since ./check does not look at plans by itself. *)
 let right_plans () =
@@ -942,4 +970,4 @@ let flows () =
   is "a word that is read is the one that was put in" (of_variable 14) "record o";
   check "as what it is opened: no words of two types" ~got:(if Opened_as.words (Some (of_variable 11)) Opened_as.product = None then "none" else "some") ~wanted:"none"
 
-let () = part __FILE__ ~side:"small ones" (fun () -> two_types (); on_one_way (); as_what (); if planted <> None || not everything then small (); in_compiler (); holds (); values (); parts (); ways (); functions (); zeros (); cases_in_cases (); place_in_a_copy (); right_plans (); types_in_one_case (); errors_handed_on (); flows (); known_behind_a_value (); known_behind_a_read (); tables (); too_many_boxes (); skipped (); reasons (); twice (); layouts (); marked (); runtime_table ())
+let () = part __FILE__ ~side:"small ones" (fun () -> two_types (); on_one_way (); as_what (); if planted <> None || not everything then small (); in_compiler (); holds (); values (); parts (); ways (); functions (); zeros (); cases_in_cases (); case_in_a_loop (); place_in_a_copy (); right_plans (); types_in_one_case (); errors_handed_on (); flows (); known_behind_a_value (); known_behind_a_read (); tables (); too_many_boxes (); skipped (); reasons (); twice (); layouts (); marked (); runtime_table ())

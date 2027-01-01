@@ -1353,7 +1353,8 @@ let signature t { func; given; gives; _ } =
   said_right t "its results" func.results gives
 
 (* What is wrong, the first fault of each function. `modes`: which parameters each function says it takes over. *)
-let faults ?(shapes = { of_params = Hashtbl.create 1; of_results = Hashtbl.create 1; of_many = Hashtbl.create 1 }) (functions, kinds, (modes : (string, bool array) Hashtbl.t)) =
+(* `asked`: which of them it looks at. It has to know the others too, since these call them. *)
+let faults ?(shapes = { of_params = Hashtbl.create 1; of_results = Hashtbl.create 1; of_many = Hashtbl.create 1 }) ?(asked = fun _ -> true) (functions, kinds, (modes : (string, bool array) Hashtbl.t)) =
   let known = Hashtbl.create (List.length functions) in
   let all = List.map (fun (func : func) -> 
         let said table = Option.value ~default:[] (Hashtbl.find_opt table func.name) in
@@ -1363,11 +1364,11 @@ let faults ?(shapes = { of_params = Hashtbl.create 1; of_results = Hashtbl.creat
   let t =
     { functions = known; kinds; self; values = [||]; set_in = [||]; now = 0; words_of = Table.create 64; left_out = Table.create 8; labels = Table.create 8; unknown = 0; gives = []; of_many = shapes.of_many; cases = Table.create 16; count_of_cases = 0; named = [||]; cases_of_objects = Hashtbl.create 8; things = Array.make 32 nothing; count = 0; question = 0 }
   in
-  let wrong look = List.filter_map (fun func -> match look t func with () -> None | exception Wrong why -> Some why) all in
+  let wrong look = List.filter_map (fun one -> if not (asked one.func) then None else match look t one with () -> None | exception Wrong why -> Some why) all in
   match wrong signature with [] -> wrong one | found -> found
 
-let check ?shapes plan =
-  match faults ?shapes plan with
+let check ?shapes ?asked plan =
+  match faults ?shapes ?asked plan with
   | [] -> ()
   | first :: others ->
       let more = if others = [] then "" else Printf.sprintf "\n  and %d more functions with such a fault" (List.length others) in

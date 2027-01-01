@@ -76,6 +76,11 @@ let look what (lowered : unit -> Lower.lowered) =
         add "plans" 1;
         add "functions" (List.length functions);
         List.iter (fault "%s%s: %s" what how) (Plan_check.faults ~shapes plan);
+        let _, kinds, modes = plan in
+        let filled = In_loops.program (fun () -> incr next; !next) ~shapes (functions, kinds) in
+        if filled != functions then (
+          add "with functions in loops" 1;
+          List.iter (fault "%s%s, functions in loops: %s" what how) (Plan_check.faults ~shapes (filled, kinds, modes)));
         let unknown, known = Opened_as.unknown shapes in
         add "unknown" unknown;
         add "known" known;
@@ -219,5 +224,5 @@ let () =
   let unknown = number "unknown" and all = number "unknown" + number "known" in
   Printf.printf "table of shapes: %d objects, %d of them unknown\n" all unknown;
   if (not !one_way_with_marks) && all > 10_000 && unknown * 1000 > all then fault "of %d objects of %d in the table of shapes it does not say as what they are opened" unknown all;
-  Printf.printf "plans: %d programs, %d plans, %d functions; %d faults, in %.0f seconds\n" (number "programs") (number "plans") (number "functions") (bad ()) (Unix.gettimeofday () -. start);
+  Printf.printf "plans: %d programs, %d plans, %d of them with functions in loops, %d functions; %d faults, in %.0f seconds\n" (number "programs") (number "plans") (number "with functions in loops") (number "functions") (bad ()) (Unix.gettimeofday () -. start);
   if bad () > 0 || number "plans" = 0 then exit 1
