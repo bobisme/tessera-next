@@ -20,8 +20,10 @@ src/memory.ml
 
 == known case: another name behind reads that go away
 src/memory.ml
---         | Let (w, x, y) -> Option.map (fun e -> Let (w, x, e)) (unfold y)
-++         | Let (w, x, y) when false -> Option.map (fun e -> Let (w, x, e)) (unfold y)
+--         | Let (w, (Part (Var own, _, layout) as x), y) when not layout.always -> Option.map (fun e -> Let (w, x, e)) (unfold (M.add (code own tag) (Int64.of_int layout.case) is) y)
+--         | Let (w, x, y) -> Option.map (fun e -> Let (w, x, e)) (unfold is y)
+++         | Let (w, (Part (Var own, _, layout) as x), y) when false && not layout.always -> Option.map (fun e -> Let (w, x, e)) (unfold (M.add (code own tag) (Int64.of_int layout.case) is) y)
+++         | Let (w, x, y) when false -> Option.map (fun e -> Let (w, x, e)) (unfold is y)
 
 == known case: whoever knows the case still reads a word of another one
 src/memory.ml
@@ -57,3 +59,13 @@ src/memory.ml
 src/memory.ml
 --   | Sure (vs, a) -> let a, gives = reached t a in (Sure (vs, a), gives)
 ++   | Sure (vs, a) -> let a, gives = reached t a in if gives then (Sure (vs, a), true) else (a, false)
+
+== known case: what follows a value that is only a word of a case does not know the case
+src/memory.ml
+-- ~default:w) whole) n is | None -> is in
+++ ~default:w) whole) n M.empty |> (fun _ -> is) | None -> is in
+
+== known case: what follows a value that is read from a case does not know the case
+src/memory.ml
+-- unfold (M.add (code own tag) (Int64.of_int layout.case) is) y)
+++ unfold (M.add (code own tag) (Int64.of_int layout.case) M.empty |> fun _ -> is) y)

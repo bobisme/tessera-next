@@ -4,29 +4,29 @@
 
 Line: 54.0 G
 
-In all: 54.42 G
+In all: 54.41 G
 
 | Part | Millions of instructions |
 |---|---:|
-| good | 13029 |
-| command | 4415 |
+| good | 13031 |
+| command | 4381 |
 | compiler | 3072 |
 | stops | 2594 |
 | planted | 2228 |
 | programs that the command starts | 2040 |
 | comparing | 2030 |
-| refused | 1617 |
+| refused | 1618 |
 | own_names | 1592 |
 | other_programs | 1452 |
 | linkcheck | 1248 |
 | promising | 1145 |
-| tasks | 1114 |
+| tasks | 1142 |
 | site | 1027 |
 | outside | 1012 |
 | hinted | 933 |
 | foldiff | 857 |
 | several_files | 838 |
-| brackets | 803 |
+| brackets | 795 |
 | kept_tests | 789 |
 | checker | 761 |
 | endless | 745 |
@@ -35,7 +35,7 @@ In all: 54.42 G
 | sales | 576 |
 | tstat | 568 |
 | markdown | 516 |
-| copies | 479 |
+| copies | 480 |
 | tickets | 458 |
 | showing | 448 |
 | query | 433 |
@@ -44,7 +44,7 @@ In all: 54.42 G
 | machine_code | 317 |
 | smaller_values | 248 |
 | money | 239 |
-| numbers | 214 |
+| numbers | 215 |
 | guide | 210 |
 | using_packages | 201 |
 | fixes | 161 |
@@ -55,12 +55,12 @@ In all: 54.42 G
 | library again | 142 |
 | library_shown | 123 |
 | dice | 122 |
-| plans | 103 |
+| plans | 105 |
 | broken_promises | 102 |
 | clock | 96 |
 | before the tests | 95 |
 | hash_tables | 95 |
-| birds | 86 |
+| birds | 85 |
 | collect | 78 |
 | kept_answers | 75 |
 | repairs | 57 |

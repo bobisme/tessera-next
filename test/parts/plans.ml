@@ -587,6 +587,70 @@ let small () =
   let found = Small_passes.look 1 400 in
   check "random small programs do the same behind the passes" ~wanted:good ~got:(if found.faults = [] then good else Small_passes.said found)
 
+(* A value that is only a word of a case, behind a number that says which case it is. What follows stands behind that read, so it knows the case too. It did not: the arm for the
+   other case stayed, and its array was taken out of the object in front of the test for it (bn-2jjf, bn-10sk: two sizes of the same). From ./check plans passes 900379. *)
+let known_behind_a_value () =
+  let objects = of_size 2 in
+  let word case = Part (Var 1, 1, { size = 2; refs = [| false; true |]; always = false; case }) in
+  let case_is v n yes no = Let (v, Tag (Var 1, 2), If (Op (IEqual, [ Var v; Int n ]), yes, no)) in
+  let made es = Object (false, es, nowhere) and items n = Array ([ n; Int 7L ], 0, nowhere) in
+  let f other =
+    { name = "f"; params = [ (1, Ref) ]; results = [ Raw ];
+      body =
+        Let (20, case_is 30 0L (Int 0L) (Stop "another case"),
+          If (Op (IEqual, [ Var 20; Int 0L ]),
+            Let (2, If (Int 1L, Let (3, word 0, Let (4, Part (Var 3, 1, objects), Var 4)), Stop "never"),
+              Block (0,
+                case_is 31 1L (Let (5, word 1, Let (6, Part (Var 5, 1, other), Let (7, Runtime ("Array_put", [ Var 6; Int 0L; Int 2L ], nowhere), Jump 0)))) (Stop "first"),
+                case_is 32 1L (Let (8, word 1, Let (9, Part (Var 8, 1, other), Let (22, Length (Var 9), Stop "second")))) (Stop "third"))),
+            Stop "never")) }
+  in
+  let main other_object =
+    { name = entry; params = []; results = [ Raw ];
+      body =
+        Let (21, Length (Runtime ("cli_args", [], nowhere)),
+          Let (14,
+            If (Op (IEqual, [ Var 21; Int 0L ]),
+              Let (11, items (Var 21), Let (12, items (Var 21), Let (13, made [ Var 11; Var 12 ], Object (true, [ Int 0L; Var 13 ], nowhere)))),
+              Let (15, items (Var 21), Let (16, other_object, Object (true, [ Int 1L; Var 16 ], nowhere)))),
+            Let (23, Call ("f", [ Var 14 ], nowhere.pos), Int 0L))) }
+  in
+  let same name other_object other =
+    let ask name = check name ~got:(Option.value ~default:"" (Small_passes.why_not { functions = [ main other_object; f other ]; last = 50; inputs = [ 0; 1 ] })) ~wanted:"" in
+    ask name;
+    (* Not in words: then no word is sure, so each is read behind its test. *)
+    let was = !Flat.on in
+    Flat.on := false;
+    Fun.protect ~finally:(fun () -> Flat.on := was) (fun () -> ask (name ^ ", as an object"))
+  in
+  let three = { size = 3; refs = [| false; true; false |]; always = true; case = 0 } in
+  same "a case that is known behind a value, the other one has an object of another type" (made [ Int 5L; Var 15; Int 6L ]) three;
+  same "a case that is known behind a value, the other one has as many words" (made [ Int 5L; Var 15 ]) { size = 2; refs = [| false; true |]; always = true; case = 0 }
+
+(* The same where the read itself says which case it is, and the other case has more words: the compiler ended, since it looked for the last of them in the smaller one
+   (bn-10sk). From ./check plans passes 776969; `f` is only planned. *)
+let known_behind_a_read () =
+  let case_is v n yes no = Let (v, Tag (Var 9, 2), If (Op (IEqual, [ Var v; Int n ]), yes, no)) in
+  let word i case refs = Part (Var 9, i, { size = Array.length refs; refs; always = false; case }) in
+  let f =
+    { name = "f"; params = [ (9, Ref); (10, Ref) ]; results = [ Ref ];
+      body =
+        Let (11, case_is 30 1L (Int 0L) (Stop "a"),
+          If (Op (IEqual, [ Var 11; Int 0L ]),
+            Let (17, If (Op (IEqual, [ Int 2L; Int 9L ]), Stop "b", Let (15, word 1 1 [| false; true |], Let (16, Part (Var 15, 1, { (of_size 2) with refs = [| false; true |] }), Var 16))),
+              Let (22, Part (Var 10, 0, of_size 1),
+                Let (24, case_is 31 0L (Int 0L) (Stop "c"),
+                  If (Op (IEqual, [ Var 24; Int 0L ]),
+                    Let (26, Runtime ("Array_push", [ Var 17; Int 2L ], nowhere),
+                      Let (27, If (Op (IEqual, [ Var 22; Int 0L ]), word 2 0 [| false; false; true |], Stop "d"), Object (false, [ Int 2L ], nowhere))),
+                    Stop "e")))),
+            (* Needs the value whole, so it stays an object and is not in words. *)
+            Object (false, [ Var 9; Var 10 ], nowhere))) }
+  in
+  let main = { name = entry; params = []; results = [ Raw ]; body = Int 0L } in
+  check "a case that is known behind a read, the other one has more words"
+    ~got:(Option.value ~default:"" (Small_passes.why_not { functions = [ main; f ]; last = 50; inputs = [ 0 ] })) ~wanted:""
+
 (* The table that Flat gives for cases in cases, in a program with all kinds of them. Asked for here, since ./check planted runs without TESSERA_CHECK_PLAN. *)
 let cases_in_cases () =
   match mistakes "nested_cases.tes" (Build.read_file "good/nested_cases.tes") with
@@ -618,4 +682,4 @@ let two_types () =
   unchanged "as many words, of another kind" (f (Object (false, [ Var 5; Int 2L ], nowhere)) [| true; false |]);
   unchanged "more words" (f (Object (false, [ Var 5; Int 2L; Int 3L ], nowhere)) [| true; false; false |])
 
-let () = part __FILE__ ~side:"small ones" (fun () -> two_types (); on_one_way (); if planted <> None || not everything then small (); in_compiler (); holds (); values (); parts (); ways (); functions (); zeros (); cases_in_cases (); tables (); skipped (); reasons (); twice (); layouts (); marked (); runtime_table ())
+let () = part __FILE__ ~side:"small ones" (fun () -> two_types (); on_one_way (); if planted <> None || not everything then small (); in_compiler (); holds (); values (); parts (); ways (); functions (); zeros (); cases_in_cases (); known_behind_a_value (); known_behind_a_read (); tables (); skipped (); reasons (); twice (); layouts (); marked (); runtime_table ())

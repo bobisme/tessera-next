@@ -215,8 +215,8 @@ src/explain.ml
 
 == a second name behind a test that is known stays, as one more holder
 src/memory.ml
---         | Sure (vs, a) -> Option.map (fun e -> Sure (vs, e)) (unfold a)
-++         | Sure (vs, a) when M.mem (-1) names -> Option.map (fun e -> Sure (vs, e)) (unfold a)
+--             Option.map (fun e -> Sure (s, e)) (unfold is a)
+++             if M.mem (-1) names then Option.map (fun e -> Sure (s, e)) (unfold is a) else None
 
 == what a function gives back on one of its ways only counts as always held
 src/explain.ml

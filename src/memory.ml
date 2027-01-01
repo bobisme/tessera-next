@@ -239,14 +239,18 @@ let rec share t is known names e =
       before_marks (share t is known names a) @@ fun a ->
       (* An arm went away, and what is left is a variable, maybe behind reads that nobody needs any more and that `annotate` leaves out. As in `norm`: `v` would be one
          more holder that nobody counts. *)
-      let rec unfold = function
+      let rec unfold is = function
         | Var w -> Some (share t is known (M.add v w names) b)
-        | Sure (vs, a) -> Option.map (fun e -> Sure (vs, e)) (unfold a)
-        | Gone (g, a) -> Option.map (fun e -> Gone (g, e)) (unfold a)
-        | Let (w, x, y) -> Option.map (fun e -> Let (w, x, e)) (unfold y)
+        (* `b` stands behind this now, so it knows which case it is: else an arm for another one stays, and its words count as sure too (bn-2jjf). *)
+        | Sure (s, a) ->
+            let is = match s.tested with Some (w, n) -> M.add (code (Option.value (M.find_opt w names) ~default:w) whole) n is | None -> is in
+            Option.map (fun e -> Sure (s, e)) (unfold is a)
+        | Gone (g, a) -> Option.map (fun e -> Gone (g, e)) (unfold is a)
+        | Let (w, (Part (Var own, _, layout) as x), y) when not layout.always -> Option.map (fun e -> Let (w, x, e)) (unfold (M.add (code own tag) (Int64.of_int layout.case) is) y)
+        | Let (w, x, y) -> Option.map (fun e -> Let (w, x, e)) (unfold is y)
         | _ -> None
       in
-      (match unfold a with Some e -> e | None -> Let (v, a, share t is known names b))
+      (match unfold is a with Some e -> e | None -> Let (v, a, share t is known names b))
   | Many (vs, a, b) -> before_marks (share t is known names a) (fun a -> Many (vs, a, share t is known names b))
   | Gone (g, a) ->
       let value = function Tag (a, n) -> Tag (atom a, n) | a -> atom a in

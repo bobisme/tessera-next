@@ -238,7 +238,8 @@ leftOver(desk: Desk, n: I64) → Result Desk String ← match remainder(n, 2)
 
 # What the first one gives comes back in words, without a new record. It takes the state over all the same, or the old state would hold the store.
 countedOn(state: State, n: I64) → State ← ⟨..state, names: state.names + n⟩
-inWords(state: State, n: I64) → Result State String ←
+# It calls itself so that it does not stand in the place of its call, where there would be no old state.
+inWords(state: State, n: I64, down: I64) → Result State String ← if down > 0 then inWords(state, n, down - 1) else
   state ← countedOn(state, n)
   Ok(⟨..state, store: written(state.store, n)⟩)
 
@@ -321,7 +322,7 @@ result(form: String, n: I64) → I64 ←
     "heldTwice" → seen(desks(desk, n, heldTwice))
     "guardBelow" → seen(desks(desk, n, guardBelow))
     "leftOver" → seen(desks(desk, n, (old, i) ↦ must(leftOver(old, i))))
-    "inWords" → done(steps(start, n, (state, i) ↦ must(inWords(state, i))))
+    "inWords" → done(steps(start, n, (state, i) ↦ must(inWords(state, i, 1))))
     "testedCopies" → seen(desks(desk, n, testedCopies))
     "noPlace" → all(tablesOf(tables, n, noPlace))
     "noPlaceOr" → all(tablesOf(tables, n, noPlaceOr))
