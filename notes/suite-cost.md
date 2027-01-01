@@ -4,30 +4,30 @@
 
 Line: 54.0 G
 
-In all: 55.37 G
+In all: 55.44 G
 
 | Part | Millions of instructions |
 |---|---:|
 | good | 13883 |
-| command | 4446 |
-| compiler | 3157 |
+| command | 4463 |
+| compiler | 3158 |
+| programs that the command starts | 2295 |
 | planted | 2256 |
-| programs that the command starts | 2149 |
 | comparing | 2031 |
 | refused | 1617 |
 | own_names | 1593 |
 | stops | 1505 |
-| other_programs | 1461 |
-| linkcheck | 1278 |
-| tasks | 1187 |
+| other_programs | 1460 |
+| linkcheck | 1279 |
 | promising | 1149 |
+| tasks | 1104 |
 | site | 1062 |
 | outside | 1029 |
 | hinted | 944 |
 | foldiff | 879 |
 | several_files | 821 |
-| brackets | 793 |
 | kept_tests | 790 |
+| brackets | 771 |
 | checker | 762 |
 | endless | 743 |
 | code_size | 735 |
@@ -37,7 +37,7 @@ In all: 55.37 G
 | markdown | 534 |
 | copies | 486 |
 | tickets | 477 |
-| showing | 449 |
+| showing | 453 |
 | query | 433 |
 | plans | 404 |
 | reached | 359 |
@@ -49,9 +49,9 @@ In all: 55.37 G
 | guide | 210 |
 | using_packages | 200 |
 | passed_plans | 173 |
+| same_program | 167 |
 | failing | 162 |
 | fixes | 161 |
-| same_program | 161 |
 | other_words | 159 |
 | stock | 151 |
 | library again | 144 |
