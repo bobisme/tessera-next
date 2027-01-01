@@ -5,8 +5,8 @@ src/plan_check.ml
 
 == the checker of plans: a variable may get a value twice
 src/plan_check.ml
---   if value_of t v <> None then refuse t way "v%d gets a value a second time" v;
-++   ignore (value_of t v);
+--   if value_of t v <> None || Table.mem t.left_out v then refuse t way "v%d gets a value a second time" v;
+++   if Table.mem t.left_out v then refuse t way "v%d gets a value a second time" v;
 
 == the checker of plans: only the number of words has to be right
 src/plan_check.ml
@@ -242,3 +242,80 @@ src/opened_as.ml
 src/opened_as.ml
 -- (match a with Closure _ -> own v | _ -> ())
 ++ (match a with Closure _ when false -> own v | _ -> ())
+
+== left-out reads: a read that only a mark names is left out without a word
+src/memory.ml
+-- | Part (Var x, _, _) when t.marks && Table.mem t.asked v ->
+++ | Part (Var x, _, _) when t.marks && Table.mem t.asked v && false ->
+
+== left-out reads: what it was read from is not asked for in turn
+src/memory.ml
+--             Table.replace t.asked x ();
+++             ignore x;
+
+== left-out reads: the mark has the name from before the renaming
+src/memory.ml
+-- | Left_out (v, Part (x, i, layout)) -> Left_out (v, Part (value x, i, layout)) | other -> other in
+--       Gone ({ g with because }, go t env after ~ask a)
+++ | other -> other in
+++       Gone ({ g with because }, go t env after ~ask a)
+
+== left-out reads: only marks of `Is` ask for it
+src/memory.ml
+--       | Is_not { value = Var v | Tag (Var v, _); _ } | Is { value = Var v | Tag (Var v, _); _ } -> Table.replace t.asked v ()
+++       | Is { value = Var v | Tag (Var v, _); _ } -> Table.replace t.asked v ()
+
+== left-out reads: the read stays as a use
+src/memory.ml
+-- { rest with d = NGone ({ because = Left_out (v, a); lost = [] }, rest) }
+++ { rest with d = NGone ({ because = Left_out (v, a); lost = [] }, rest); uses = S.add (code x whole) rest.uses }
+
+== left-out reads: the variable has a value for everybody
+src/plan_check.ml
+--       Table.replace t.left_out v x;
+++       Table.replace t.left_out v x; set_value t v x;
+
+== left-out reads: marks may name it behind the piece too
+src/plan_check.ml
+--       Table.remove t.left_out v;
+++       if false then Table.remove t.left_out v;
+
+== left-out reads: it may have a value already
+src/plan_check.ml
+-- if value_of t v <> None || Table.mem t.left_out v then refuse t way "a mark says
+++ if false then refuse t way "a mark says
+
+== left-out reads: it may get a value
+src/plan_check.ml
+-- if value_of t v <> None || Table.mem t.left_out v then refuse t way "v%d gets
+++ if value_of t v <> None then refuse t way "v%d gets
+
+== left-out reads: whichever word it was
+src/plan_check.ml
+-- if layout.refs.(i) then word_of t x i else unknown_number t
+++ if layout.refs.(i) then word_of t x 0 else unknown_number t
+
+== left-out reads: a word that is not there
+src/plan_check.ml
+-- if i < 0 || i >= layout.size then refuse_it
+++ if false && i >= layout.size then refuse_it
+
+== left-out reads: the layout need not fit
+src/plan_check.ml
+--       fits_layout t way state x layout;
+++ 
+
+== left-out reads: the object may be 0
+src/plan_check.ml
+-- if may_be_zero t state x then refuse_it "that may be 0";
+++ 
+
+== left-out reads: the object may be free memory
+src/plan_check.ml
+-- if t.things.(x).room > 0 then refuse_it "that is free memory";
+++ 
+
+== left-out reads: the word need not be of the kind that the variable has
+src/plan_check.ml
+--       is_what_clif_says t way state v x;
+++ 

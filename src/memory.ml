@@ -40,6 +40,7 @@ type tables = {
   mutable times : int Table.t Lazy.t; (* how often each variable stands in the function that is looked at *)
   anew : unit Table.t; (* what goes into something that is written to *)
   marks : bool; (* what `Flat`, `share` and `reached` take out leaves a mark: Gone *)
+  asked : unit Table.t; (* variables that a mark names. Only `annotate` notes them, and it comes to a mark before it comes to what stands in front of it *)
   fresh : unit -> int;
 }
 
@@ -562,7 +563,13 @@ let rec annotate t labels e =
       (match a with Part (_, i, layout) -> Table.replace t.origins v (i, layout) | _ -> ());
       let is_read = match a with Part (Var _, _, _) -> true | _ -> false in
       (* Left over from a record that was not made. It must not count as a use: `⟨..s, n⟩` behind a test that uses up `s.a`, if `a` is replaced later. *)
-      if is_read && is_reference t v && S.is_empty (codes_of v rest.uses) then rest
+      if is_read && is_reference t v && S.is_empty (codes_of v rest.uses) then (
+        match a with
+        (* Whoever checks the mark has to know what the name stood for, and that is asked by the same rules as if it was read (bn-1ytn). *)
+        | Part (Var x, _, _) when t.marks && Table.mem t.asked v ->
+            Table.replace t.asked x ();
+            { rest with d = NGone ({ because = Left_out (v, a); lost = [] }, rest) }
+        | _ -> rest)
       (* It went into something else that stands in the program. Of a Message `uses` says nothing. *)
       else if fixed <> None && S.is_empty (codes_of v rest.uses) then rest
       else
@@ -582,6 +589,9 @@ let rec annotate t labels e =
       let a = annotate t labels a in
       { a with d = NSure (vs, a) }
   | Gone (g, a) ->
+      (match g.because with
+      | Is_not { value = Var v | Tag (Var v, _); _ } | Is { value = Var v | Tag (Var v, _); _ } -> Table.replace t.asked v ()
+      | _ -> ());
       let a = annotate t labels a in
       { a with d = NGone (g, a) }
   | Many (vs, a, b) ->
@@ -824,7 +834,7 @@ let rec go t env after ~ask node =
   (* First of all: what comes behind it decides, as without it. *)
   | NGone (g, a) ->
       let value = function Var v -> Var (name env v) | Tag (Var v, n) -> Tag (Var (name env v), n) | e -> e in
-      let because = match g.because with Is_not w -> Is_not { w with value = value w.value } | Is w -> Is { w with value = value w.value } | other -> other in
+      let because = match g.because with Is_not w -> Is_not { w with value = value w.value } | Is w -> Is { w with value = value w.value } | Left_out (v, Part (x, i, layout)) -> Left_out (v, Part (value x, i, layout)) | other -> other in
       Gone ({ g with because }, go t env after ~ask a)
   | NStop e ->
       (* The program ends, so nothing needs to be dropped. *)
@@ -1139,6 +1149,7 @@ let placed ?keep ?before ?shapes functions fresh =
       unsure = Table.create 64;
       never = Table.create 8;
       marks = before <> None;
+      asked = Table.create 16;
       fresh;
     }
   in

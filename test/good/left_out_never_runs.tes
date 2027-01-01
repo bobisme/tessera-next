@@ -1,0 +1,16 @@
+# Here it is a mark of the other kind (a piece that never runs) that names it.
+type U ← N | S(String)
+type V ← A | C(Option U)
+type Y ← O | J(Option V)
+f0(p0: Option U, p1: Y, n: I64) → V ← match p1
+  J(None) | J(Some(A)) → A
+  O → match p1
+    J(Some(A)) → C(p0)
+    J(Some(C(_))) → C(p0)
+    O → C(p0)
+    J(None) → C(None)
+  J(Some(C(_))) → match p1
+    J(None) → A
+    J(Some(C(_))) | O | J(Some(A)) → C(p0)
+test "all"
+  assert f0(None, J(Some(C(None))), 2) = f0(None, J(Some(C(None))), 2)

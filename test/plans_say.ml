@@ -23,12 +23,12 @@ let renumbered text =
   in
   Str.global_substitute (Str.regexp "\\bv[0-9]+") one text
 
-let kinds_of_marks = [ "is not"; "is"; "never gives"; "no jump" ]
+let kinds_of_marks = [ "is not"; "is"; "never gives"; "no jump"; "left out" ]
 
 (* Not those inside of lost pieces. *)
 let rec count_marks = function
   | Core.Gone (g, e) ->
-      add (match g.because with Is_not _ -> "is not" | Is _ -> "is" | Never_gives -> "never gives" | No_jump _ -> "no jump") 1;
+      add (match g.because with Is_not _ -> "is not" | Is _ -> "is" | Never_gives -> "never gives" | No_jump _ -> "no jump" | Left_out _ -> "left out") 1;
       count_marks e
   | Dup (_, e) | Drop (_, e) | Release (_, e) | Open (_, _, _, _, e) | Return e | Once (_, e, _) -> count_marks e
   | Let (_, a, b) | Many (_, a, b) | Block (_, a, b) -> count_marks a; count_marks b
@@ -115,7 +115,7 @@ let listed path =
 let texts folder = List.filter (fun name -> Filename.check_suffix name ".txt") (List.map (Filename.concat folder) (List.sort compare (Array.to_list (Sys.readdir folder))))
 
 (* COUNT programs, as many from each generator of test/. Those in Python write files, and only programs that compile. *)
-let kinds = 11
+let kinds = 12
 
 let random_program kind seed =
   Random.init seed;
@@ -127,6 +127,7 @@ let random_program kind seed =
   | 5 -> ("items", if seed mod 2 = 0 then Random_items.program () else Random_items.compared ())
   | 6 -> ("odd types", Odd_types.program ~sized:(seed mod 2 = 0) ())
   | 7 -> ("handed", from_other [ "handed"; "text"; string_of_int seed ])
+  | 8 -> ("nested", from_other [ "nested"; "text"; string_of_int seed ])
   | _ -> if seed mod 2 = 0 then ("brackets", Bracket_model.(program (List.init 8 (fun i -> draw ~outside:(i mod 3 = 0) ())))) else ("tasks", Tasks_model.(program (List.init 8 (fun i -> draw (match i mod 3 with 0 -> Calm | 1 -> Stops | _ -> Signals)))))
 
 let written_in_python seed count folder =

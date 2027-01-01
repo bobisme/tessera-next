@@ -3,7 +3,7 @@
    false alarm. In test/parts/plans.ml, and more of them with ./check plans small SEED COUNT.
 
    A plan gets three options as words, an object with three cases that is lent, and one that it has to give back. Some have marks (`Core.gone`): one that says something else than what
-   happens there makes the plan wrong. *)
+   happens there makes the plan wrong. One also says that a variable was the object in one of these two (`Left_out`): then only marks may name it. *)
 
 open Tessera
 open Core
@@ -15,7 +15,7 @@ let option = [ shape 0 []; shape 1 [ 1 ] ]
 let value ?(first = 0) ?(last = first + 1) shapes = { first; last; shapes }
 
 (* The parameters are objects with an object in them (`Ref`), and options, each as its number and its word. `owned`: those that the function takes over; the others are lent. *)
-type plan = { func : func; kinds : kind Table.t; many : (int, shaped list) Hashtbl.t; variables : int; owned : int list }
+type plan = { func : func; kinds : kind Table.t; many : (int, shaped list) Hashtbl.t; variables : int; owned : int list; words_asked : bool (* somebody asks for the case of a word of an object *) }
 
 let pick all = List.nth all (Random.int (List.length all))
 let chance n = Random.int n = 0
@@ -32,7 +32,7 @@ let some_number () = if chance 5 then pick large else Int64.of_int (Random.int 3
 type here = { numbers : int list; words : (int * int) list; labels : (int * bool) list; owes : bool }
 
 let draw () =
-  let kinds = Table.create 64 and many = Hashtbl.create 8 and next = ref 0 and labels = ref 0 and cases = ref [] in
+  let kinds = Table.create 64 and many = Hashtbl.create 8 and next = ref 0 and labels = ref 0 and cases = ref [] and words_asked = ref false in
   let fresh kind = incr next; Table.replace kinds !next kind; !next in
   let given = List.init options (fun _ -> let n = fresh Raw in (n, fresh Maybe)) in
   let object_ = fresh Ref in
@@ -133,7 +133,8 @@ let draw () =
     let deeper () = go (max 0 (depth - 1)) here in
     let mark because rest = Gone ({ because; lost = [] }, rest) in
     let some = some_number in
-    match Random.int 6 with
+    match Random.int 7 with
+    | 6 -> left_out depth here
     | 0 -> mark (No_jump (if here.labels = [] || Random.bool () then 1000 else fst (pick here.labels))) (deeper ())
     | 1 ->
         let leaves () =
@@ -159,6 +160,31 @@ let draw () =
           let value = Tag (Var object_, 0) and n = if List.mem n large then 0L else n in
           Let (tag, Tag (Var object_, cases_of_object), If (Op (IEqual, [ Var tag; Int n ]), mark (about value true) (deeper ()), mark (about value false) (deeper ())))
         else If (Op (IEqual, [ Var x; Int n ]), mark (about value true) (deeper ()), mark (about value false) (deeper ()))
+  (* The object in `object_` or `own` is read and its case asked for. Behind that, and maybe behind the end of `own`, a mark names it as a variable that nothing reads any more. *)
+  and left_out depth here =
+    let mark because rest = Gone ({ because; lost = [] }, rest) in
+    let word = { size = 1; refs = [| true |]; always = true; case = 0 } in
+    let from = if here.owes && Random.bool () then own else object_ in
+    let other = if from = own then object_ else own in
+    let part = fresh Ref and tag = fresh Raw and v = fresh Ref in
+    words_asked := true;
+    cases := tag :: !cases;
+    let n = Random.int 3 in
+    let arm yes =
+      let here = { here with numbers = tag :: here.numbers } in
+      let gone = here.owes && chance 3 in
+      let here = if gone then { here with owes = false } else here in
+      let number () = Int64.of_int (Random.int 3) in
+      let n = if chance 8 then number () else Int64.of_int n in
+      let value = Tag (Var v, 0) in
+      let because = if yes then if Random.bool () then Is { value; found = n } else Is_not { value; asked = number (); found = n } else if chance 3 then Is { value; found = number () } else Is_not { value; asked = n; found = number () } in
+      let rest = go (max 0 (depth - 1)) here in
+      let rest = if chance 12 then Let (fresh Raw, look (v, 0), rest) else rest in
+      let rest = mark because rest in
+      let rest = if chance 20 then rest else mark (Left_out (v, Part (Var (if chance 8 then other else from), (if chance 20 then 1 else 0), word))) rest in
+      if gone then give_back rest else rest
+    in
+    Let (tag, Let (part, Part (Var from, 0, word), Tag (Var part, cases_of_object)), If (is n tag, arm true, arm false))
   (* A match of two values. The last arm has no test, as Flat and Memory leave it. Sometimes an arm is missing, or looks at the wrong word. *)
   and arms here =
     let a = pick here.words in
@@ -181,7 +207,7 @@ let draw () =
   in
   let body = go (2 + Random.int 5) { numbers = List.map fst given; words = List.map (fun (n, w) -> (w, n)) given; labels = []; owes = true } in
   let params = List.concat_map (fun (n, w) -> [ (n, Raw); (w, Maybe) ]) given @ [ (object_, Ref); (own, Ref) ] in
-  { func = { name = "f"; params; results = [ Raw ]; body }; kinds; many; variables = !next; owned = [ own ] }
+  { func = { name = "f"; params; results = [ Raw ]; body }; kinds; many; variables = !next; owned = [ own ]; words_asked = !words_asked }
 
 exception Goes_wrong
 exception Stops
@@ -190,19 +216,19 @@ exception Jumped of int
 (* `outside`: the caller has a holder too, and wants it to be there still. `is_there`: false for the word 0 of an option. Nobody may use that one, but its holders count too: the checker
    counts them, since it mostly does not know that the word is 0. *)
 type word = Number of int | Object of thing
-and thing = { mutable holders : int; part : word; outside : bool; is_there : bool }
+and thing = { mutable holders : int; part : word; outside : bool; is_there : bool; case : int }
 
 let is_number n = function Number m -> m = n | Object _ -> false
 let is_there = function Object one -> one.is_there | Number _ -> false
 
-(* Gives whether the holders of all words that were 0 came out right too. If not, nothing goes wrong, but the checker may refuse the plan. `case`: that of all objects, `seen`: the marks that a
+(* Gives whether the holders of all words that were 0 came out right too. If not, nothing goes wrong, but the checker may refuse the plan. `case`: that of all objects but those in others, `inside`: that of the object in each one that is lent, and in each that is not, `seen`: the marks that a
    run comes by, and what was there of the number that each speaks of. *)
-let run ~seen plan given case =
-  let values = Array.make (plan.variables + 1) (Number 0) and all = ref [] and is_strict = ref false in
-  let thing ?(part = Number 0) ?(is_there = true) outside = let one = { holders = 1; part; outside; is_there } in all := one :: !all; Object one in
+let run ~seen plan given case inside =
+  let values = Array.make (plan.variables + 1) (Number 0) and left_out = Hashtbl.create 4 and all = ref [] and is_strict = ref false in
+  let thing ?(part = Number 0) ?(is_there = true) ?(case = case) outside = let one = { holders = 1; part; outside; is_there; case } in all := one :: !all; Object one in
   let start at (v, kind) =
     let bit = (given lsr at) land 1 and lent = not (List.mem v plan.owned) in
-    values.(v) <- (match kind with Raw -> Number bit | Maybe -> thing ~is_there:(bit = 1) lent | Ref -> thing ~part:(thing lent) lent);
+    values.(v) <- (match kind with Raw -> Number bit | Maybe -> thing ~is_there:(bit = 1) lent | Ref -> thing ~part:(thing ~case:(if lent then fst inside else snd inside) lent) lent);
     if kind = Maybe then at + 1 else at
   in
   ignore (List.fold_left start 0 plan.func.params);
@@ -221,7 +247,7 @@ let run ~seen plan given case =
     | Var v -> [ values.(v) ]
     | Int n -> [ Number (as_int n) ]
     | Str _ -> [ thing true ]
-    | Tag (a, _) -> ignore (alive (word a)); [ Number case ]
+    | Tag (a, _) -> [ Number (alive (word a)).case ]
     | Length a -> ignore (alive (word a)); [ Number 5 ]
     | Part (a, _, _) -> [ (alive (word a)).part ]
     | Op (_, [ a; b ]) -> ( match (word a, word b) with Number a, Number b -> [ Number (Bool.to_int (a = b)) ] | _ -> raise Goes_wrong)
@@ -251,10 +277,18 @@ let run ~seen plan given case =
         one.holders <- one.holders - 1;
         values.(part) <- one.part;
         go e
-    | Gone (({ because = Is { value; _ } | Is_not { value; _ }; _ } as mark), e) -> seen := (mark, word value) :: !seen; go e
+    | Gone (({ because = Is { value; _ } | Is_not { value; _ }; _ } as mark), e) -> seen := (mark, in_mark value) :: !seen; go e
+    | Gone ({ because = Left_out (v, Part (Var x, 0, _)); _ }, e) -> (
+        (* The object may be gone. `v` gets no value: who uses it as if it had one goes wrong. *)
+        match values.(x) with
+        | Object { part = Object _ as part; _ } -> Hashtbl.replace left_out v part; go e
+        | _ -> raise Goes_wrong)
     | Gone ({ because = Never_gives; _ }, e) -> ignore (go e); raise Goes_wrong
     | Gone ({ because = No_jump label; _ }, e) -> ( try go e with Jumped l when l = label -> raise Goes_wrong)
     | _ -> raise Goes_wrong
+  and in_mark = function
+    | Tag (Var v, _) -> ( match Option.value (Hashtbl.find_opt left_out v) ~default:values.(v) with Object { is_there = true; case; _ } -> Number case | _ -> raise Goes_wrong)
+    | value -> word value
   (* A 0 that stands in the plan is an option without a holder, or with one: here it has one, so a plan that only borrows it counts as one that may be refused. *)
   and option_word = function
     | Number 0 -> thing ~is_there:false false
@@ -272,18 +306,18 @@ type answer = Right | Right_but_strict | Wrong
 
 (* Of all inputs together. *)
 let answer plan =
-  let seen = ref [] in
+  let seen = ref [] and inside n = (n / cases_of_object, n mod cases_of_object) in
   let one answer n =
-    if answer = Wrong then Wrong else match run ~seen plan (n / cases_of_object) (n mod cases_of_object) with true -> answer | false -> Right_but_strict | exception Goes_wrong -> Wrong
+    if answer = Wrong then Wrong else match run ~seen plan (n / cases_of_object mod (1 lsl options)) (n mod cases_of_object) (inside (n / (cases_of_object lsl options))) with true -> answer | false -> Right_but_strict | exception Goes_wrong -> Wrong
   in
-  let answer = Seq.fold_left one Right (Seq.init (cases_of_object lsl options) Fun.id) in
+  let answer = Seq.fold_left one Right (Seq.init ((cases_of_object lsl options) * if plan.words_asked then cases_of_object * cases_of_object else 1) Fun.id) in
   (* What a mark says of a number, against all that the number was there. *)
   let is_true (mark, _) =
     let was n = List.exists (fun (other, m) -> other == mark && m = Number (as_int n)) !seen in
     match mark.because with
     | Is { found; _ } -> List.for_all (fun (other, m) -> other != mark || m = Number (as_int found)) !seen
     | Is_not { asked; found; _ } -> asked <> found && was found && not (was asked)
-    | Never_gives | No_jump _ -> true
+    | Never_gives | No_jump _ | Left_out _ -> true
   in
   if answer = Wrong || List.for_all is_true !seen then answer else Wrong
 

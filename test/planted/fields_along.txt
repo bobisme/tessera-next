@@ -38,8 +38,8 @@ src/memory.ml
 
 == a field read for a record that is never made counts as used
 src/memory.ml
---       if is_read && is_reference t v && S.is_empty (codes_of v rest.uses) then rest
-++       if false && is_read && is_reference t v && S.is_empty (codes_of v rest.uses) then rest
+--       if is_read && is_reference t v && S.is_empty (codes_of v rest.uses) then (
+++       if false && is_read && is_reference t v && S.is_empty (codes_of v rest.uses) then (
 
 == a function that gives a new state in words only borrows the old one
 src/memory.ml

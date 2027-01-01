@@ -84,7 +84,7 @@ type answer = Yes | No | Perhaps
    - `No_jump`: that was a Block. *)
 let took_an_if ~in_lost gone rest =
   let rec is_read = function
-    | Gone ({ because = Never_gives | No_jump _; _ }, rest) -> is_read rest
+    | Gone ({ because = Never_gives | No_jump _ | Left_out _; _ }, rest) -> is_read rest
     | Stop why -> why = no_test
     | Let (_, Stop why, _) | Many (_, Stop why, _) -> in_lost && why = no_test
     | _ -> false
@@ -187,10 +187,11 @@ let of_function (before : func) (plan : func) =
           | Yes -> lost branches; if List.for_all only_makes gone.lost && only_makes rest then incr makers
           | Perhaps -> incr perhaps
           | No -> ());
-          let pieces = List.map (walk ~in_lost:true ~in_plan:true lost) gone.lost in
+          (* With a read nothing else goes: what such a mark has there is not taken for lost. *)
+          let pieces = match gone.because with Left_out _ -> [] | _ -> List.map (walk ~in_lost:true ~in_plan:true lost) gone.lost in
           match rest with
           (* Behind `Is` it is the arm that stayed, so it is an old one. *)
-          | Stop why when why = no_test && (match gone.because with Is _ -> false | _ -> true) -> (
+          | Stop why when why = no_test && (match gone.because with Is _ | Left_out _ -> false | _ -> true) -> (
               marked ();
               (* If this is an arm that nobody can come to: what it came to before. *)
               match pieces with [ piece ] -> piece | _ -> other)

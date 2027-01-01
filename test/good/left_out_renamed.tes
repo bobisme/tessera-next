@@ -1,0 +1,31 @@
+# What a left-out read was read from has another name behind a call that stands in place.
+type U ← N | S(String)
+type X ← E | F(Option U) | H(U, I64)
+type V ← A | C(Option U)
+type Y ← O | J(Option V)
+k0: V ← C(Some(N))
+f0(p0: V, n: I64) → V ←
+  match k0
+    C(_) → k0
+    A → p0
+pair1(a: V, b: Y, n: I64) → (V, Y) ← if n > 2 then pair1(a, b, n - 1) else (a, b)
+f1(p0: Y, n: I64) → V ←
+  x5: Y ← O
+  x6: V ← f0(C(None), 3)
+  (x7, _) ← pair1(x6, p0, n)
+  if n > 3 then f1(p0, n - 1) else match x7
+    C(None) → C(None)
+    A | C(Some(N)) → A
+    C(Some(S(_))) → match x5
+      O → match x7
+        C(Some(_)) | C(None) → x6
+        A → x6
+      J(Some(A)) | J(Some(C(_))) → x7
+      J(None) → x6
+f2(p0: Option V, n: I64) → X ←
+  x10: Option U ← if n > 1 then None else None
+  if n > 3 then f2(p0, n - 1) else match x10
+    None | Some(N) → F(x10)
+    Some(S(_)) → E
+test "all"
+  assert f1(O, 2) = f1(O, 2)

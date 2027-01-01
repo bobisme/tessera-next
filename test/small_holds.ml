@@ -153,7 +153,7 @@ let draw () =
   let owned = own :: List.filteri (fun i _ -> i > 0) (List.map snd given) in
   let body = go (2 + Random.int 6) { numbers = List.map fst given; words = List.map (fun (n, w) -> (w, n)) given; objects; owned; labels = [] } The_end in
   let params = List.map (fun v -> (v, Ref)) objects @ List.concat_map (fun (n, w) -> [ (n, Raw); (w, Maybe) ]) given in
-  { func = { name = "f"; params; results = [ Raw ]; body }; kinds; many; variables = !next; owned }
+  { func = { name = "f"; params; results = [ Raw ]; body }; kinds; many; variables = !next; owned; words_asked = false }
 
 (* A plan with a slip in it may do nothing wrong by luck, if another name has the hold then, or if two tests always agree. The checker may refuse those: see what it cannot know. *)
 let look =

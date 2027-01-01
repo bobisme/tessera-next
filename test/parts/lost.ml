@@ -121,6 +121,9 @@ let branches () =
   good "both arms of a test that gives no value" (If (Stop "no", one, two)) (marked [ one; two ] (Stop "no"));
   bad "one piece behind a stop was no test" lost (If (Stop "no", one, two)) (marked [ two ] (Stop "no"));
   bad "a label is no test" lost was (marked ~because:(No_jump 1) [ two ] one);
+  let left = Left_out (9, Part (Var 1, 0, { size = 1; refs = [| true |]; always = true; case = 0 })) in
+  bad "a read that is left out is no test" lost was (marked ~because:left [ two ] one);
+  bad "it takes nothing else with it" [ "the call of g"; gone ] (behind [ call "g" ] zero) (marked ~because:left [ behind [ call "g" ] zero ] zero);
   let read = Part (Var 1, 1, { size = 2; refs = [| false; false |]; always = false; case = 2 }) in
   let behind_read = behind [ read ] zero in
   good "a read of another case" behind_read (marked ~because:is_not [ behind_read ] never);

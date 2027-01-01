@@ -14,6 +14,8 @@
 
    Where a pass took a piece out, the plan has a mark that says why (`Core.because`). The reason has to be true there, by the same facts and shapes. A mark uses nothing, and one in a
    place that nothing reaches is right. Whether anything is gone without a mark is asked in lost.ml.
+   A mark can also have the read that gave a variable its value (`Left_out`), where nothing but marks asks for that one any more. Behind it marks may name the variable, and nobody else, since no
+   code gives it a value. What is known of a word stays true when its object is gone: whatever is written into that memory is another object here.
 
    What it cannot know, or believes:
    - whether a test is itself wrong, and whether code was moved to a wrong place. Only the random programs find that, by what they print. That goes for a test too that a pass has
@@ -165,6 +167,7 @@ type t = {
   mutable values : int array;
   mutable set_in : int array;
   mutable now : int; (* the number of this function *)
+  left_out : int Table.t; (* variables that only marks may name, and only behind the mark that says what they were: see `behind_mark` *)
   labels : (state * way) option ref Table.t; (* how the first jump came there *)
   mutable unknown : int; (* so many numbers have a name *)
   of_many : (int, shaped list) Hashtbl.t;
@@ -722,13 +725,16 @@ let fits t state x kind =
   else
     if may_be_zero t state x then kind = Maybe else kind <> Raw || t.things.(x).from = in_program
 
-let bind t way state v x =
-  if value_of t v <> None then refuse t way "v%d gets a value a second time" v;
-  let x = if x = number then unknown_number t else x in
-  (match Table.find t.kinds v with
+let is_what_clif_says t way state v x =
+  match Table.find t.kinds v with
   | kind when fits t state x kind -> ()
   | kind -> refuse t way "v%d gets %s, but clif.ml takes it for %s" v (if x >= 0 && t.things.(x).zero_too then "an object or 0" else if x >= 0 then "an object" else name t x) (kind_name kind)
-  | exception Not_found -> refuse t way "nobody knows what v%d is" v);
+  | exception Not_found -> refuse t way "nobody knows what v%d is" v
+
+let bind t way state v x =
+  if value_of t v <> None || Table.mem t.left_out v then refuse t way "v%d gets a value a second time" v;
+  let x = if x = number then unknown_number t else x in
+  is_what_clif_says t way state v x;
   if x >= 0 && t.things.(x).variable < 0 then t.things.(x).variable <- v;
   set_value t v x
 
@@ -739,7 +745,10 @@ let must_be_said t way state v =
   let x = t.values.(v) in
   if may_be_zero t state x && owners t x = [] then refuse t way "v%d may be 0, and no table says when" v
 
-let look t way v = if v < Array.length t.values && t.set_in.(v) = t.now then t.values.(v) else refuse t way "v%d is used where it has no value" v
+let look t way v =
+  if v < Array.length t.values && t.set_in.(v) = t.now then t.values.(v)
+  else if Table.mem t.left_out v then refuse t way "v%d is used, but a mark says that only marks ask for it, so nothing reads it" v
+  else refuse t way "v%d is used where it has no value" v
 
 (* ---- why a piece is gone ---- *)
 
@@ -754,19 +763,21 @@ let asked_case t way state v x =
       | [ one ] -> [ one ]
       | all -> ( match List.filter (fun number -> List.exists (fun (case, _) -> Counts.mem case state.groups) (owners t number)) all with [] -> refuse t way "a mark speaks of the case of v%d, but no test on this way says anything of it" v | tested -> tested))
 
+let look_for_mark t way v = match Table.find_opt t.left_out v with Some x -> x | None -> look t way v
+
 (* What a mark speaks of. It uses nothing, so an object may be gone by then. More than one: what is said has to be so for one of them. *)
 let marked_value t way state value =
   let numbers =
     match value with
     | Int n -> [ constant n ]
-    | Var v -> [ look t way v ]
-    | Tag (Var v, _) -> ( match look t way v with x when x >= 0 && t.things.(x).room = 0 -> asked_case t way state v x | x -> refuse t way "a mark asks for the case of v%d, but that is %s" v (if x < 0 then name t x else "free memory"))
+    | Var v -> [ look_for_mark t way v ]
+    | Tag (Var v, _) -> ( match look_for_mark t way v with x when x >= 0 && t.things.(x).room = 0 -> asked_case t way state v x | x -> refuse t way "a mark asks for the case of v%d, but that is %s" v (if x < 0 then name t x else "free memory"))
     | _ -> refuse t way "a mark speaks of %s, which is no variable, no number and no case of a variable" (shown value)
   in
   List.iter (fun x -> if x >= 0 then refuse t way "a mark speaks of %s as of a number" (name t x)) numbers;
   numbers
 
-(* `Never_gives` and `No_jump` speak of what goes on behind the mark, so the walk itself sees whether they are true. *)
+(* `Never_gives`, `No_jump` and `Left_out` speak of what goes on behind the mark: see the walk itself, and `behind_mark`. *)
 let true_here t way state because =
   let checked value found =
     let found = int_of found in
@@ -775,7 +786,7 @@ let true_here t way state because =
     | numbers -> (numbers, found)
   in
   match because with
-  | Never_gives | No_jump _ -> ()
+  | Never_gives | No_jump _ | Left_out _ -> ()
   | Is_not { value; asked; found } ->
       let numbers, found = checked value found and asked = int_of asked in
       if asked = found then refuse t way "a mark says that a piece for %s = %s never runs, but also that it is that" (shown value) (shown_number asked);
@@ -784,8 +795,29 @@ let true_here t way state because =
       let numbers, found = checked value found in
       if not (List.exists (fun x -> can_only_be t state x found) numbers) then refuse t way "a mark says that %s can only be %s, but nothing here says so" (shown value) (shown_number found)
 
-(* `go` walks through what is left of a block with this label. *)
-let without_jump t way because go =
+(* The marks in the object say what happens to its words, and the layout says it where it is taken apart. *)
+let fits_layout t way state x layout =
+  if not (may_be_opened t state x layout) then
+    refuse t way "%s is opened as %s, but in a case that is left here it is another object" (name t x) (shown_layout layout);
+  let made = t.things.(x).made in
+  if made <> [||] && made <> layout.refs then refuse t way "%s was made with other words than it is read with here" (name t x)
+
+(* The word that a read gave which is not there any more. As for any read, but for one thing: nobody needs the object for it, so it may be gone. *)
+let word_left_out t way state v part =
+  match part with
+  | Part (Var from, i, layout) ->
+      let x = look_for_mark t way from in
+      let refuse_it why = refuse t way "a mark says that v%d was word %d of v%d, but %s" v i from why in
+      if x < 0 then refuse_it ("that is " ^ name t x);
+      if t.things.(x).room > 0 then refuse_it "that is free memory";
+      if may_be_zero t state x then refuse_it "that may be 0";
+      if i < 0 || i >= layout.size then refuse_it "it has no such word";
+      fits_layout t way state x layout;
+      if layout.refs.(i) then word_of t x i else unknown_number t
+  | _ -> refuse t way "a mark says that v%d was %s, which is no word of a variable" v (shown part)
+
+(* `go` walks through what is left: of a block with this label, or where only marks may name this variable. *)
+let behind_mark t way state because go =
   match because with
   | No_jump label ->
       let outer = Table.find_opt t.labels label and jumped = ref None in
@@ -794,7 +826,15 @@ let without_jump t way because go =
       (match outer with Some outer -> Table.replace t.labels label outer | None -> Table.remove t.labels label);
       if !jumped <> None then refuse t way "a mark says that nothing jumps to L%d, but something does" label;
       found
-  | _ -> go ()
+  | Left_out (v, part) ->
+      if value_of t v <> None || Table.mem t.left_out v then refuse t way "a mark says that v%d is not read any more, but it has a value" v;
+      let x = word_left_out t way state v part in
+      is_what_clif_says t way state v x;
+      Table.replace t.left_out v x;
+      let found = go () in
+      Table.remove t.left_out v;
+      found
+  | Is _ | Is_not _ | Never_gives -> go ()
 
 (* ---- where two ways meet ---- *)
 
@@ -975,7 +1015,7 @@ let rec walk ?(goal = Goes_on) t (way : way) counts e : flow =
       match walk t way counts rest with Never -> Never | Gives _ -> refuse t way "a mark says that nothing goes on behind a piece that gives no value, but it gives one")
   | Gone ({ because; _ }, rest) ->
       true_here t way counts because;
-      without_jump t way because (fun () -> walk ~goal t way counts rest)
+      behind_mark t way counts because (fun () -> walk ~goal t way counts rest)
   (* The second time it returns at once, with a hold of its own. The first time one hold stays with the program. *)
   | Once (_, a, kind) ->
       if goal <> Ends || t.self.results <> [ kind ] || kind = Maybe then refuse t way "a constant is worked out once, but as something else than the function gives";
@@ -1044,7 +1084,7 @@ and tested t way counts test =
   | Drop (v, e) -> tested t way (drop t way counts v) e
   | Gone ({ because; _ }, rest) when because <> Never_gives ->
       true_here t way counts because;
-      without_jump t way because (fun () -> tested t way counts rest)
+      behind_mark t way counts because (fun () -> tested t way counts rest)
   | _ -> plain ()
 
 and opened t way counts v layout parts memory =
@@ -1221,13 +1261,6 @@ and indexed t way counts a i give =
       use t way counts x;
       Gives ([ give x ], counts))
 
-(* The marks in the object say what happens to its words, and the layout says it where it is taken apart. *)
-and fits_layout t way state x layout =
-  if not (may_be_opened t state x layout) then
-    refuse t way "%s is opened as %s, but in a case that is left here it is another object" (name t x) (shown_layout layout);
-  let made = t.things.(x).made in
-  if made <> [||] && made <> layout.refs then refuse t way "%s was made with other words than it is read with here" (name t x)
-
 (* clif.ml marks which words of the new object are objects, and takes everything but a variable for a number. *)
 and stored ?(code = false) t way counts es what =
   all t way counts es (fun values counts ->
@@ -1299,6 +1332,7 @@ let one t { func; takes; given; gives } =
   Table.reset t.cases;
   Table.reset t.words_of;
   Table.reset t.labels;
+  Table.reset t.left_out;
   if Array.length takes <> List.length func.params then refuse t [] "it has %d parameters, but says of %d whether it takes them over" (List.length func.params) (Array.length takes);
   if is_for_the_runtime func.name && Array.exists Fun.id takes then refuse t [] "the runtime calls it, and keeps what it gives, but it takes something over";
   let param (counts, i) (_, kind) =
@@ -1327,7 +1361,7 @@ let faults ?(shapes = { of_params = Hashtbl.create 1; of_results = Hashtbl.creat
   List.iter (fun one -> Hashtbl.replace known one.func.name one) all;
   let self = { name = ""; params = []; results = []; body = Int 0L } in
   let t =
-    { functions = known; kinds; self; values = [||]; set_in = [||]; now = 0; words_of = Table.create 64; labels = Table.create 8; unknown = 0; gives = []; of_many = shapes.of_many; cases = Table.create 16; count_of_cases = 0; named = [||]; cases_of_objects = Hashtbl.create 8; things = Array.make 32 nothing; count = 0; question = 0 }
+    { functions = known; kinds; self; values = [||]; set_in = [||]; now = 0; words_of = Table.create 64; left_out = Table.create 8; labels = Table.create 8; unknown = 0; gives = []; of_many = shapes.of_many; cases = Table.create 16; count_of_cases = 0; named = [||]; cases_of_objects = Hashtbl.create 8; things = Array.make 32 nothing; count = 0; question = 0 }
   in
   let wrong look = List.filter_map (fun func -> match look t func with () -> None | exception Wrong why -> Some why) all in
   match wrong signature with [] -> wrong one | found -> found

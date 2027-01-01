@@ -73,6 +73,7 @@ type because =
   | Is of { value : exp; found : int64 } (* the piece is for all others *)
   | Never_gives (* it stood behind `rest`, which gives no value: it stops, returns or jumps away *)
   | No_jump of int (* it stood behind this label, and nothing in `rest` jumps there *)
+  | Left_out of int * exp (* nothing but marks in `rest` asks for this variable, so it is not read any more: this `Part` was its value (bn-1ytn) *)
 
 (* What a pass took out, and why. Only for who checks that: see `Memory.placed`. *)
 and gone = { because : because; lost : exp list }
@@ -266,6 +267,7 @@ let print func =
     | Is { value; found } -> Printf.sprintf "gone: for others than %s = %Ld" (small value) found
     | Never_gives -> "gone: what stood behind this"
     | No_jump l -> Printf.sprintf "gone: what stood behind label %d" l
+    | Left_out (v, e) -> Printf.sprintf "gone: v%d ← %s" v (small e)
   and small e =
     let all es = String.concat ", " (List.map small es) in
     match e with

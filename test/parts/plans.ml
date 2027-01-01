@@ -475,7 +475,52 @@ let reasons () =
   good "no jump" (f [] (no_jump 1 over));
   good "no jump there, but to another label" (f [] (Block (2, no_jump 1 (Jump 2), over)));
   bad "no jump: there is one" "nothing jumps to L1, but something does" (f numbers (no_jump 1 (If (is 1L 20, Jump 1, over))));
-  bad "no jump: there is one, in a test" "nothing jumps to L1, but something does" (f numbers (If (no_jump 1 (If (is 1L 20, Jump 1, is 1L 21)), over, over)))
+  bad "no jump: there is one, in a test" "nothing jumps to L1, but something does" (f numbers (If (no_jump 1 (If (is 1L 20, Jump 1, is 1L 21)), over, over)));
+  (* A read that is left out: v2 was word 0 of v1, and only marks name v2. *)
+  let word = { size = 2; refs = [| true; false |]; always = true; case = 0 } in
+  let left ?(v = 2) ?(x = 1) ?(i = 0) ?(layout = word) rest = mark (Left_out (v, Part (Var x, i, layout))) rest in
+  (* The word of v1 is read as v3 and its case asked for: here it is 1, and there 0. *)
+  let asked ?(params = [ lent 1 ]) ?(between = Fun.id) yes no = f params (let_ 30 (let_ 3 (Part (Var 1, 0, word)) (tag 3)) (between (If (is 1L 30, yes, no)))) in
+  let was n = only (mark_of 2) n in
+  good "left out: a mark names it" (asked (left (was 1L)) (left (is_not (mark_of 2) 1L 0L)));
+  good "left out: nobody names it" (asked (left over) over);
+  good "left out: in front of a test" (asked (If (left (only ~rest:(is 1L 30) (mark_of 2) 1L), over, over)) over);
+  good "left out: its object is gone" (asked ~params:[ taken 1 ] ~between:(drop 1) (left (was 1L)) over);
+  good "left out: its object is gone, and its memory is another one" (asked ~params:[ taken 1 ] ~between:(fun e -> Open (1, word, [ (0, 4) ], Some 40, drop 4 (Release (40, e)))) (left (was 1L)) over);
+  good "left out: a word of one that is left out" (f [ lent 1 ] (let_ 30 (let_ 3 (Part (Var 1, 0, word)) (let_ 4 (Part (Var 3, 0, word)) (tag 4))) (If (is 1L 30, left (left ~v:5 ~x:2 (only (mark_of 5) 1L)), over))));
+  good "left out: one after the other" (asked (let_ 22 (left (was 1L)) (left (was 1L))) over);
+  bad "left out: another case" cannot (asked (left (was 0L)) over);
+  bad "left out: nobody has asked" nobody_asked (f [ lent 1 ] (left (was 1L)));
+  bad "left out: a word of another object" nobody_asked (asked ~params:[ lent 1; lent 6 ] (left ~x:6 (was 1L)) over);
+  let two = of_size 2 in
+  bad "left out: another word" nobody_asked (f [ lent 1 ] (let_ 30 (let_ 3 (Part (Var 1, 0, two)) (tag 3)) (If (is 1L 30, left ~i:1 ~layout:two (was 1L), over))));
+  bad "left out: a word that is a number" "gets a number" (asked (left ~i:1 over) over);
+  bad "left out: a number that is none" "clif.ml takes it for" (asked (left ~v:22 over) over);
+  bad "left out: a word that is not there" "it has no such word" (asked (left ~i:2 over) over);
+  bad "left out: a word in front of the first" "it has no such word" (asked (left ~i:(-1) over) over);
+  bad "left out: of a number" "was word 0 of v20, but that is" (f numbers (left ~x:20 over));
+  bad "left out: of free memory" "free memory" (f [ taken 1 ] (Open (1, word, [ (0, 4) ], Some 40, drop 4 (left ~x:40 (Release (40, over))))));
+  bad ~shapes "left out: of one that may be 0" "that may be 0" (f [ lent 21; lent 40 ] (left ~x:40 over));
+  bad ~shapes "left out: the same, behind the wrong test" "that may be 0" (f [ lent 21; lent 40 ] (If (is 1L 21, over, left ~x:40 over)));
+  good ~shapes "left out: the same, behind the test" (f [ lent 21; lent 40 ] (If (is 1L 21, left ~x:40 over, over)));
+  bad "left out: of an object that was made otherwise" "made with other words" (f [] (let_ 1 (holding [ Int 5L; Int 5L ]) (drop 1 (left over))));
+  bad "left out: of one that nobody knows" "v6 is used where it has no value" (asked (left ~x:6 over) over);
+  bad "left out: no read" "which is no word of a variable" (f [ lent 1 ] (mark (Left_out (2, Length (Var 1))) over));
+  (* It has no value, whoever asks. *)
+  let only_marks = "only marks ask for it" in
+  bad "left out: and read" only_marks (asked (left (Length (Var 2))) over);
+  bad "left out: and a word of it read" only_marks (asked (left (Part (Var 2, 1, word))) over);
+  bad "left out: and its case asked for" only_marks (asked (left (tag 2)) over);
+  bad "left out: and given back" only_marks (asked (left (drop 2 over)) over);
+  bad "left out: and held" only_marks (asked (left (dup 2 over)) over);
+  bad "left out: and handed on" only_marks (asked (left (calls "lends" [ Var 2 ])) over);
+  bad "left out: and given a name" only_marks (asked (left (let_ 4 (Var 2) over)) over);
+  bad "left out: and used in a test" only_marks (asked (If (left (is 1L 2), over, over)) over);
+  bad "left out: and it gets a value" "gets a value a second time" (asked (left (let_ 2 (Part (Var 1, 0, word)) over)) over);
+  bad "left out: and it has a value" "but it has a value" (f [ lent 1; lent 2 ] (left over));
+  bad "left out: twice" "but it has a value" (asked (left (left over)) over);
+  bad "left out: named behind the piece with the mark" "v2 is used where it has no value" (asked (let_ 22 (left over) (was 1L)) over);
+  bad "left out: named on the other way" "v2 is used where it has no value" (asked (left (was 1L)) (was 0L))
 
 let twice () =
   let f ?gives = func ?gives "f" in
@@ -780,19 +825,29 @@ let cases_in_cases () =
 
 (* Good programs whose plans the checker has refused. Asked for here, since ./check does not look at plans by itself. *)
 let right_plans () =
-  let right file =
+  (* `with_marks_in_objects`: with marks, and with records in objects. *)
+  let right ?(with_marks_in_objects = false) file =
+    Flat.on := not with_marks_in_objects;
+    Fun.protect ~finally:(fun () -> Flat.on := true) @@ fun () ->
     match mistakes file (Build.read_file ("good/" ^ file)) with
     | Error found -> check file ~got:found ~wanted:"a good program"
     | Ok program ->
         let { Lower.code; last } = Lower.tests_lowered program in
-        let next = ref last and shapes = Planned.no_shapes () in
-        let plan = Memory.placed ~shapes code (fun () -> incr next; !next) in
-        check ("the plan of " ^ file) ~got:(match Plan_check.faults ~shapes plan with [] -> "" | first :: _ -> first) ~wanted:""
+        let plan before =
+          let next = ref last and shapes = Planned.no_shapes () in
+          (Memory.placed ?before ~shapes code (fun () -> incr next; !next), shapes)
+        in
+        let found, shapes = plan (if with_marks_in_objects then Some ignore else None) in
+        check ("the plan of " ^ file) ~got:(match Plan_check.faults ~shapes found with [] -> "" | first :: _ -> first) ~wanted:"";
+        if with_marks_in_objects then
+          let code (functions, _, _) = List.map (fun (f : Core.func) -> { f with body = Core.without_marks f.body }) functions in
+          check ("marks change nothing in the plan of " ^ file) ~got:(string_of_bool (code found = code (fst (plan None)))) ~wanted:"true"
   in
   (* So much hangs together that the checker has to forget some of it (`few_boxes`): which words are there is the last that may go. *)
   right "many_shapes.tes";
   right "functions_in_a_case.tes";
-  right "function_in_place.tes"
+  right "function_in_place.tes";
+  List.iter (right ~with_marks_in_objects:true) [ "left_out_read.tes"; "left_out_in_turn.tes"; "left_out_renamed.tes"; "left_out_never_runs.tes"; "left_out_no_use.tes" ]
 
 (* `held` gets the same case with an object of two types in it, as toArray does with the states of its streams. So the table must not say that there is only one
    of them. *)

@@ -1,0 +1,14 @@
+# What the outer match reads to ask which case q has is not read any more, since the inner match knows that. Only the note why an arm is gone still names it, and the
+# checker of memory plans refused the plan for that (bn-1ytn).
+
+type T ← A | C(Option String)
+
+f(p: T) → T ← match p
+  A | C(None) → A
+  C(Some(q)) → match p
+    A → C(Some(q))
+    C(Some(_)) → p
+    C(None) → p
+
+test "a case is matched again behind a test for it"
+  assert f(A) = A ∧ f(C(None)) = A ∧ f(C(Some("c"))) = C(Some("c"))

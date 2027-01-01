@@ -5,7 +5,7 @@ src/lost.ml
 
 == what is gone without a mark: nobody looks into lost pieces
 src/lost.ml
---         let pieces = List.map (walk ~in_lost:true ~in_plan:true lost) gone.lost in
+--         let pieces = match gone.because with Left_out _ -> [] | _ -> List.map (walk ~in_lost:true ~in_plan:true lost) gone.lost in
 ++         let pieces = if in_lost && not in_lost then List.map (walk ~in_lost:true ~in_plan:true lost) gone.lost else [] in
 
 == what is gone without a mark: a new stop that says that a pattern is known to fit may stand anywhere
@@ -35,8 +35,8 @@ src/lost.ml
 
 == what is gone without a mark: a read of another case counts as a test if a mark stands in between
 src/lost.ml
---     | Gone ({ because = Never_gives | No_jump _; _ }, rest) -> is_read rest
-++     | Gone ({ because = No_jump _; _ }, rest) -> is_read rest
+--     | Gone ({ because = Never_gives | No_jump _ | Left_out _; _ }, rest) -> is_read rest
+++     | Gone ({ because = No_jump _ | Left_out _; _ }, rest) -> is_read rest
 
 == what is gone without a mark: a mark for a test counts also without the arm
 src/lost.ml
@@ -89,3 +89,8 @@ src/lost.ml
 src/lost.ml
 --           | Yes -> lost branches; if List.for_all only_makes gone.lost && only_makes rest then incr makers
 ++           | Yes -> lost branches
+
+== what is gone without a mark: a read that is left out takes a piece with it
+src/lost.ml
+--         let pieces = match gone.because with Left_out _ -> [] | _ -> List.map (walk ~in_lost:true ~in_plan:true lost) gone.lost in
+++         let pieces = List.map (walk ~in_lost:true ~in_plan:true lost) gone.lost in

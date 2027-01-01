@@ -1,0 +1,12 @@
+# A read of a read: only marks name q, and only the mark for q names what q was read from.
+type T ← A | C((Option String, String))
+
+f(p: T) → T ← match p
+  A | C((None, _)) → A
+  C((Some(q), _)) → match p
+    A → C((Some(q), q))
+    C((Some(_), _)) → p
+    C((None, _)) → p
+
+test "a word of a word"
+  assert f(A) = A ∧ f(C((None, "b"))) = A ∧ f(C((Some("c"), "b"))) = C((Some("c"), "b"))

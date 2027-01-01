@@ -1,0 +1,15 @@
+# If the read still counted as a use, the plan would be another one with marks than without.
+type U ← N | S(String)
+type X ← E | F(Option U) | H(U, I64)
+f1(p0: X, n: I64) → U ← match p0
+  E → N
+  H(N, _) → S("bc")
+  F(None) → S("a")
+  H(S(_), _) | F(Some(N)) → S("a")
+  F(Some(S(x1))) → if n > 1 then S("a") else match p0
+    F(None) → S("bc")
+    H(N, _) | F(Some(S(_))) → S("bc")
+    F(Some(N)) | H(S(_), _) → S("bc")
+    E → S(x1)
+test "all"
+  assert f1(H(N, 0), 3) = f1(H(N, 0), 3)
