@@ -226,3 +226,8 @@ backend/runtime/src/process.rs
 backend/runtime/src/shown.rs
 --                         if signal == libc::SIGINT { end_too() } else { libc::raise(signal); }
 ++                         if signal == libc::SIGINT { end_too() }
+
+== several calls: whoever always has something to read goes on first each time
+backend/runtime/src/tasks.rs
+--                     TURN = number;
+++                     if number == usize::MAX { TURN = number }

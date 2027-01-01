@@ -4,29 +4,29 @@
 
 Line: 54.0 G
 
-In all: 54.40 G
+In all: 54.42 G
 
 | Part | Millions of instructions |
 |---|---:|
-| good | 13030 |
-| command | 4372 |
+| good | 13029 |
+| command | 4415 |
 | compiler | 3072 |
-| stops | 2595 |
+| stops | 2594 |
 | planted | 2228 |
 | programs that the command starts | 2040 |
 | comparing | 2030 |
-| refused | 1618 |
+| refused | 1617 |
 | own_names | 1592 |
-| other_programs | 1453 |
-| linkcheck | 1249 |
+| other_programs | 1452 |
+| linkcheck | 1248 |
 | promising | 1145 |
-| tasks | 1140 |
+| tasks | 1114 |
 | site | 1027 |
 | outside | 1012 |
-| hinted | 934 |
-| foldiff | 858 |
+| hinted | 933 |
+| foldiff | 857 |
 | several_files | 838 |
-| brackets | 794 |
+| brackets | 803 |
 | kept_tests | 789 |
 | checker | 761 |
 | endless | 745 |
@@ -37,22 +37,22 @@ In all: 54.40 G
 | markdown | 516 |
 | copies | 479 |
 | tickets | 458 |
-| showing | 447 |
+| showing | 448 |
 | query | 433 |
 | reached | 353 |
 | hotspots | 327 |
 | machine_code | 317 |
 | smaller_values | 248 |
 | money | 239 |
-| numbers | 215 |
+| numbers | 214 |
 | guide | 210 |
 | using_packages | 201 |
-| same_program | 165 |
 | fixes | 161 |
+| same_program | 160 |
 | other_words | 159 |
 | failing | 155 |
 | stock | 146 |
-| library again | 141 |
+| library again | 142 |
 | library_shown | 123 |
 | dice | 122 |
 | plans | 103 |
@@ -60,7 +60,7 @@ In all: 54.40 G
 | clock | 96 |
 | before the tests | 95 |
 | hash_tables | 95 |
-| birds | 85 |
+| birds | 86 |
 | collect | 78 |
 | kept_answers | 75 |
 | repairs | 57 |

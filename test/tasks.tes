@@ -191,7 +191,7 @@ run(word: String) → String
     "turns" →
       out ← std.task.mapConcurrent([0, 1, 2], 3, n ↦
         own ← std.process.lines("sh", ["-c", if n < 2 then f"yes {join(map(0..<100, _ ↦ "y"), "")} & {waiting("2")}; kill $!" else "echo a"])
-        found ← tryFold(own, 0, (sum, line) ↦ if n < 2 ∧ isOk(std.fs.readText(f"{place()}/2")) then Err(NotFound) else Ok(sum + deep(10 × length(line))))
+        found ← tryFold(own, 0, (sum, line) ↦ if n < 2 ∧ isOk(std.fs.readText(f"{place()}/2")) then Err(NotFound) else Ok(sum + deep(3 × length(line))))
         say(if n = 2 then "done 2" else "")
         mark(f"{n}")
         mark(f"sum {isOk(found)} {getOr(found, 0)}")

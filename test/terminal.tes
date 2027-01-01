@@ -23,8 +23,8 @@ held(work: Unit → a) → a
   uses process, stdout
   ← std.task.bracket((), work, (_, ending) ↦ say(f"release: {ending}"))
 
-## A program that has changed the terminal and then waits.
-raw ← "stty raw -echo isig; echo ready; "
+## A program that has changed the terminal and then waits. Without `noflsh` Linux looks whether to show ^C only after the signal, when we may have given the echo back (bn-3d4p).
+raw ← "stty raw -echo isig noflsh; echo ready; "
 
 editor ← join(
   [
@@ -64,14 +64,14 @@ main() → Result Unit IOError
       _ ← std.process.run("sleep", ["20"])
       say("not reached"))
     "ctrl-z" →
-      say(show("stty raw -echo isig; echo ready; read x; stty -a | grep -o -- '-icanon'; echo \"got $x\""))
+      say(show("stty raw -echo isig noflsh; echo ready; read x; stty -a | grep -o -- '-icanon'; echo \"got $x\""))
       say("goes on")
     # As vim and less: it puts the terminal right before it halts, and sets its own mode at once when it goes on.
     "ctrl-z, by itself" →
       say(f"{std.process.show("perl", ["-MPOSIX", "-e", editor])}")
     "ctrl-z, several" →
       out ← std.task.mapConcurrent([0, 1], 2, n ↦
-        if n = 0 then show("stty raw -echo isig; echo ready; read x; echo \"got $x\"") else f"{std.process.run("sleep", ["0.1"])}")
+        if n = 0 then show("stty raw -echo isig noflsh; echo ready; read x; echo \"got $x\"") else f"{std.process.run("sleep", ["0.1"])}")
       say(f"{out}")
     # Here and in the next four the keys come while we look for a program: see the long PATH in other_programs.ml.
     # Again and again: on a busy PC the key may come later than one look takes. It ends the first one that it meets.
@@ -82,18 +82,18 @@ main() → Result Unit IOError
     "ctrl-z, missing, slowly" →
       say("ready")
       say(f"{std.process.show("no-such-program", [])}")
-      say(showSlowly("/usr/bin/sleep 0.1; /usr/bin/stty raw -echo isig; read x; echo \"got $x\""))
+      say(showSlowly("/usr/bin/sleep 0.1; /usr/bin/stty raw -echo isig noflsh; read x; echo \"got $x\""))
     "ctrl-c, slowly" →
       say("ready")
       say(showSlowly("exec sleep 20"))
       say("not reached")
     "ctrl-z, slowly" →
       say("ready")
-      say(showSlowly("/usr/bin/sleep 0.1; /usr/bin/stty raw -echo isig; read x; echo \"got $x\""))
+      say(showSlowly("/usr/bin/sleep 0.1; /usr/bin/stty raw -echo isig noflsh; read x; echo \"got $x\""))
     "ctrl-z, several, slowly" →
       out ← std.task.mapConcurrent([0, 1], 2, n ↦
         if n = 0 then
-          showSlowly(f"/usr/bin/stty raw -echo isig; : > '{place}/1'; read x; echo \"got $x\"")
+          showSlowly(f"/usr/bin/stty raw -echo isig noflsh; : > '{place}/1'; read x; echo \"got $x\"")
         else
           _ ← std.process.run("env", ["/usr/bin/sh", "-c", waiting("1")])
           say("ready")

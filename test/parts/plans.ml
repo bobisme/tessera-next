@@ -579,8 +579,13 @@ let in_compiler () =
 
 (* Random ones, each run on every input. More of them with ./check plans small, and 20,000 before a landing (`plans` in once.py). So not in ./check all, which has no room for them. *)
 let small () =
-  let found = Small_plans.look 1 2500 in
-  check "random small plans: what is said of them, and what happens" ~wanted:"as it should be" ~got:(if Small_plans.is_good found then "as it should be" else Small_plans.said found)
+  let good = "as it should be" in
+  let plans name found = check name ~wanted:good ~got:(if Small_plans.is_good found then good else Small_plans.said found) in
+  plans "random small plans: what is said of them, and what happens" (Small_plans.look 1 2500);
+  plans "random small plans about who holds what" (Small_holds.look 1 2500);
+  (* Not the plan, but what the passes make of a program: ./check plans passes. *)
+  let found = Small_passes.look 1 400 in
+  check "random small programs do the same behind the passes" ~wanted:good ~got:(if found.faults = [] then good else Small_passes.said found)
 
 (* The table that Flat gives for cases in cases, in a program with all kinds of them. Asked for here, since ./check planted runs without TESSERA_CHECK_PLAN. *)
 let cases_in_cases () =

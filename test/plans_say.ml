@@ -180,9 +180,23 @@ let random seed count =
   print_endline (String.concat ", " (List.filter_map of_generator (List.sort compare (List.of_seq (Hashtbl.to_seq numbers)))))
 
 let small seed count =
-  let found = Small_plans.look seed count in
-  if not (Small_plans.is_good found) then add "faults" 1;
-  print_endline (Small_plans.said found)
+  let one what found =
+    if not (Small_plans.is_good found) then add "faults" 1;
+    Printf.printf "%s: %s\n" what (Small_plans.said found)
+  in
+  one "what is there" (Small_plans.look seed count);
+  one "who holds what" (Small_holds.look seed count)
+
+let passes seed count =
+  let found = Small_passes.look seed count in
+  if found.faults <> [] then add "faults" 1;
+  print_endline (Small_passes.said found)
+
+let native seed count =
+  let faults = Small_passes.native seed count "../_build/small-passes" in
+  if faults <> [] then add "faults" 1;
+  List.iter print_endline faults;
+  Printf.printf "small programs as machine code: %d, %d of them do something else\n" count (List.length faults)
 
 let () =
   let start = Unix.gettimeofday () in
@@ -190,9 +204,11 @@ let () =
   | [] ->
       List.iter (fun path -> program path (Build.read_file path)) (Pieces.files "." @ Pieces.files "../programs" @ Pieces.files "../bench");
       List.iter listed (List.concat_map texts [ "."; "stops"; "look"; "explained"; "measured" ])
-  (* The small ones take a fiftieth of a millisecond each. *)
-  | [ "random"; seed; count ] -> random (int_of_string seed) (int_of_string count); small (int_of_string seed) (20 * int_of_string count)
+  (* The small plans take a fiftieth of a millisecond each, the small programs half of one. *)
+  | [ "random"; seed; count ] -> let seed = int_of_string seed and count = int_of_string count in random seed count; small seed (20 * count); passes seed (10 * count); native seed (min 300 count)
   | [ "small"; seed; count ] -> small (int_of_string seed) (int_of_string count); exit (min 1 (bad ()))
+  | [ "native"; seed; count ] -> native (int_of_string seed) (int_of_string count); exit (min 1 (bad ()))
+  | [ "passes"; seed; count ] -> passes (int_of_string seed) (int_of_string count); exit (min 1 (bad ()))
   | files -> List.iter (fun path -> program path (Build.read_file path)) files);
   Printf.printf "marks: %s\n" (String.concat ", " (List.map (fun kind -> Printf.sprintf "%s %d" kind (number kind)) kinds_of_marks));
   Printf.printf "plans: %d programs, %d plans, %d functions; %d faults, in %.0f seconds\n" (number "programs") (number "plans") (number "functions") (bad ()) (Unix.gettimeofday () -. start);

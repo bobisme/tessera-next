@@ -14,7 +14,8 @@ let shape n there = { numbers = [ (0, Int64.of_int n) ]; there }
 let option = [ shape 0 []; shape 1 [ 1 ] ]
 let value ?(first = 0) ?(last = first + 1) shapes = { first; last; shapes }
 
-type plan = { func : func; kinds : kind Table.t; many : (int, shaped list) Hashtbl.t; variables : int }
+(* The parameters are objects with an object in them (`Ref`), and options, each as its number and its word. `owned`: those that the function takes over; the others are lent. *)
+type plan = { func : func; kinds : kind Table.t; many : (int, shaped list) Hashtbl.t; variables : int; owned : int list }
 
 let pick all = List.nth all (Random.int (List.length all))
 let chance n = Random.int n = 0
@@ -24,7 +25,7 @@ let is n x = Op (IEqual, [ Var x; int n ])
 (* A few that do not fit into an int, or not into its half. Here and there one stands instead of 0, 1 or 2. *)
 let large = [ 5_000_000_000L; -5_000_000_000L; 0x4000_0000_0000_0000L; Int64.min_int; Int64.max_int ]
 (* For whoever only asks whether two are the same. *)
-let as_int n = match List.find_index (Int64.equal n) large with Some i -> 100 + i | None -> Int64.to_int n
+let as_int n = if n >= 0L && n < 100L then Int64.to_int n else match List.find_index (Int64.equal n) large with Some i -> 100 + i | None -> Int64.to_int n
 let some_number () = if chance 5 then pick large else Int64.of_int (Random.int 3)
 
 (* What can be used at a place. `words`: each word that may be 0, with the number that says so. `labels`: whether the object still has to be given back there. *)
@@ -180,98 +181,153 @@ let draw () =
   in
   let body = go (2 + Random.int 5) { numbers = List.map fst given; words = List.map (fun (n, w) -> (w, n)) given; labels = []; owes = true } in
   let params = List.concat_map (fun (n, w) -> [ (n, Raw); (w, Maybe) ]) given @ [ (object_, Ref); (own, Ref) ] in
-  { func = { name = "f"; params; results = [ Raw ]; body }; kinds; many; variables = !next }
+  { func = { name = "f"; params; results = [ Raw ]; body }; kinds; many; variables = !next; owned = [ own ] }
 
 exception Goes_wrong
 exception Stops
 exception Jumped of int
 
-(* A word is its number, or 1 for an object and 0 for none. `case`: that of the object. *)
+(* `outside`: the caller has a holder too, and wants it to be there still. `is_there`: false for the word 0 of an option. Nobody may use that one, but its holders count too: the checker
+   counts them, since it mostly does not know that the word is 0. *)
+type word = Number of int | Object of thing
+and thing = { mutable holders : int; part : word; outside : bool; is_there : bool }
+
+let is_number n = function Number m -> m = n | Object _ -> false
+let is_there = function Object one -> one.is_there | Number _ -> false
+
+(* Gives whether the holders of all words that were 0 came out right too. If not, nothing goes wrong, but the checker may refuse the plan. `case`: that of all objects, `seen`: the marks that a
+   run comes by, and what was there of the number that each speaks of. *)
 let run ~seen plan given case =
-  let values = Array.make (plan.variables + 1) 0 and holds = Array.make (plan.variables + 1) 0 in
-  let params = List.map fst plan.func.params in
-  List.iteri (fun i v -> values.(v) <- (if i < 2 * options then (given lsr (i / 2)) land 1 else 1)) params;
-  let own = List.nth params ((2 * options) + 1) in
-  holds.(own) <- 1;
-  let drop v = if holds.(v) = 0 then raise Goes_wrong else holds.(v) <- holds.(v) - 1 in
-  let rec word e =
-    match e with
-    | Var v -> values.(v)
-    | Int n -> as_int n
-    | Str _ -> 1
-    | Tag _ -> case
-    | Op (_, [ a; b ]) -> Bool.to_int (word a = word b)
-    | Length a -> if word a = 0 then raise Goes_wrong else 5
-    | Let (v, a, b) -> values.(v) <- word a; word b
-    | e -> List.hd (go e)
+  let values = Array.make (plan.variables + 1) (Number 0) and all = ref [] and is_strict = ref false in
+  let thing ?(part = Number 0) ?(is_there = true) outside = let one = { holders = 1; part; outside; is_there } in all := one :: !all; Object one in
+  let start at (v, kind) =
+    let bit = (given lsr at) land 1 and lent = not (List.mem v plan.owned) in
+    values.(v) <- (match kind with Raw -> Number bit | Maybe -> thing ~is_there:(bit = 1) lent | Ref -> thing ~part:(thing lent) lent);
+    if kind = Maybe then at + 1 else at
+  in
+  ignore (List.fold_left start 0 plan.func.params);
+  let alive = function Object one when one.is_there && one.holders > 0 -> one | _ -> raise Goes_wrong in
+  let by n = function
+    | Object one when not one.is_there -> if one.holders < 1 then is_strict := true; one.holders <- one.holders + n
+    | word -> let one = alive word in one.holders <- one.holders + n
+  in
+  let rec drop word =
+    by (-1) word;
+    match word with Object { holders = 0; is_there = true; part = Object _ as part; _ } -> drop part | _ -> ()
+  in
+  let rec word e = match go e with [ one ] -> one | _ -> raise Goes_wrong
   and go e =
     match e with
+    | Var v -> [ values.(v) ]
+    | Int n -> [ Number (as_int n) ]
+    | Str _ -> [ thing true ]
+    | Tag (a, _) -> ignore (alive (word a)); [ Number case ]
+    | Length a -> ignore (alive (word a)); [ Number 5 ]
+    | Part (a, _, _) -> [ (alive (word a)).part ]
+    | Op (_, [ a; b ]) -> ( match (word a, word b) with Number a, Number b -> [ Number (Bool.to_int (a = b)) ] | _ -> raise Goes_wrong)
     | Words all -> List.map word all
     | Let (v, a, b) -> values.(v) <- word a; go b
     | Many (vs, a, b) ->
-        let words = Array.of_list (go a) in
-        let fits { first; last; shapes } =
-          let is_right (shape : shape) =
-            List.for_all (fun (at, n) -> words.(first + at) = as_int n) shape.numbers && List.for_all (fun at -> (words.(first + at) <> 0) = List.mem at shape.there) (List.init (last - first) succ)
+        let words = Array.of_list (List.map2 (fun v word -> if Table.find plan.kinds v = Maybe then option_word word else word) vs (go a)) in
+        let is_right { first; last; shapes } =
+          let has (shape : shape) =
+            let rec objects at = first + at > last || (is_there words.(first + at) = List.mem at shape.there && objects (at + 1)) in
+            List.for_all (fun (at, n) -> is_number (as_int n) words.(first + at)) shape.numbers && objects 1
           in
-          List.exists is_right shapes
+          List.exists has shapes
         in
-        if not (List.for_all fits (Hashtbl.find plan.many (List.hd vs))) then raise Goes_wrong;
+        if not (List.for_all is_right (Hashtbl.find plan.many (List.hd vs))) then raise Goes_wrong;
         List.iteri (fun i v -> values.(v) <- words.(i)) vs;
         go b
-    | If (a, b, c) -> if word a = 0 then go c else go b
+    | If (a, b, c) -> if is_number 0 (word a) then go c else go b
     | Block (label, a, b) -> ( try go a with Jumped l when l = label -> go b)
     | Jump label -> raise (Jumped label)
     | Stop _ -> raise Stops
-    | Drop (v, e) -> drop v; go e
+    | Dup (v, e) -> by 1 values.(v); go e
+    | Drop (v, e) -> drop values.(v); go e
+    | Open (v, _, [ (_, part) ], _, e) ->
+        let one = alive values.(v) in
+        if one.holders > 1 then by 1 one.part;
+        one.holders <- one.holders - 1;
+        values.(part) <- one.part;
+        go e
     | Gone (({ because = Is { value; _ } | Is_not { value; _ }; _ } as mark), e) -> seen := (mark, word value) :: !seen; go e
     | Gone ({ because = Never_gives; _ }, e) -> ignore (go e); raise Goes_wrong
     | Gone ({ because = No_jump label; _ }, e) -> ( try go e with Jumped l when l = label -> raise Goes_wrong)
-    | Open (v, _, parts, _, e) -> drop v; List.iter (fun (_, part) -> values.(part) <- 1; holds.(part) <- 1) parts; go e
-    | e -> [ word e ]
+    | _ -> raise Goes_wrong
+  (* A 0 that stands in the plan is an option without a holder, or with one: here it has one, so a plan that only borrows it counts as one that may be refused. *)
+  and option_word = function
+    | Number 0 -> thing ~is_there:false false
+    | Object { is_there = false; holders; _ } as word when holders < 1 -> is_strict := true; word
+    | word -> word
   in
-  match go plan.func.body with _ -> if Array.exists (( <> ) 0) holds then raise Goes_wrong | exception Stops -> ()
+  match go plan.func.body with
+  | exception Stops -> true
+  | _ ->
+      let is_right one = one.holders = Bool.to_int one.outside in
+      if List.exists (fun one -> one.is_there && not (is_right one)) !all then raise Goes_wrong;
+      (not !is_strict) && List.for_all is_right !all
 
-let is_right plan =
+type answer = Right | Right_but_strict | Wrong
+
+(* Of all inputs together. *)
+let answer plan =
   let seen = ref [] in
-  let rec all n = n < 0 || ((match run ~seen plan (n / cases_of_object) (n mod cases_of_object) with () -> true | exception Goes_wrong -> false) && all (n - 1)) in
+  let one answer n =
+    if answer = Wrong then Wrong else match run ~seen plan (n / cases_of_object) (n mod cases_of_object) with true -> answer | false -> Right_but_strict | exception Goes_wrong -> Wrong
+  in
+  let answer = Seq.fold_left one Right (Seq.init (cases_of_object lsl options) Fun.id) in
   (* What a mark says of a number, against all that the number was there. *)
   let is_true (mark, _) =
-    let was n = List.exists (fun (other, m) -> other == mark && m = as_int n) !seen in
+    let was n = List.exists (fun (other, m) -> other == mark && m = Number (as_int n)) !seen in
     match mark.because with
-    | Is { found; _ } -> List.for_all (fun (other, m) -> other != mark || m = as_int found) !seen
+    | Is { found; _ } -> List.for_all (fun (other, m) -> other != mark || m = Number (as_int found)) !seen
     | Is_not { asked; found; _ } -> asked <> found && was found && not (was asked)
     | Never_gives | No_jump _ -> true
   in
-  all ((cases_of_object lsl options) - 1) && List.for_all is_true !seen
+  if answer = Wrong || List.for_all is_true !seen then answer else Wrong
 
+(* What the checker refuses. Any exception out of it is a mistake in the checker, and no refusal. *)
 let faults plan =
   let modes = Hashtbl.create 1 and of_params = Hashtbl.create 1 in
-  let count = List.length plan.func.params in
-  Hashtbl.replace modes "f" (Array.init count (fun i -> i = count - 1));
-  Hashtbl.replace of_params "f" (List.init options (fun i -> value ~first:(2 * i) option));
-  try Plan_check.faults ~shapes:{ of_params; of_results = Hashtbl.create 1; of_many = plan.many } ([ plan.func ], plan.kinds, modes)
-  with e -> [ "it ends with " ^ Printexc.to_string e ]
+  let params = plan.func.params in
+  Hashtbl.replace modes "f" (Array.of_list (List.map (fun (v, _) -> List.mem v plan.owned) params));
+  Hashtbl.replace of_params "f" (List.concat (List.mapi (fun i (_, kind) -> if kind = Maybe then [ value ~first:(i - 1) option ] else []) params));
+  match Plan_check.faults ~shapes:{ of_params; of_results = Hashtbl.create 1; of_many = plan.many } ([ plan.func ], plan.kinds, modes) with
+  | said -> Ok said
+  | exception e -> Error (Printexc.to_string e)
 
-type found = { right : int; wrong : int; holes : (string * string) list; false_alarms : (string * string) list (* the plan and what was said of it, the smallest ones first *) }
+(* `excused`: they do nothing wrong, but the checker refused them and may do so. The others with the seed, the plan and what was said of it. *)
+type found = { right : int; wrong : int; excused : int; holes : (int * string * string) list; false_alarms : (int * string * string) list; ended : (int * string * string) list }
 
-let look seed count =
-  Random.init seed;
-  let one found _ =
+(* `right`: None if the checker may refuse it. *)
+let look_with ~draw ~right seed count =
+  let one found i =
+    let seed = seed + i in
+    Random.init seed;
     let plan = draw () in
-    match (faults plan, is_right plan) with
-    | [], true -> { found with right = found.right + 1 }
-    | _ :: _, false -> { found with wrong = found.wrong + 1 }
-    | [], false -> { found with holes = (print plan.func, "accepted, but it goes wrong") :: found.holes }
-    | why :: _, true -> { found with false_alarms = (print plan.func, why) :: found.false_alarms }
+    let with_ why others = (seed, print plan.func, why) :: others in
+    match faults plan with
+    | Error why -> { found with ended = with_ ("the checker ends with " ^ why) found.ended }
+    | Ok said -> (
+        match (said, right plan said) with
+        | [], (Some true | None) -> { found with right = found.right + 1 }
+        | [], Some false -> { found with holes = with_ "accepted, but it goes wrong" found.holes }
+        | _, Some false -> { found with wrong = found.wrong + 1 }
+        | _, None -> { found with excused = found.excused + 1 }
+        | why :: _, Some true -> { found with false_alarms = with_ why found.false_alarms })
   in
-  let found = Seq.fold_left one { right = 0; wrong = 0; holes = []; false_alarms = [] } (Seq.take count (Seq.ints 0)) in
-  let sorted = List.sort (fun (a, _) (b, _) -> Int.compare (String.length a) (String.length b)) in
-  { found with holes = sorted found.holes; false_alarms = sorted found.false_alarms }
+  Seq.fold_left one { right = 0; wrong = 0; excused = 0; holes = []; false_alarms = []; ended = [] } (Seq.init count Fun.id)
+
+let look = look_with ~draw ~right:(fun plan _ -> Some (answer plan <> Wrong))
 
 (* In one line, and the smallest ones of each sort. *)
 let said found =
-  let few all = String.concat "" (List.map (fun (plan, why) -> Printf.sprintf "%s\n%s\n" why plan) (List.take 2 all)) in
-  Printf.sprintf "%s%ssmall plans: %d right ones, %d wrong ones, %d holes, %d false alarms" (few found.holes) (few found.false_alarms) found.right found.wrong (List.length found.holes) (List.length found.false_alarms)
+  let few all =
+    let sorted = List.sort (fun (_, a, _) (_, b, _) -> Int.compare (String.length a) (String.length b)) all in
+    String.concat "" (List.map (fun (seed, plan, why) -> Printf.sprintf "seed %d: %s\n%s\n" seed why plan) (List.take 2 sorted))
+  in
+  Printf.sprintf "%s%s%ssmall plans: %d right ones, %d wrong ones, %d refused with an excuse, %d holes, %d false alarms, %d where the checker ends" (few found.ended) (few found.holes) (few found.false_alarms)
+    found.right found.wrong found.excused (List.length found.holes) (List.length found.false_alarms) (List.length found.ended)
 
-let is_good found = found.holes = [] && found.false_alarms = [] && found.right > 0 && found.wrong > 0
+let is_good found = found.holes = [] && found.false_alarms = [] && found.ended = [] && found.right > 0 && found.wrong > 0

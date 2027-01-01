@@ -1,0 +1,36 @@
+== the wrong arm stays where a test is a number
+src/memory.ml
+--       | Int n -> t.gone <- t.gone + 1; let why = Is { value = a; found = n } in let stays, lost = arms why b c in mark t why [ lost ] (share t is known names stays)
+++       | Int n -> t.gone <- t.gone + 1; let why = Is { value = a; found = n } in let lost, stays = arms why b c in mark t why [ lost ] (share t is known names stays)
+
+== a test of two numbers is worked out wrongly
+src/flat.ml
+--               | Op (IEqual, [ Int a; Int b ]) -> Int (if a = b then 1L else 0L)
+++               | Op (IEqual, [ Int a; Int b ]) -> Int (if a = b || b = 2L then 1L else 0L)
+
+== a sum that can stop moves in front of the test
+src/memory.ml
+--       | _ -> If (a, share t (List.fold_left (fun is (what, n) -> M.add what n is) is found) known names b, share t is known names c))
+++       | _ -> (match b with Let (v, (Checked _ as sum), b) -> Let (v, share t is known names sum, share t is known names (If (a, b, c))) | _ -> If (a, share t (List.fold_left (fun is (what, n) -> M.add what n is) is found) known names b, share t is known names c)))
+
+== the checker of plans: a borrowed word forgets the other one that it may come from
+src/plan_check.ml
+--     add t { nothing with from; also; zero_too = zero_on here a || zero_on there b })
+++     add t { nothing with from; also = (ignore also; always); zero_too = zero_on here a || zero_on there b })
+
+== numbers that are read in front of a call all get one name
+src/memory.ml
+--               let read e (i, layout) =
+--                 let own = t.fresh () in
+++               let own = t.fresh () in
+++               let read e (i, layout) =
+
+== a call that takes a record and writes to a part of it gets no holder of its own
+src/memory.ml
+--         | Some (x, own, node) -> Let (own, Dup (x, Var x), go t
+++         | Some (x, own, node) -> Let (own, Var x, go t
+
+== the checker of plans ends by itself where it should refuse a plan
+src/plan_check.ml
+--     | 0 -> refuse t way "%s is %s, but this way has no hold of it to give" (name t x) how
+++     | 0 -> failwith how
