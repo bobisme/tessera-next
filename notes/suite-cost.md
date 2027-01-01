@@ -4,15 +4,15 @@
 
 Line: 54.0 G
 
-In all: 55.44 G
+In all: 55.28 G
 
 | Part | Millions of instructions |
 |---|---:|
-| good | 13883 |
-| command | 4463 |
+| good | 13882 |
+| command | 4447 |
 | compiler | 3158 |
-| programs that the command starts | 2295 |
-| planted | 2256 |
+| planted | 2257 |
+| programs that the command starts | 2149 |
 | comparing | 2031 |
 | refused | 1617 |
 | own_names | 1593 |
@@ -20,14 +20,14 @@ In all: 55.44 G
 | other_programs | 1460 |
 | linkcheck | 1279 |
 | promising | 1149 |
-| tasks | 1104 |
+| tasks | 1107 |
 | site | 1062 |
 | outside | 1029 |
 | hinted | 944 |
 | foldiff | 879 |
 | several_files | 821 |
 | kept_tests | 790 |
-| brackets | 771 |
+| brackets | 772 |
 | checker | 762 |
 | endless | 743 |
 | code_size | 735 |
@@ -37,7 +37,7 @@ In all: 55.44 G
 | markdown | 534 |
 | copies | 486 |
 | tickets | 477 |
-| showing | 453 |
+| showing | 450 |
 | query | 433 |
 | plans | 404 |
 | reached | 359 |
