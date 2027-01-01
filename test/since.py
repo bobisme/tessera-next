@@ -138,6 +138,48 @@ def resolved(repo):
     return tested, ["B"]
 
 
+def with_passes(repo):
+    """The passes and their mistakes, in main already: a new entry would be asked for in any case."""
+    files = ("cases", "flat", "joined", "memory", "opened_as", "plan_check", "clif")
+    repo.git("checkout", "-q", "main")
+    os.makedirs(f"{repo.top}/src")
+    for file in files:
+        repo.write(f"src/{file}.ml", f"top {file}\n\n\n\n\n\n")
+    repo.write("test/planted/three.txt", "\n".join(entry(file, f"src/{file}.ml", f"top {file}") for file in files))
+    repo.commit()
+    repo.git("checkout", "-q", "work")
+    repo.git("merge", "-q", "--no-edit", "main")
+
+
+def in_front(name):
+    def case(repo):
+        with_passes(repo)
+        tested = repo.git("rev-parse", "HEAD")
+        repo.more(f"src/{name}.ml")
+        repo.commit()
+        return tested, sorted([name, "memory", "opened_as"])
+    case.__doc__ = f"{name}.ml stands in front of memory.ml: the mistakes there are asked for too, and no others, not those of the checker either"
+    return case
+
+
+def in_front_in_main(repo):
+    """a pass in front of memory.ml changed here, was tested, and changes in main too"""
+    with_passes(repo)
+    repo.more("src/cases.ml")
+    tested = repo.commit()
+    repo.in_main(lambda: repo.write("src/cases.ml", "first\n" + repo.read("src/cases.ml")))
+    return tested, ["cases", "memory", "opened_as"]
+
+
+def in_front_tested(repo):
+    """a pass in front of memory.ml changed here and was tested: main has something else"""
+    with_passes(repo)
+    repo.more("src/cases.ml")
+    tested = repo.commit()
+    repo.in_main(lambda: repo.more("c.ml"))
+    return tested, []
+
+
 def nothing_new(repo):
     """main has nothing new"""
     repo.more("a.ml", "b.ml")
@@ -149,7 +191,7 @@ with own_folder.folder("since-program") as place:
     planted = f"{place}/planted"
     subprocess.run([f"{HERE}/_build/default/bin/main.exe", "build", "programs/planted/src/main.tes", "-o", planted], cwd=HERE, check=True)
     PROGRAM = open(planted, "rb").read()
-for case in (both_sides, new_entry, moved_entry, moved_to_another_kind, renamed, removed, resolved, nothing_new):
+for case in (both_sides, new_entry, moved_entry, moved_to_another_kind, renamed, removed, resolved, in_front("cases"), in_front("flat"), in_front("joined"), in_front_in_main, in_front_tested, nothing_new):
     with own_folder.folder("since") as top:
         repo = Repository(f"{top}/repo")
         tested, wanted = case(repo)
@@ -177,5 +219,5 @@ with own_folder.folder("since") as top:
             if got != wanted:
                 failed += 1
                 print(f"FAILED  the size of {words}, {who[-1]}: got {got}, wanted {wanted}")
-print(f"since: {26 - failed} of 26 cases as wanted")
+print(f"since: {36 - failed} of 36 cases as wanted")
 sys.exit(failed > 0)

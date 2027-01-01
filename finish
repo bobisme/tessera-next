@@ -40,6 +40,8 @@ COST = "notes/suite-cost.md"
 # Up to the line a landing may add 0.3 G, above it 0.1. Once the suite is at LOWER the line is there, and it never goes up (2026-12-31).
 FIRST_LINE, LOWER, BELOW, ABOVE = 54.0, 50.0, 0.3, 0.1
 REPAIRS = "repairs a wrong result"
+# Once, for one bone, and so much: only the lead says it. Whoever needs it asks with the number.
+ALLOWED = r"the lead allows ([0-9]+\.[0-9]+) G more \(bn-[a-z0-9]+\)"
 NOTHING_TESTED = [".", ":!.bones", ":!notes/*.md", ":!AGENTS.md"]
 
 
@@ -406,7 +408,12 @@ class Landing:
                 say(f"the suite costs {in_all(parts):.2f} G, and {in_all(was):.2f} in main. A landing may add {BELOW} G up to {line:.0f} G, and {ABOVE} above")
                 say(grown(was, parts))
                 say(dearest(parts))
-                if REPAIRS not in self.message:
+                allowed = re.findall(ALLOWED, self.message)
+                if len(allowed) > 1:
+                    stop("the message says more than once what the lead allows")
+                if allowed and REPAIRS not in self.message and round(in_all(parts) - in_all(was), 2) > float(allowed[0]):
+                    stop(f"the suite costs more than that too: the lead allows {allowed[0]} G")
+                if not allowed and REPAIRS not in self.message:
                     stop(f"the suite costs too much. Take out work that is done twice or for nothing: notes/for-agents.md. Only if this {REPAIRS}, say so in the message, in these words")
         self.cost = LOWER if in_all(parts) <= LOWER else line, parts
 

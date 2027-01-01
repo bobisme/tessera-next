@@ -1,7 +1,8 @@
 """Do the tests find mistakes? Plants those of planted/*.txt into copies, one at a time in each, and runs the tests each time.
 
 ./check planted [WORDS]     only mistakes whose name or file has these words
-./check planted --changed main     before a landing: those in files that differ from main (or another commit), and new entries. Of all the others it
+./check planted --changed main     before a landing: those in files that differ from main (or another commit), and new entries. If a pass in front of
+                            memory.ml differs (IN_FRONT), also those of memory.ml (BEHIND). Of all the others it
                             only looks whether their lines are still there. All of them run twice a day on main.
 ./check planted --changed main --since COMMIT     of those only the ones in files that differ from COMMIT too. ./finish asks for this behind a merge, if
                             the others were found in COMMIT already.
@@ -489,6 +490,16 @@ def plant(entry, free):
         free.put(copy)
 
 
+# What the first ones make of a program is what the others get. 44cad898 put a small function in the place of its call (cases.ml), and a mistake in memory.ml was no longer found by the
+# test made for it: nobody was told until somebody changed memory.ml. Not plan_check.ml: its mistakes are found by plans written by hand, which no pass touches (and 25 s more).
+IN_FRONT = {"src/cases.ml", "src/flat.ml", "src/joined.ml"}
+BEHIND = {"src/memory.ml", "src/opened_as.ml"}
+
+
+def with_those_behind(files):
+    return files | BEHIND if files & IN_FRONT else files
+
+
 def changed_since(commit, tested=None):
     """The entries in files that differ from what this folder has in common with the commit, and those that are new. `tested`: a commit in which they were
     all found. Then only those whose file, or whose own text, is not as it was there."""
@@ -504,6 +515,7 @@ def changed_since(commit, tested=None):
     base = git("merge-base", "HEAD", commit).strip()
     names = lambda *words: {name for name in git(*words).split("\0") if name}
     files = names("diff", "-z", "--name-only", "--no-renames", base) | names("ls-files", "-z", "--others", "--exclude-standard")
+    asked = with_those_behind(files)
     there = names("ls-tree", "-z", "-r", "--name-only", base, "--", "test/planted/")
     old = {e for path in files & there for e in entries_of(path, git("show", f"{base}:{path}"))}
     found, gone = [], []
@@ -515,7 +527,7 @@ def changed_since(commit, tested=None):
             file = f"{ROOT}/{e[1]}"
             if not os.path.exists(file) or read(file).decode().count(e[2]) != 1:
                 gone.append(f"OUT OF DATE  {e[0]} | its lines do not stand exactly once in {e[1]}")
-            if e[1] in files or short in files and e not in old:
+            if e[1] in asked or short in files and e not in old:
                 found.append(e)
     if gone:
         sys.exit("\n".join(gone))
@@ -525,6 +537,7 @@ def changed_since(commit, tested=None):
         old = {e for path in since & there for e in entries_of(path, git("show", f"{tested}:{path}"))}
         # Where an entry stands does not matter, except for the few files whose mistakes only one program has to find: `entries_of` puts that into the entry.
         same = {e for path in there - since for e in entries_of(path, git("show", f"{tested}:{path}"))}
+        since = with_those_behind(since)
         found = [e for e in found if e[1] in since or e not in old | same]
     return found
 

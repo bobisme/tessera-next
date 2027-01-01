@@ -18,6 +18,13 @@ readAt(commit: String, files: Array String) → Result (Array Entry) String
     flatten,
   )
 
+# What the first ones make of a program is what the others get. As in test/planted.py, where the reason stands.
+inFront: Set String ← Set.from(["src/cases.ml", "src/flat.ml", "src/joined.ml"])
+behind: Array String ← ["src/memory.ml", "src/opened_as.ml"]
+
+withThoseBehind(files: Array String) → Set String ←
+  Set.from(if any(files, path ↦ path ∈ inFront) then [..files, ..behind] else files)
+
 ## The entries in files that differ from what this folder has in common with the commit, and those that are new. `here`: each file of planted with its entries. Of all others too: an Err names those whose lines are not there any more.
 ## `tested`: a commit in which they were all found. Then only those whose file, or whose own text, is not as it was there.
 pub since(
@@ -36,6 +43,7 @@ pub since(
     known ← names(["diff", "-z", "--name-only", "--no-renames", base])?
     new ← names(["ls-files", "-z", "--others", "--exclude-standard"])?
     changed ← Set.from([..known, ..new])
+    asked ← withThoseBehind([..known, ..new])
     there ← names(["ls-tree", "-z", "-r", "--name-only", base, "--", "test/planted/"])?
     old ← readAt(base, filter(there, path ↦ path ∈ changed))?
     before ← Set.from(map(old, self.entries.id))
@@ -49,11 +57,11 @@ pub since(
     else
       chosen ← flatten(map(here, ((file, entries)) ↦
         filter(entries, entry ↦
-          entry.path ∈ changed ∨ file ∈ changed ∧ ¬(self.entries.id(entry) ∈ before))))
+          entry.path ∈ asked ∨ file ∈ changed ∧ ¬(self.entries.id(entry) ∈ before))))
       match tested
         None → Ok(chosen)
         Some(earlier) →
-          later ← Set.from(names(["diff", "-z", "--name-only", "--no-renames", earlier])?)
+          later ← withThoseBehind(names(["diff", "-z", "--name-only", "--no-renames", earlier])?)
           were ← names(["ls-tree", "-z", "-r", "--name-only", earlier, "--", "test/planted/"])?
           # Where an entry stands does not matter, except for the few files whose mistakes only one program has to find: that is part of the entry.
           passed ← Set.from(map(readAt(earlier, were)?, self.entries.id))

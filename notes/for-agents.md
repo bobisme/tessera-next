@@ -36,7 +36,8 @@ weaker or quicker, or splits one, runs all of them, since the mistakes that it f
 **What the suite may cost** (2026-12-31). `./finish` compares `./check all` with what it cost in main, [suite-cost.md](suite-cost.md). Up to the line there a landing may add 0.3 G, above it 0.1.
 Once the suite is at 50 G the line moves there by itself; it never goes up. If it stops you, it names the parts that grew and the ten dearest. Make room with work that is done twice or for nothing.
 Fewer cases or a weaker test only if you run the planted mistakes of that part before and after, and a line in the commit says what is tested less. No test moves elsewhere to get round the
-limit. A landing that repairs a wrong result may add more, up to the 60 G: then "repairs a wrong result" stands in its message, in these words. `./finish --cost` shows the ten dearest parts and
+limit. A landing that repairs a wrong result may add more, up to the 60 G: then "repairs a wrong result" stands in its message, in these words. For anything else only the lead gives an
+exception, once and for one bone: ask with the number. Then "the lead allows 0.8 G more (bn-2q9w)" stands in the message, and `./finish` stops at more than that. `./finish --cost` shows the ten dearest parts and
 what grew within a day.
 
 **The review** you start yourself: a fresh subagent that has not seen your reasons. Give it the workspace, the commit, what the change has to hold to, and

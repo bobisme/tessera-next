@@ -746,7 +746,7 @@ def cost_there(repo):
 
 
 def suite_cost(repo):
-    """What the suite costs stands in main. A landing adds at most 0.3 G up to the line, 0.1 above, or repairs a wrong result; the line only goes down"""
+    """What the suite costs stands in main. A landing adds at most 0.3 G up to the line, 0.1 above, or repairs a wrong result, or the lead allows it; the line only goes down"""
     repo.write(".gitignore", repo.git("show", "main:.gitignore") + "\n_build/\n")
     repo.commit("_build")
     repo.run("maw", "epoch", "sync")
@@ -776,6 +776,13 @@ def suite_cost(repo):
     lands(False, *[costs_now(good=40050, site=15160)] * 2, there=("54.0", {"good": "40100", "site": "15000"}), says=["site +160", "the ten dearest, in M: good 40050, site 15160", "STOP: the suite costs too much"])
     lands(True, costs_now(good=48000, site=15000), costs_now(good=40100, site=15000), there=("54.0", {"good": "40100", "site": "15000"}))
     lands(True, *[costs_now(good=42000, site=15000)] * 2, message=", repairs a wrong result", there=("54.0", {"good": "42000", "site": "15000"}))
+    # What the lead allows is so much and not more, and has a bone.
+    lands(False, *[costs_now(good=42500, site=15000)] * 2, message=", the lead allows 0.48 G more (bn-1abc)", says=["STOP: the suite costs more than that too"])
+    lands(False, *[costs_now(good=42500, site=15000)] * 2, message=", the lead allows 0.5 G more (bn-1abc), the lead allows 0.1 G more (bn-2abc)", says=["STOP: the message says more than once"])
+    lands(False, *[costs_now(good=42500, site=15000)] * 2, message=", the lead allows 0.5 G more", says=["STOP: the suite costs too much"])
+    lands(True, *[costs_now(good=42500, site=15000)] * 2, message=", the lead allows 0.5 G more (bn-1abc)", there=("54.0", {"good": "42500", "site": "15000"}))
+    # A repair may cost more than the lead allows.
+    lands(True, *[costs_now(good=43000, site=15000)] * 2, message=", repairs a wrong result, the lead allows 0.1 G more (bn-1abc)", there=("54.0", {"good": "43000", "site": "15000"}))
     # Up to the line 0.3; and who comes to 50 takes the line along.
     lands(True, costs_now(good=40000, site=13500), there=("54.0", {"good": "40000", "site": "13500"}))
     lands(True, costs_now(good=40300, site=13500), there=("54.0", {"good": "40300", "site": "13500"}))
@@ -1175,7 +1182,13 @@ PLANTED_IN_FINISH += [
     ("as much above the line as below", "BELOW if total <= line else ABOVE", "BELOW"),
     ("as little below the line as above", "BELOW if total <= line else ABOVE", "ABOVE"),
     ("the first run decides about the cost", "            parts = min(parts, self.cost_now() or parts, key=in_all)\n", ""),
-    ("who repairs something may not cost more", "if REPAIRS not in self.message:", "if True:"),
+    ("who repairs something may not cost more", "if not allowed and REPAIRS not in self.message:", "if not allowed:"),
+    ("what the lead allows is not heard", "if not allowed and REPAIRS not in self.message:", "if REPAIRS not in self.message:"),
+    ("what the lead allows is also the most for a repair", "if allowed and REPAIRS not in self.message and ", "if allowed and "),
+    ("the lead allows as much as anybody wants", "> float(allowed[0]):", "> 100:"),
+    ("a little more than the lead allows", "> float(allowed[0]):", "> float(allowed[0]) + 0.05:"),
+    ("what the lead allows needs no bone", r"([0-9]+\.[0-9]+) G more \(bn-[a-z0-9]+\)", r"([0-9]+\.[0-9]+) G more"),
+    ("of several amounts the first one counts", "if len(allowed) > 1:", "if False:"),
     ("the line does not go down", "LOWER if in_all(parts) <= LOWER else line, parts", "line, parts"),
     ("the line goes up again", "LOWER if in_all(parts) <= LOWER else line, parts", "LOWER if in_all(parts) <= LOWER else FIRST_LINE, parts"),
     ("the cost is not written down", "                self.write_cost()\n", ""),
