@@ -1,0 +1,24 @@
+# The code of a small function value stands in the place of its call, and there its object has the name that it has in `two`. In the same case stands another one, which took along something else.
+type F ← Made(I64 → Result I64 String) | Other(Array I64) | Third(I64)
+
+see(f: F, n: I64) → I64 ←
+  if n > 1000 then see(f, n - 1000)
+  else match f
+    Made(g) → getOr(g(n), 8)
+    Other(xs) → length(xs)
+    Third(i) → i
+
+one(xs: Array I64, n: I64) → F ←
+  if n > 1000 then one(xs, n - 1000)
+  else if n > 9 then F.Made(i ↦ if i > 2 then Ok(i + n + length(xs)) else Err("low"))
+  else if n > 5 then F.Other(xs)
+  else F.Third(n)
+
+two(xs: Array I64, n: I64) → I64 ←
+  if n > 1000 then two(xs, n - 1000)
+  else
+    g(i: I64) → Result I64 String ← if i > 6 then Ok(see(F.Made(g), i - 5)) else if i > 3 then Ok(i + length(xs)) else Err("low")
+    getOr(g(n), 8) + see(F.Made(g), n)
+
+test "a small function is called where it is made, and goes into a case"
+  assert (two([1, 2], 5), two([1], 2), see(one([1], 10), 10), see(one([1], 6), 6)) = (14, 16, 21, 1)

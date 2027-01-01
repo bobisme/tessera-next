@@ -76,6 +76,9 @@ let look what (lowered : unit -> Lower.lowered) =
         add "plans" 1;
         add "functions" (List.length functions);
         List.iter (fault "%s%s: %s" what how) (Plan_check.faults ~shapes plan);
+        let unknown, known = Opened_as.unknown shapes in
+        add "unknown" unknown;
+        add "known" known;
         if marks then with_marks (what ^ how) lowered functions
   in
   one "";
@@ -211,5 +214,9 @@ let () =
   | [ "passes"; seed; count ] -> passes (int_of_string seed) (int_of_string count); exit (min 1 (bad ()))
   | files -> List.iter (fun path -> program path (Build.read_file path)) files);
   Printf.printf "marks: %s\n" (String.concat ", " (List.map (fun kind -> Printf.sprintf "%s %d" kind (number kind)) kinds_of_marks));
+  (* Of two types in one group nothing is known, as of the states of streams: 1 of 5,000 objects. If it is 1 of 1,000, src/opened_as.ml or Flat loses them, and the checker sees less. *)
+  let unknown = number "unknown" and all = number "unknown" + number "known" in
+  Printf.printf "table of shapes: %d objects, %d of them unknown\n" all unknown;
+  if (not !one_way_with_marks) && all > 10_000 && unknown * 1000 > all then fault "of %d objects of %d in the table of shapes it does not say as what they are opened" unknown all;
   Printf.printf "plans: %d programs, %d plans, %d functions; %d faults, in %.0f seconds\n" (number "programs") (number "plans") (number "functions") (bad ()) (Unix.gettimeofday () -. start);
   if bad () > 0 || number "plans" = 0 then exit 1

@@ -48,6 +48,11 @@ src/plan_check.ml
 -- let most_boxes = 64
 ++ let most_boxes = 1
 
+== the checker of plans: of too many boxes only the first 64 are kept
+src/plan_check.ml
+-- then [ List.fold_left (Counts.union (fun _ a b -> Some (all_of a b))) (List.hd few) (List.tl few) ] else few
+++ then List.filteri (fun i _ -> i < most_boxes) few else few
+
 == the checker of plans: a number that a case does not speak of excludes it
 src/plan_check.ml
 -- with Some n -> passes n | None -> true in
@@ -85,8 +90,8 @@ src/plan_check.ml
 
 == the checker of plans: where two ways meet, a case that only one of them asked for is as it was there
 src/plan_check.ml
---     put t a.groups (few_boxes (together t a cases @ together t b cases))
-++     put t a.groups (few_boxes (together t a cases @ if List.exists (fun case -> Counts.mem case b.groups) cases then together t b cases else []))
+--     put t a.groups (few_boxes t (together t a cases @ together t b cases))
+++     put t a.groups (few_boxes t (together t a cases @ if List.exists (fun case -> Counts.mem case b.groups) cases then together t b cases else []))
 
 == the checker of plans: a mark may speak of a case that somebody asked for on another way
 src/plan_check.ml
@@ -95,8 +100,8 @@ src/plan_check.ml
 
 == the checker of plans: a word that was there before belongs to a value that only one way makes
 src/plan_check.ml
--- let only_here x = if x >= 0 then x >= things else first_unknown - x >= numbers &&
-++ let only_here x = if x >= 0 then x >= min 0 things else first_unknown - x >= min 0 numbers &&
+-- if x >= 0 then x >= things && not t.things.(x).is_word else
+++ if x >= 0 then (true || x >= things) && not t.things.(x).is_word else
 
 == the checker of plans: the case of an object belongs to a value that only one way makes, if that way was the first to ask
 src/plan_check.ml
@@ -130,10 +135,110 @@ src/flat.ml
 
 == the table of shapes: a case in a tuple is missing
 src/flat.ml
--- List.rev_append (shaped ~is_new part first) found
-++ List.rev_append (List.filter (fun _ -> false) (shaped ~is_new part first)) found
+-- List.rev_append (shaped ~is_new ~its part first) found
+++ List.rev_append (List.filter (fun _ -> false) (shaped ~is_new ~its part first)) found
 
 == the table of shapes: a case in a case has only its first shape
 src/flat.ml
--- let own = List.map moved (shapes_in ~is_new part) in
-++ let own = [ moved (List.hd (shapes_in ~is_new part)) ] in
+-- let own = List.map moved (shapes_in ~is_new ~its part) in
+++ let own = [ moved (List.hd (shapes_in ~is_new ~its part)) ] in
+
+== the checker of plans: a word may be opened as that of any case
+src/plan_check.ml
+--   all = [] || List.exists (fun (case, _) ->
+++   all <> [] || List.exists (fun (case, _) ->
+
+== the checker of plans: one of the cases that are left may have this layout
+src/plan_check.ml
+-- Some left -> List.for_all (has one) left
+++ Some left -> List.exists (has one) left
+
+== the checker of plans: where nobody looks into a word, everybody may
+src/plan_check.ml
+-- Some known -> among known layout | None -> true in
+++ Some known -> known = [] || among known layout | None -> true in
+
+== the checker of plans: an object that was made goes into a value as any other
+src/plan_check.ml
+--   (made = [||] || List.exists is_made wanted)
+++   (made = [||] || List.exists is_made wanted || true)
+
+== the checker of plans: the case of an object that goes into a value does not count
+src/plan_check.ml
+-- known with Some n -> n = case
+++ known with Some n -> n = case || true
+
+== the checker of plans: a word of one value goes into another one as anything
+src/plan_check.ml
+-- && (typed = [] || List.exists from_there typed)
+++ && (typed = [] || true || List.exists from_there typed)
+
+== the checker of plans: a value that is passed on is looked at with all its cases at once
+src/plan_check.ml
+-- when case <> None || is_opened value -> (
+++ when case <> None || (false && is_opened value) -> (
+
+== the checker of plans: a word of an object is taken for new wherever a value gets it
+src/plan_check.ml
+-- if x >= 0 then x >= things && not t.things.(x).is_word else
+++ if x >= 0 then x >= things && (true || not t.things.(x).is_word) else
+
+== the checker of plans: a new word beside an older number may be opened as anything
+src/plan_check.ml
+-- own ~may:only_here t in_words kinds one; own_types ~may:only_here t in_words kinds one) values;
+++ (own ~may:only_here t in_words kinds one; own_types ~may:only_here t in_words kinds one)) values;
+
+== the checker of plans: a shape is found by its numbers alone
+src/plan_check.ml
+-- if is_there shape then Some i else None
+++ if is_there shape || true then Some i else None
+
+== the checker of plans: a number that was there before belongs to a value that only one way makes
+src/plan_check.ml
+-- else first_unknown - x >= numbers &&
+++ else first_unknown - x >= min 0 numbers &&
+
+== as what an object is opened: of two types in one group only one is told
+src/opened_as.ml
+-- let all = if is_mixed t n then None else Some (List.map one (parts_of t n)) in
+++ let all = Some (List.map one (parts_of t n)) in
+
+== as what an object is opened: a call hands nothing over
+src/opened_as.ml
+-- if a <> none && b <> none then join t a b) es
+++ if a <> none && b <> none then ignore (join, a, b)) es
+
+== as what an object is opened: Err(e) of one Result goes on as that of another one, and all of both is one group
+src/opened_as.ml
+-- if target <> none then learn t target (key_of layout) words
+++ (ignore words; is (of_variable v))
+
+== as what an object is opened: what stands in a group of two types is known all the same
+src/opened_as.ml
+-- List.iter (fun (_, words) -> mix_all t words) (parts_of t n))
+++ List.iter (fun (_, words) -> ignore (mix_all, words)) (parts_of t n))
+
+== as what an object is opened: words of two types fit if there are as many
+src/opened_as.ml
+-- let fits = Array.length known = Array.length words && Array.for_all2 (fun a b -> (a = none) = (b = none)) known words in
+++ let fits = Array.length known = Array.length words in
+
+== as what an object is opened: what is returned in the middle does not count
+src/opened_as.ml
+--       | Return a | Once (_, a, _) -> go result a
+++       | Return a | Once (_, a, _) -> go none a
+
+== as what an object is opened: if too much hangs together, which words are there is forgotten with it
+src/plan_check.ml
+--       let few = if are_many few then merged (List.map without_types few) else few in
+++       let few = if are_many few && false then merged (List.map without_types few) else few in
+
+== as what an object is opened: what one function value took along counts for all in its group
+src/opened_as.ml
+--       | Part (Var v, _, _) when Table.mem own_objects v -> ()
+++       | Part (Var v, _, _) when Table.mem own_objects v && false -> ()
+
+== as what an object is opened: what one function value took along counts for all, if its code stands in the place of a call
+src/opened_as.ml
+-- (match a with Closure _ -> own v | _ -> ())
+++ (match a with Closure _ when false -> own v | _ -> ())

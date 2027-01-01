@@ -9,6 +9,8 @@
    A way is left out only if a fact excludes it that holds on all ways that lead there. Flat says which shapes a case can have that travels as its words: which numbers go with
    which objects, and which words are 0 then. That is a claim like all others: wherever such a value is made, its words have to fit one of its shapes. Behind that a test leaves
    some of them, and a word that may be 0 is an object if all that are left have it.
+   The shapes say too as which layouts the program opens each word that is an object. So a word is opened or read only where all shapes that are left have this layout, and an object that was
+   made here, or that another value speaks of, goes only where it may be opened as what it is.
 
    Where a pass took a piece out, the plan has a mark that says why (`Core.because`). The reason has to be true there, by the same facts and shapes. A mark uses nothing, and one in a
    place that nothing reaches is right. Whether anything is gone without a mark is asked in lost.ml.
@@ -20,13 +22,18 @@
    - whether the piece that a mark calls lost belonged to the number that it names, and of `Is_not` whether the value is `found`: only that it can be, and that it is not `asked`.
    - what clif.ml and the runtime promise (backend/runtime/holds.txt), and that an index is good.
    - whether two tests always agree. Then it refuses a good program.
-   - whether an object has the words that it is read with, unless it was made in the same function and no ways have met since. Also whether they are those of the case that
-     was tested. And whether an array has numbers or objects, wherever it was made (bn-j5m6).
-   - whether an object is a text where the runtime wants one.
+   - whether an object has the words that it is read with, unless it was made in the same function and no ways have met since, or is a word of a case that travels as its words. Of such a word it
+     believes the table where Flat does not know all layouts, and where an object goes into a value that was read from another one, or came from a call or from outside: nobody knows what it is.
+   - as what an object is opened that was there before the value it went into, or is a word of another object: it stays what it was, and what the value says of it is not asked. Only when it
+     goes in it has to fit.
+   - whether it is another type with the same words. For the memory it is the same.
+   - whether an array has numbers or objects, wherever it was made, and what its items are (bn-j5m6).
+   - whether an object is a text where the runtime wants one, or an array in one case and a text in another.
    - what a function value takes, and what is in an array: so whether a number is right there. And whether a number that a stop names as its place is a text.
    - whether an object has as many cases as `Tag` says. That comes from the type, as a layout does. Only a case that is made or asked for as one that there cannot be is refused.
-   - what hangs together in more than `most_boxes` ways. Then it refuses a good program.
+   - what hangs together in more than `most_boxes` ways. Then it refuses a good program. First it forgets only as what words may be opened whose case nobody can test any more.
      Many numbers that hang on the same case (`x ← if a = 0 then 1 else 2`, 800 times) stay in one group, which costs the square of how many there are: 1.5 seconds.
+     Two types with many cases each in one value have the product of them as shapes: with 60 cases 2 seconds, with 90 it is 9. Three types: 0.2 seconds with 20 cases each, 3 with 32, 7.5 with 38.
    - that a hold may belong to another name on each way: `if a = 0 {0, 0} else {1, x}`, and then the new word is dropped and `x` never. Where the word is 0 nothing happens, but it
      refuses that. No plan does it.
    - whether a variable was bound on this way or on another one, if it is a number or somebody else holds it. clif.ml fails there.
@@ -107,6 +114,8 @@ type thing = {
   room : int; (* 0, or: not an object but the memory of one with so many words, from Open *)
   made : bool array; (* which words of it are objects, if it was made in this function. Else, or if that is not known: empty *)
   mutable owners : (int * int) list; (* the cases that it is a word of, and where in them *)
+  mutable typed : (int * int) list; (* the same, for the question as what it may be opened. Also where it is never 0, which `owners` leaves out *)
+  is_word : bool; (* a word of an object that somebody read: whoever reads it again gets this same thing, on any way (`words_of`) *)
   mutable asked : int list; (* the numbers that somebody got who asked for its case: see `case_of` *)
   mutable variable : int; (* the first one that had it, or -1 *)
   mutable seen : int; (* the last question that came here: see `is_alive` *)
@@ -124,6 +133,7 @@ type case = {
   all : int list; (* 0, 1, … for each of them *)
   only_numbers : bool; (* each shape is a number, so whoever knows the shape needs no `fact` for it *)
   of_object : bool; (* the case of an object, which may be asked for again anywhere *)
+  mutable for_types : bool; (* `forget` left it only for the question as what a word may be opened *)
 }
 
 (* Of some cases those shapes that are left. A group is a list of them, never empty, and one of them is so: so it says which shapes of its cases go together, as behind (None, None)
@@ -209,7 +219,7 @@ let name t x =
 
 (* ---- objects and their holds ---- *)
 
-let nothing = { from = nowhere_else; also = always; zero_too = false; room = 0; made = [||]; owners = []; asked = []; variable = -1; seen = 0 }
+let nothing = { from = nowhere_else; also = always; zero_too = false; room = 0; made = [||]; owners = []; typed = []; is_word = false; asked = []; variable = -1; seen = 0 }
 
 let add t thing =
   if t.count = Array.length t.things then t.things <- Array.append t.things (Array.make t.count nothing);
@@ -254,7 +264,10 @@ let make ?(room = 0) ?(zero_too = false) ?(made = [||]) t counts =
 
 let is_forever t x = t.things.(x).from <= always && t.things.(x).also = always
 let of_program ?(made = [||]) t = add t { nothing with from = in_program; made }
-let read_from ?(zero_too = false) t x = add t { nothing with zero_too; from = (if is_forever t x then t.things.(x).from else x) }
+let read_from ?(zero_too = false) ?(is_word = false) t x = add t { nothing with zero_too; is_word; from = (if is_forever t x then t.things.(x).from else x) }
+
+(* The number of a case is its first word. Of an object that was made here it is known. *)
+let the_case = 0xf_ffff
 
 let read_once t x i read =
   let key = (x lsl 20) + i in
@@ -265,7 +278,7 @@ let read_once t x i read =
       Table.replace t.words_of key word;
       word
 
-let word_of t x i = read_once t x i (fun () -> read_from t x)
+let word_of t x i = read_once t x i (fun () -> read_from t x ~is_word:true)
 
 (* ---- what tests say of numbers ---- *)
 
@@ -320,8 +333,8 @@ let add_case t made =
   case
 
 let every shapes = List.mapi (fun i _ -> i) shapes
-let new_case t shapes = add_case t { forms = Array.of_list shapes; all = every shapes; only_numbers = false; of_object = false }
-let numbers_only ?(of_object = false) numbers = { forms = Array.of_list (List.map (fun n -> { numbers = [ (0, number_of n) ]; there = [] }) numbers); all = every numbers; only_numbers = true; of_object }
+let new_case t shapes = add_case t { forms = Array.of_list shapes; all = every shapes; only_numbers = false; of_object = false; for_types = false }
+let numbers_only ?(of_object = false) numbers = { forms = Array.of_list (List.map (fun n -> { numbers = [ (0, number_of n) ]; there = []; opened = [] }) numbers); all = every numbers; only_numbers = true; of_object; for_types = false }
 
 let group_of t state case = match Counts.find_opt case state.groups with Some group -> group | None -> [ Counts.singleton case (Table.find t.cases case).all ]
 
@@ -347,12 +360,17 @@ let rec add_box all box =
 
 let most_boxes = 64
 
-(* Too many say less as one. Then a good plan may be refused, but no wrong one is let through. *)
-let few_boxes = function
+(* Too many say less as one. Then a good plan may be refused, but no wrong one is let through. First goes what is known only for the sake of types: whether an object is there is asked far more
+   often, and hangs on the other cases. *)
+let few_boxes t = function
   | ([] | [ _ ]) as all -> all
   | all ->
-      let few = List.fold_left add_box [] all in
-      if List.compare_length_with few most_boxes > 0 then [ List.fold_left (Counts.union (fun _ a b -> Some (all_of a b))) (List.hd few) (List.tl few) ] else few
+      let merged = List.fold_left add_box [] in
+      let are_many boxes = List.compare_length_with boxes most_boxes > 0 in
+      let without_types = Counts.mapi (fun case left -> let case = Table.find t.cases case in if case.for_types then case.all else left) in
+      let few = merged all in
+      let few = if are_many few then merged (List.map without_types few) else few in
+      if are_many few then [ List.fold_left (Counts.union (fun _ a b -> Some (all_of a b))) (List.hd few) (List.tl few) ] else few
 
 (* A case that can be anything whatever the others are goes out. And if one box is left, nothing in it hangs together. *)
 let rec put t groups boxes =
@@ -364,14 +382,14 @@ let rec put t groups boxes =
       let groups = List.fold_left (fun groups case -> Counts.remove case groups) groups free in
       match free with
       | [] -> List.fold_left (fun groups case -> Counts.add case boxes groups) groups bound
-      | _ -> put t groups (few_boxes (List.map (Counts.filter (fun case _ -> List.mem case bound)) boxes)))
+      | _ -> put t groups (few_boxes t (List.map (Counts.filter (fun case _ -> List.mem case bound)) boxes)))
 
 let put_in t state boxes = { state with groups = put t state.groups boxes }
 
 (* All that is known of these cases, as one group. *)
 let together t state cases =
   let add found case = let group = group_of t state case in if List.memq group found || List.exists (Counts.mem case) (List.concat found) then found else group :: found in
-  let times a b = few_boxes (List.concat_map (fun x -> List.map (Counts.union (fun _ x _ -> Some x) x) b) a) in
+  let times a b = few_boxes t (List.concat_map (fun x -> List.map (Counts.union (fun _ x _ -> Some x) x) b) a) in
   match cases with
   | [ case ] -> group_of t state case
   | _ -> ( match List.fold_left add [] cases with [] -> [ Counts.empty ] | first :: others -> List.fold_left times first others)
@@ -383,7 +401,7 @@ let either_group t a b =
   if Counts.is_empty differ then a.groups
   else
     let cases = List.map fst (Counts.bindings differ) in
-    put t a.groups (few_boxes (together t a cases @ together t b cases))
+    put t a.groups (few_boxes t (together t a cases @ together t b cases))
 
 let is_said_to_be_there t state x =
   let all = owners t x in
@@ -404,7 +422,7 @@ let assume_one t state x ?only ?but passes =
         match List.filter_map one group with
         | [] -> None
         | boxes when List.compare_lengths boxes group = 0 && List.for_all2 ( == ) boxes group -> Some state
-        | boxes -> Some (put_in t state (few_boxes boxes)))
+        | boxes -> Some (put_in t state (few_boxes t boxes)))
   in
   let all = owners t x in
   let state =
@@ -442,8 +460,22 @@ let there_in t picked x =
 let is_place kinds { first; shapes; _ } at = match kinds.(first + at) with Maybe -> true | Raw -> List.exists (fun shape -> List.mem_assoc at shape.numbers) shapes | Ref -> false
 let places kinds value = List.filter (is_place kinds value) (List.init (value.last - value.first + 1) Fun.id)
 
+(* The shapes of a value by their numbers: a list for each choice of places that some of them speak of. A case with cases in it has the product of them, and each box asked all shapes:
+   10 seconds for two types of 60 cases in one value. *)
+let by_numbers shapes =
+  let tables = ref [] in
+  let add i shape =
+    let ats = List.map fst shape.numbers in
+    let table = match List.find_opt (fun (others, _) -> same_numbers ats others) !tables with
+      | Some (_, table) -> table
+      | None -> let table = Hashtbl.create 64 in tables := (ats, table) :: !tables; table in
+    Hashtbl.add table (List.map (fun (_, n) -> int_of n) shape.numbers) (i, shape)
+  in
+  List.iteri add shapes;
+  !tables
+
 (* Which shapes of `value` its words have in this box. None: one that is not in the table. No shape at all: this box cannot be. *)
-let fitting t state cases places words kinds value box =
+let fitting t state tables cases places words kinds value box =
   let word at = words.(value.first + at) in
   let pick all case = List.concat_map (fun picked -> List.map (fun i -> (case, i) :: picked) (Counts.find case box)) all in
   let numbers, perhaps = List.partition (fun at -> kinds.(value.first + at) = Raw) places in
@@ -453,10 +485,13 @@ let fitting t state cases places words kinds value box =
         let cannot_be (_, said) = List.compare_length_with said 1 > 0 in
         if List.exists cannot_be numbers || List.exists cannot_be there then Some found
         else
-          let is_right shape = List.for_all (fun (at, n) -> List.assoc at numbers = [ int_of n ]) shape.numbers && List.for_all (fun (at, said) -> said = [ List.mem at shape.there ]) there in
-          match List.filter_map Fun.id (List.mapi (fun i shape -> if is_right shape then Some i else None) value.shapes) with [] -> None | right -> Some (all_of found right))
+          let is_there shape = List.for_all (fun (at, said) -> said = [ List.mem at shape.there ]) there in
+          let with_numbers (ats, table) =
+            let here = List.map (fun at -> List.assoc at numbers) ats in
+            if List.mem [] here then [] else List.filter_map (fun (i, shape) -> if is_there shape then Some i else None) (Hashtbl.find_all table (List.map List.hd here)) in
+          match List.concat_map with_numbers (Lazy.force tables) with [] -> None | right -> Some (List.rev_append right found))
   in
-  List.fold_left one (Some []) (List.fold_left pick [ [] ] cases)
+  Option.map (List.sort_uniq Int.compare) (List.fold_left one (Some []) (List.fold_left pick [ [] ] cases))
 
 (* The same where it needs no box, as mostly: the words are numbers that stand there, objects and 0. None also if it does. *)
 let plainly_fitting t words kinds { first; last; shapes } =
@@ -471,6 +506,47 @@ let plainly_fitting t words kinds { first; last; shapes } =
   in
   List.find_index (fun shape -> is_right shape 0) shapes
 
+(* ---- as what an object may be opened ---- *)
+
+let shown_layout { size; refs; always; case } =
+  Printf.sprintf "%s of %d words (%s)" (if always then "a record" else Printf.sprintf "case %d" case) size (String.concat "" (List.map (fun is -> if is then "o" else "n") (Array.to_list refs)))
+
+(* A value with thousands of shapes asks this for each of them. *)
+let same_layout a b = a == b || (a.size = b.size && a.case = b.case && a.always = b.always && (a.refs == b.refs || a.refs = b.refs))
+let among all layout = List.exists (same_layout layout) all
+
+(* The table names the layouts for each shape. Each shape that is left has to have this one: before a test the word may be that of another case. If it says nothing of a word, Flat does not
+   know all of them, and it is believed. *)
+let may_be_opened t state x layout =
+  let all = t.things.(x).typed in
+  let has (case, at) i = match List.assoc_opt at (shape t case i).opened with Some known -> among known layout | None -> true in
+  let says box ((case, _) as one) = match Counts.find_opt case box with Some left -> List.for_all (has one) left | None -> false in
+  all = [] || List.exists (fun (case, _) -> List.for_all (fun box -> List.exists (says box) all) (group_of t state case)) all
+
+(* A word comes into a value where this may be opened as one of `wanted`. Of an object that was made here the words are known, and of one from another value what that one says of it. *)
+let is_one_of t state box x wanted =
+  let { made; typed; _ } = t.things.(x) in
+  let is_made { refs; always; case; _ } =
+    refs = made && (always || match Option.bind (Table.find_opt t.words_of ((x lsl 20) + the_case)) known with Some n -> n = case | None -> true) in
+  let from_there (case, at) =
+    let says i = match List.assoc_opt at (shape t case i).opened with None | Some [] -> true | Some there -> there == wanted || List.for_all (among there) wanted in
+    match Counts.find_opt case box with
+    | Some left -> List.for_all says left
+    | None -> List.for_all (fun box -> List.for_all says (Counts.find case box)) (group_of t state case)
+  in
+  (made = [||] || List.exists is_made wanted) && (typed = [] || List.exists from_there typed)
+
+let is_opened { shapes; _ } = List.exists (fun shape -> List.exists (fun (_, all) -> all <> []) shape.opened) shapes
+
+let rightly_typed t way state words { first; shapes; _ } ~what =
+  let forms = Array.of_list shapes in
+  fun box left ->
+  let one (at, wanted) =
+    let x = words.(first + at) in
+    if x >= 0 && wanted <> [] && not (is_one_of t state box x wanted) then
+      refuse t way "%s is word %d of a case %s, which is opened there as %s, but it is another object" (name t x) at what (String.concat " or " (List.map shown_layout wanted)) in
+  List.iter (fun i -> List.iter one forms.(i).opened) left
+
 let shown_word t state x = match known x with Some n -> shown_number n | None -> if may_be_zero t state x then name t x ^ " or 0" else name t x
 
 (* The words of each value have to fit one of its shapes. Behind that it is known which: by the number of its case in `cases`, if it has one. None: nothing comes this way. *)
@@ -478,19 +554,19 @@ let fit t way state words kinds values ~what =
   let words = Array.of_list words in
   let one state (case, value) =
     Option.bind state (fun state ->
-        let known_to_be state boxes = match case with Some case -> Some (put_in t state (few_boxes (List.map (fun (box, left) -> Counts.add case left box) boxes))) | None -> Some state in
+        let known_to_be state boxes = match case with Some case -> Some (put_in t state (few_boxes t (List.map (fun (box, left) -> Counts.add case left box) boxes))) | None -> Some state in
         match plainly_fitting t words kinds value with
-        | Some i -> known_to_be state [ (Counts.empty, [ i ]) ]
+        | Some i -> rightly_typed t way state words value ~what Counts.empty [ i ]; known_to_be state [ (Counts.empty, [ i ]) ]
         | None -> (
-            let places = places kinds value in
+            let places = places kinds value and tables = lazy (by_numbers value.shapes) in
             let cases = List.sort_uniq Int.compare (List.concat_map (fun at -> List.map fst (owners t words.(value.first + at))) places) in
             let rec in_box box =
-              match fitting t state cases places words kinds value box with
+              match fitting t state tables cases places words kinds value box with
               | None ->
                   let own = List.map (shown_word t state) (Array.to_list (Array.sub words value.first (value.last - value.first + 1))) in
                   refuse t way "a case travels as the words %s, %s, but the table has no such shape for it" (String.concat ", " own) what
               | Some [] -> []
-              | Some (_ :: _ :: _ as left) when case <> None -> (
+              | Some (_ :: _ :: _ as left) when case <> None || is_opened value -> (
                   (* Several shapes. If a word comes from an older case, each shape of that goes with some of them only: a value may be passed on as it is. *)
                   let is_open one = List.compare_length_with (Counts.find one box) 1 > 0 in
                   match List.find_opt is_open cases with
@@ -498,7 +574,12 @@ let fit t way state words kinds values ~what =
                   | None -> [ (box, left) ])
               | Some left -> [ (box, left) ]
             in
-            match List.concat_map in_box (together t state cases) with [] -> None | boxes -> known_to_be state boxes))
+            match List.concat_map in_box (together t state cases) with
+            | [] -> None
+            | boxes ->
+                let look = rightly_typed t way state words value ~what in
+                List.iter (fun (box, left) -> look box left) boxes;
+                known_to_be state boxes))
   in
   List.fold_left one (Some state) values
 
@@ -506,12 +587,19 @@ let fit t way state words kinds values ~what =
 let own ?(may = fun _ -> true) t words kinds (case, value) =
   List.iter (fun at -> let x = words.(value.first + at) in if may x then add_owner t x (case, at)) (places kinds value)
 
+(* And as what its objects may be opened is what the table says of it. *)
+let own_types ?(may = fun _ -> true) t words kinds (case, value) =
+  for at = 0 to value.last - value.first do
+    let x = words.(value.first + at) in
+    if x >= 0 && kinds.(value.first + at) <> Raw && may x then t.things.(x).typed <- (case, at) :: t.things.(x).typed
+  done
+
 (* A table that speaks of what is not there. And each word that may be 0 has to be in it. *)
 let sane t way what kinds values =
   let one { first; last; shapes } =
     let is kind at = at >= 0 && first + at <= last && kinds.(first + at) = kind in
     if first < 0 || last < first || last >= Array.length kinds || shapes = [] then refuse t way "the table of cases in words has a wrong entry for %s" what;
-    if not (List.for_all (fun shape -> List.for_all (fun (at, _) -> is Raw at) shape.numbers && List.for_all (is Maybe) shape.there) shapes) then
+    if not (List.for_all (fun shape -> List.for_all (fun (at, _) -> is Raw at) shape.numbers && List.for_all (is Maybe) shape.there && List.for_all (fun (at, _) -> is Ref at || is Maybe at) shape.opened) shapes) then
       refuse t way "the table of cases in words takes a number for an object, or an object for a number, in %s" what
   in
   List.iter one values
@@ -526,21 +614,28 @@ let said_right t what kinds values =
 (* Values that come from outside: they have any of their shapes. *)
 let from_outside t words kinds values =
   let words = Array.of_list words in
-  List.iter (fun value -> own t words kinds (new_case t value.shapes, value)) values
+  List.iter (fun value -> let one = (new_case t value.shapes, value) in own t words kinds one; own_types t words kinds one) values
 
-(* Cases that began behind `before` and have none of these words: nobody asks for them again. *)
+(* Cases that began behind `before` and have none of these words: nobody asks for them again. Those that only say as what a word may be opened stay, but they are the first
+   to go if there are too many boxes. To forget never lets a wrong plan through: then more shapes are left, and each of them has to allow it. *)
 let forget t state before words =
   if t.count_of_cases = before then state
   else
     let _, _, later = Counts.split (before - 1) state.groups in
     let kept = lazy (List.concat_map (fun x -> List.map fst (owners t x)) words) in
-    let goes case = not ((Table.find t.cases case).of_object || List.mem case (Lazy.force kept)) in
+    let types = lazy (List.concat_map (fun x -> if x >= 0 then List.map fst t.things.(x).typed else []) words) in
+    let goes case =
+      let one = Table.find t.cases case in
+      if one.of_object || List.mem case (Lazy.force kept) then false
+      else if List.mem case (Lazy.force types) then (one.for_types <- true; false)
+      else true
+    in
     let one case _ groups =
       match if goes case then Counts.find_opt case groups else None with
       | None -> groups
       | Some group -> (
           let groups = Counts.remove case groups in
-          match List.map (Counts.remove case) group with first :: _ when Counts.is_empty first -> groups | boxes -> put t groups (few_boxes boxes))
+          match List.map (Counts.remove case) group with first :: _ when Counts.is_empty first -> groups | boxes -> put t groups (few_boxes t boxes))
     in
     let groups = Counts.fold one later state.groups in
     if groups == state.groups then state else { state with groups }
@@ -568,7 +663,7 @@ let number_as_case t here there a b =
         let x = unknown_number t and case = add_case t (numbers_only numbers) in
         add_owner t x (case, 0);
         let places some = List.concat (List.mapi (fun i n -> if List.mem n some then [ i ] else []) numbers) in
-        let with_it state ways = put_in t state (few_boxes (List.map (fun (box, some) -> Counts.add case (places some) box) ways)) in
+        let with_it state ways = put_in t state (few_boxes t (List.map (fun (box, some) -> Counts.add case (places some) box) ways)) in
         (x, with_it here on_here, with_it there on_there)
   | _ -> (number, here, there)
 
@@ -597,8 +692,6 @@ let known_on_both t a b =
 let cannot_be t state x n = assume t state x ~only:n (Int.equal n) = None
 let can_only_be t state x n = assume t state x ~but:n (fun m -> m <> n) = None
 
-(* The number of a case is its first word. Of an object that was made here it is known. *)
-let the_case = 0xf_ffff
 (* `all`: how many cases there are. Below another case the same word can be an object of another type, so what is known of it is kept for each of them. *)
 let case_of t way x ~all =
   if all < 1 then refuse t way "somebody asks for the case of %s as if its type had %d cases" (name t x) all;
@@ -852,10 +945,10 @@ let rec walk ?(goal = Goes_on) t (way : way) counts e : flow =
           (* What a call gave as it is has its case already. *)
           let in_words = if values = [] then [||] else Array.of_list words in
           let is_new (_, value) = List.exists (fun at -> let x = in_words.(value.first + at) in known x = None && owners t x = []) (places kinds value) in
-          (* A tie holds in the whole function. So only a word that nobody can meet who did not come by here: no older one, and not the case of an object, which is the same wherever somebody
-             asks for it. What such a word has to do with the value is known all the same, but only on this way: `fit` has put their cases in one group. *)
-          let only_here x = if x >= 0 then x >= things else first_unknown - x >= numbers && not (List.exists (fun (case, _) -> (Table.find t.cases case).of_object) (owners t x)) in
-          List.iter (fun one -> if is_new one then own ~may:only_here t in_words kinds one) values;
+          (* A tie holds in the whole function. So only a word that nobody can meet who did not come by here: no older one, and neither the case nor a word of an object, which are the same
+             wherever somebody asks for them. Such an object stays what it was, whatever it is put into. What such a word has to do with the value is known all the same, but only on this way: `fit` has put their cases in one group. *)
+          let only_here x = if x >= 0 then x >= things && not t.things.(x).is_word else first_unknown - x >= numbers && not (List.exists (fun (case, _) -> (Table.find t.cases case).of_object) (owners t x)) in
+          List.iter (fun one -> if is_new one then own ~may:only_here t in_words kinds one; own_types ~may:only_here t in_words kinds one) values;
           List.iter (must_be_said t way counts) vs;
           walk ~goal t way (forget t counts before words) b)
   | If (test, a, b) ->
@@ -957,7 +1050,7 @@ and tested t way counts test =
 and opened t way counts v layout parts memory =
   let x = look t way v in
   an_object t way counts x;
-  fits_layout t way x layout;
+  fits_layout t way counts x layout;
   let counts = hand t way counts x "taken apart" in
   let part (last, counts) (i, own) =
     if i <= last || i >= layout.size then refuse t way "word %d of v%d is taken out twice, or is not there" i v;
@@ -1056,11 +1149,11 @@ and step t way counts e =
           List.iter (fun x -> an_object t way counts x; use t way counts x) values;
           let x, counts = make t counts in
           Gives ([ x ], counts))
-  | Tag (a, all) -> part_of t way counts a (case_of t way ~all)
-  | Length a -> part_of t way counts a (fun _ -> number)
+  | Tag (a, all) -> part_of t way counts a (fun _ x -> case_of t way ~all x)
+  | Length a -> part_of t way counts a (fun _ _ -> number)
   | Part (a, i, layout) ->
       if i >= layout.size then refuse t way "word %d is read of an object with %d" i layout.size;
-      part_of t way counts a (fun x -> fits_layout t way x layout; if layout.refs.(i) then word_of t x i else number)
+      part_of t way counts a (fun counts x -> fits_layout t way counts x layout; if layout.refs.(i) then word_of t x i else number)
   | Item (a, i, kind) -> indexed t way counts a i (fun x -> if is_object kind then read_from t x ~zero_too:(kind = Maybe) else number)
   | Byte (a, i) -> indexed t way counts a i (fun _ -> number)
   | Op (_, es) ->
@@ -1118,7 +1211,7 @@ and part_of t way counts a give =
       let x = List.hd values in
       an_object t way counts x;
       use t way counts x;
-      Gives ([ give x ], counts))
+      Gives ([ give counts x ], counts))
 
 and indexed t way counts a i give =
   all t way counts [ a; i ] (fun values counts ->
@@ -1129,7 +1222,9 @@ and indexed t way counts a i give =
       Gives ([ give x ], counts))
 
 (* The marks in the object say what happens to its words, and the layout says it where it is taken apart. *)
-and fits_layout t way x layout =
+and fits_layout t way state x layout =
+  if not (may_be_opened t state x layout) then
+    refuse t way "%s is opened as %s, but in a case that is left here it is another object" (name t x) (shown_layout layout);
   let made = t.things.(x).made in
   if made <> [||] && made <> layout.refs then refuse t way "%s was made with other words than it is read with here" (name t x)
 

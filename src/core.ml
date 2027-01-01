@@ -16,8 +16,10 @@ module Table = Numbered
 type layout = { size : int; refs : bool array; always : bool; case : int }
 
 (* A case that travels as its words has one of these shapes: these numbers have these values, and of the words that may be 0 (`Maybe`) exactly those in `there` are objects.
+   `opened`: as which layouts the program makes or takes apart the object in each word that is one here, `Ref` or `Maybe`. None at all: nobody looks into it, as into a text.
+   A word that is an object and not in this list: Flat does not know all of them.
    All by position in the value. Only for the check of the memory plan (plan_check.ml), which believes none of it: no code hangs on it. *)
-type shape = { numbers : (int * int64) list; there : int list }
+type shape = { numbers : (int * int64) list; there : int list; opened : (int * layout list) list }
 
 (* One value among others: its words are those from `first` to `last`. `shapes`: all that it can have. *)
 type shaped = { first : int; last : int; shapes : shape list }

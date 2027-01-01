@@ -1,0 +1,37 @@
+# Many values of one type with two objects in most of its cases: what is known of all of them together gets too much for src/plan_check.ml. Then it has to forget as what the first word may
+# be opened before it forgets in which cases the second one is there: else it refused this (bn-2q9w).
+type Q ← ⟨a: String, b: I64, c: I64, d: I64, e: I64, f: I64, g: I64, h: I64, i: I64, j: I64⟩
+type Part ← First(Dict I64 String, Array String) | Second(Dict I64 String, Array String) | Other(Q)
+
+q(a: String, n: I64) → Q ← Q⟨a: a, b: n, c: n, d: n, e: n, f: n, g: n, h: n, i: n, j: n⟩
+
+made(n: I64, ys: Array I64) → Part ←
+  match set(ys, 0, n)
+    Some(xs) →
+      if length(xs) > 9 then Part.Other(q("b", n)) else Part.Second(Dict.from([(1, "s1")]), ["a"])
+    None → Part.First(Dict.from([(n, "s")]), ["s"])
+
+shown(n: I64) → String ←
+  xs: Array I64 ← [n, 5]
+  v ← made(n, [1])
+  r ← match v
+    Second(_, [p]) | First(_, [.., p]) →
+      if f"{p}{p}" = "zz" then Part.First(Dict.from([(n, "a")]), ["s"])
+      else Part.Second(Dict.from([(n, p)]), ["a"])
+    _ → Part.Other(q("c", n))
+  u ← (v, v)
+  s: Stream Part String ← Stream.from(xs) → map(_ ↦ Part.First(Dict.from([(n, "a")]), ["a"]))
+  both: (Part, Part) ← match tryFold(s, u, (_, i) ↦ Ok((i, v)))
+    Ok(both) → both
+    Err(_) → u
+  t ← match r
+    First(_, p) | Second(_, p) →
+      w ← getOr(set(p, 0, "s1"), [])
+      f"{w}"
+    _ → "a"
+  f"{t}{both}"
+
+test "the words of many values"
+  assert shown(
+    3
+  ) = "[\"s1\"](First(Dict.from([(3, \"a\")]), [\"a\"]), Second(Dict.from([(1, \"s1\")]), [\"a\"]))"

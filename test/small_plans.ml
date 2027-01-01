@@ -10,7 +10,7 @@ open Core
 
 let cases_of_object = 3
 let options = 3
-let shape n there = { numbers = [ (0, Int64.of_int n) ]; there }
+let shape n there = { numbers = [ (0, Int64.of_int n) ]; there; opened = [] }
 let option = [ shape 0 []; shape 1 [ 1 ] ]
 let value ?(first = 0) ?(last = first + 1) shapes = { first; last; shapes }
 

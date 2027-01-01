@@ -1,0 +1,60 @@
+# A field of a record goes into a value that has it in one of several cases, and is read again behind that value: it stays what it was (bn-2q9w).
+type P ← ⟨items: Array I64, a: I64⟩
+type Q ← ⟨a: I64, b: I64, c: I64⟩
+type Y ← ⟨p: P, n: I64⟩
+type E ← A(P) | B(P) | C(Q)
+type G ← K(P) | L(Q) | M(I64)
+
+makeE(n: I64) → E ←
+  if n > 1000 then makeE(n - 1000)
+  else if n > 1 then A(P⟨items: [n], a: n⟩) else C(Q⟨a: n, b: 2, c: 3⟩)
+
+makeG(n: I64) → G ←
+  if n > 1000 then makeG(n - 1000)
+  else if n > 1 then K(P⟨items: [n], a: n⟩) else if n > 0 then L(Q⟨a: n, b: 2, c: 3⟩) else M(n)
+
+other(g: G, n: I64) → I64 ←
+  if n > 1000 then other(g, n - 1000)
+  else match g
+    K(p) → p.a + length(p.items)
+    L(q) → q.c
+    M(i) → i
+
+value(e: E, n: I64) → I64 ←
+  if n > 1000 then value(e, n - 1000)
+  else match e
+    A(p) → p.a + length(p.items)
+    B(p) → p.a * 2
+    C(q) → q.c
+
+look(y: Y, n: I64) → I64 ←
+  if n > 1000 then look(y, n - 1000)
+  else
+    first ←
+      if n > 5 then
+        e ← if n > 7 then E.A(y.p) else E.B(y.p)
+        n + (match e
+          A(p) → p.a
+          B(p) → p.a + n
+          C(q) → q.a)
+      else 3
+    first + y.p.a
+
+passed(y: Y, n: I64) → I64 ←
+  if n > 1000 then passed(y, n - 1000)
+  else
+    first ←
+      if n > 5 then
+        e ← if n > 7 then E.A(y.p) else E.B(y.p)
+        value(e, n) + (match e
+          A(p) → p.a + n
+          B(p) → p.a * n
+          C(q) → q.b)
+      else 3
+    first + y.p.a + length(y.p.items)
+
+test "a field that went into a case"
+  ys ← [Y⟨p: P⟨items: [1], a: 4⟩, n: 0⟩]
+  assert [look(ys[0], 9), look(ys[0], 6), look(ys[0], 1)] = [17, 20, 7]
+  assert [passed(ys[0], 9), passed(ys[0], 6), passed(ys[0], 1)] = [23, 37, 8]
+  assert [value(makeE(1), 1), value(makeE(2), 1), other(makeG(1), 1)] = [3, 3, 3]

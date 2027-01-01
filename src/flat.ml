@@ -620,6 +620,7 @@ type words = {
   mutable decided : int; (* tests whose answer is known *)
   marks : bool; (* what goes away leaves a mark *)
   shapes : shapes option; (* to be filled in *)
+  types : Opened_as.t option; (* for the shapes *)
   anew : (string, unit) Hashtbl.t; (* functions whose result is new, with all that stands in it *)
   are_new : bool Table.t; (* what is known of the variables of this function, if somebody wants the shapes *)
   mutable params : (int * kind) list;
@@ -670,40 +671,51 @@ let filled n key leaves k =
   in
   k (List.mapi word all)
 
-(* All shapes of a value of this group: the values of its numbers of cases, and its words that are objects. `is_new`: it was made here, so it is a case that somebody here knows. A case in a case has its number only where the outer one is there;
+(* All shapes of a value of this group: the values of its numbers of cases, and its words that are objects, each with its group in Opened_as (`its` is that of the value). `is_new`: it was made here, so it is a case that somebody here knows. A case in a case has its number only where the outer one is there;
    its place is another number, or 0, in the others. *)
-let rec shapes_in ~is_new n =
+let rec shapes_in ~is_new ~its n =
   let n = find n in
   let one (key, words) =
-    let with_word shapes (word, places) =
+    let types = Opened_as.words its key in
+    let with_word (i, shapes) (word, places) =
+      let its = Option.bind types (fun all -> all.(i)) in
+      ( i + 1,
       match (word, places) with
       | Number, _ -> shapes
       | Reference part, _ when in_words part ->
           let at = Array.of_list places in
-          let moved (numbers, objects) = (List.map (fun (i, value) -> (at.(i), value)) numbers, List.map (fun i -> at.(i)) objects) in
-          let own = List.map moved (shapes_in ~is_new part) in
+          let moved (numbers, objects) = (List.map (fun (i, value) -> (at.(i), value)) numbers, List.map (fun (i, its) -> (at.(i), its)) objects) in
+          let own = List.map moved (shapes_in ~is_new ~its part) in
           List.concat_map (fun (numbers, objects) -> List.map (fun (more, others) -> (numbers @ more, objects @ others)) own) shapes
-      | Reference _, _ -> List.map (fun (numbers, objects) -> (numbers, objects @ places)) shapes
+      | Reference _, _ -> List.map (fun (numbers, objects) -> (numbers, objects @ List.map (fun i -> (i, its)) places)) shapes )
     in
     let start = if key = product then ([], []) else ([ (0, Int64.of_int key) ], []) in
-    List.fold_left with_word [ start ] (List.combine (Array.to_list words) (fst (arranged n key)))
+    snd (List.fold_left with_word (0, [ start ]) (List.combine (Array.to_list words) (fst (arranged n key))))
   in
   List.concat_map one n.parts @ List.map (fun key -> ([ (0, Int64.of_int key) ], [])) (if is_new then [] else others n)
 
 (* The cases among the words of this value, which stand from `first` on. The parts of a tuple stand one behind the other, so each is a value of its own. *)
-let rec shaped ~is_new n first =
+let rec shaped ~is_new ~its n first =
   let n = find n in
   match n.parts with
   | [ (key, words) ] when key = product ->
-      let one (first, found) = function
-        | Reference part when in_words part -> (first + List.length (kinds_of part), List.rev_append (shaped ~is_new part first) found)
-        | _ -> (first + 1, found)
+      let types = Opened_as.words its key in
+      let one (i, first, found) = function
+        | Reference part when in_words part ->
+            let its = Option.bind types (fun all -> all.(i)) in
+            (i + 1, first + List.length (kinds_of part), List.rev_append (shaped ~is_new ~its part first) found)
+        | _ -> (i + 1, first + 1, found)
       in
-      List.rev (snd (Array.fold_left one (first, []) words))
+      let _, _, found = Array.fold_left one (0, first, []) words in
+      List.rev found
   | _ ->
       let all = Array.of_list (kinds_of n) in
-      let shape (numbers, objects) = { numbers; there = List.sort Int.compare (List.filter (fun i -> all.(i) = Maybe) objects) } in
-      [ { first; last = first + Array.length all - 1; shapes = List.map shape (shapes_in ~is_new n) } ]
+      let shape (numbers, objects) =
+        let objects = List.sort (fun (i, _) (j, _) -> Int.compare i j) objects in
+        let opened = List.filter_map (fun (i, its) -> Option.map (fun all -> (i, all)) (Option.bind its Opened_as.layouts)) objects in
+        { numbers; there = List.filter_map (fun (i, _) -> if all.(i) = Maybe then Some i else None) objects; opened }
+      in
+      [ { first; last = first + Array.length all - 1; shapes = List.map shape (shapes_in ~is_new ~its n) } ]
 
 (* Is this value new, with all that stands in it in words? *)
 let rec is_new w e =
@@ -723,7 +735,9 @@ let rec is_new w e =
           found)
   | _ -> false
 
-let tell_many w ~is_new n vs = Option.iter (fun shapes -> match shaped ~is_new n 0 with [] -> () | all -> Hashtbl.replace shapes.of_many (List.hd vs) all) w.shapes
+let type_of w v = Option.bind w.types (fun all -> Opened_as.of_variable all v)
+let type_given w f = Option.bind w.types (fun all -> Opened_as.of_result all f)
+let tell_many w ~is_new ~its n vs = Option.iter (fun shapes -> match shaped ~is_new ~its n 0 with [] -> () | all -> Hashtbl.replace shapes.of_many (List.hd vs) all) w.shapes
 
 (* The words of this case, out of all of `v`. *)
 let taken w v key =
@@ -775,7 +789,7 @@ let rec put_together w n all =
 
 (* The words of the group `n`, out of the object `x` of its type, for the call that `k` makes. It stands behind the test of each case, `copies` times at most: there the words are
    lent by the object. If they came out of the `If` as a value, that would have to hold them, and drop them behind the call. *)
-let rec opened w ~copies n x k =
+let rec opened w ~copies ~its n x k =
   let n = find n in
   let of_case key words k =
     let layout = { size = Array.length words + (if key = product then 0 else 1); always = key = product; case = (if key = product then 0 else key); refs = [||] } in
@@ -786,7 +800,7 @@ let rec opened w ~copies n x k =
       if i = Array.length words then k (List.rev found)
       else
         let v = named w (if is_there words.(i) then Ref else Raw) in
-        let rest = match words.(i) with Reference part when in_words part -> opened w ~copies part (Var v) (fun own -> go (i + 1) (own :: found)) | _ -> go (i + 1) ([ Var v ] :: found) in
+        let rest = match words.(i) with Reference part when in_words part -> opened w ~copies ~its:(Option.bind (Opened_as.words its key) (fun all -> all.(i))) part (Var v) (fun own -> go (i + 1) (own :: found)) | _ -> go (i + 1) ([ Var v ] :: found) in
         Let (v, Part (x, i + from, layout), rest)
     in
     go 0 []
@@ -815,7 +829,7 @@ let rec opened w ~copies n x k =
               if !copies * ways <= most_copies then (copies := !copies * ways; chosen k)
               else
                 let vs = List.map (named w) all in
-                tell_many w ~is_new:false n vs;
+                tell_many w ~is_new:false ~its n vs;
                 Many (vs, chosen (fun words -> Words words), k (List.map (fun v -> Var v) vs))))
 
 (* What is made or taken apart here for the group `n`, as words: they go to `k`. None: they come from somewhere else. *)
@@ -852,7 +866,7 @@ let rec rewrite w ~result target e =
               let vs = List.map (named w) (kinds_of n) in
               Table.replace w.values v (List.map (fun v -> Var v) vs);
               tell_words w v;
-              tell_many w ~is_new:(w.shapes <> None && is_new w a) n vs;
+              tell_many w ~is_new:(w.shapes <> None && is_new w a) ~its:(type_of w v) n vs;
               before_marks (go (Some n) a) (fun a -> Many (vs, a, go target b)))
       | None -> (
           before_marks (go None a) @@ fun now ->
@@ -882,7 +896,7 @@ let rec rewrite w ~result target e =
         | e :: es, (param, _) :: params -> (
             match (e, group w param) with
             | Var v, Some _ when group w v <> None -> hand_over (words_of w v :: done_) es params k
-            | Var _, Some n -> opened w ~copies n (atom w e) (fun words -> hand_over (words :: done_) es params k)
+            | Var _, Some n -> opened w ~copies ~its:(type_of w param) n (atom w e) (fun words -> hand_over (words :: done_) es params k)
             | _ -> hand_over ([ atom w e ] :: done_) es params k)
         | _ -> k (Call (f, List.concat (List.rev done_), pos))
       in
@@ -890,7 +904,7 @@ let rec rewrite w ~result target e =
       match target with
       | None when (Hashtbl.find w.t.functions f).results = [ Ref ] && in_words gives ->
           let vs = List.map (named w) (kinds_of gives) in
-          tell_many w ~is_new:(Hashtbl.mem w.anew f) gives vs;
+          tell_many w ~is_new:(Hashtbl.mem w.anew f) ~its:(type_given w f) gives vs;
           Many (vs, call, put_together w gives (List.map (fun v -> Var v) vs))
       | _ -> call)
   | _ -> (
@@ -955,10 +969,11 @@ let analyze ~keep_all fresh kinds by_address functions =
 (* `given`: parameters with a mark, which their words get too. *)
 let program ?(marks = false) ?shapes fresh kinds by_address ~given functions =
   created := [];
+  let types = Option.map (fun _ -> Opened_as.read kinds functions) shapes in
   let t, functions, results = analyze ~keep_all:(shapes <> None) fresh kinds by_address functions in
   settled t results;
   created := [];
-  let w = { t; values = Table.create 64; names = Table.create 64; decided = 0; marks; shapes; anew = all_new results; are_new = Table.create 64; params = [] } in
+  let w = { t; values = Table.create 64; names = Table.create 64; decided = 0; marks; shapes; types; anew = all_new results; are_new = Table.create 64; params = [] } in
   let one ((f : func), groups, folds) =
     (* Most functions have to do with nothing that is in words. *)
     if not (folds || List.exists in_words groups) then f
@@ -983,9 +998,9 @@ let program ?(marks = false) ?shapes fresh kinds by_address ~given functions =
       let params = List.map param f.params in
       Option.iter
         (fun (told : shapes) ->
-          let one (first, found) (v, _) own = (first + List.length own, match group w v with Some n -> found @ shaped ~is_new:false n first | None -> found) in
+          let one (first, found) (v, _) own = (first + List.length own, match group w v with Some n -> found @ shaped ~is_new:false ~its:(type_of w v) n first | None -> found) in
           Hashtbl.replace told.of_params f.name (snd (List.fold_left2 one (0, []) f.params params));
-          Option.iter (fun n -> Hashtbl.replace told.of_results f.name (shaped ~is_new:(Hashtbl.mem w.anew f.name) n 0)) result)
+          Option.iter (fun n -> Hashtbl.replace told.of_results f.name (shaped ~is_new:(Hashtbl.mem w.anew f.name) ~its:(type_given w f.name) n 0)) result)
         shapes;
       let params = List.concat params in
       { f with params; results = (match result with Some n -> kinds_of n | None -> f.results); body = rewrite w ~result result f.body })

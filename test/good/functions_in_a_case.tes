@@ -1,0 +1,26 @@
+# A local function that calls itself puts itself into a case. It reads what it took along out of its own object. Another function in this case took along something else, so what the
+# one reads says nothing of the other one: the checker of plans refused this (bn-2q9w).
+type F ← Made(I64 → I64) | Other(Array I64) | Third(I64)
+
+value(f: F, k: I64) → I64 ←
+  if k > 1000 then value(f, k - 1000)
+  else match f
+    Made(g) → g(k)
+    Other(xs) → length(xs)
+    Third(n) → n
+
+one(xs: Array I64, k: I64) → F ←
+  if k > 1000 then one(xs, k - 1000)
+  else if k > 3 then Made(n ↦ n + length(xs))
+  else if k > 2 then Other(xs)
+  else Third(k)
+
+two(xs: Array I64, k: I64) → I64 ←
+  g(n: I64) → I64 ←
+    if n > 5 then value(if n > 90 then one(xs, n) else Made(g), n - 5) else n + k + length(xs)
+  g(k)
+
+test "what each function took along"
+  assert (value(one([8], 8), 8), two([8, 2], 8)) = (9, 13)
+  assert (value(one([4], 4), 4), two([4, 2], 4)) = (5, 10)
+  assert (value(one([3], 3), 3), value(one([0], 0), 7)) = (1, 0)

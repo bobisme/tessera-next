@@ -43,7 +43,7 @@ let others =
   ]
 
 (* What Flat says of cases that travel as words: `shape n there`, a case with this number and with objects at these places. *)
-let shape n there = { numbers = [ (0, n) ]; there }
+let shape n there = { numbers = [ (0, n) ]; there; opened = [] }
 let value ?(first = 0) ?(last = first + 1) shapes = { first; last; shapes }
 let nothing = shape 0L [] and something = shape 1L [ 1 ]
 let option = [ nothing; something ]
@@ -319,16 +319,16 @@ let tables () =
     bad ~shapes:{ (table ()) with of_params = Hashtbl.of_seq (List.to_seq [ ("wants", [ shapes ]) ]) } ("parameters: " ^ name) why (params 1L make);
     bad ~shapes:{ (table ()) with of_results = Hashtbl.of_seq (List.to_seq [ ("maybe", [ shapes ]) ]) } ("results: " ^ name) why (results 1L)
   in
-  wrong_for "an object for a number" "in its " (value [ { numbers = [ (1, 1L) ]; there = [] } ]);
+  wrong_for "an object for a number" "in its " (value [ { numbers = [ (1, 1L) ]; there = []; opened = [] } ]);
   wrong_for "one word too many" "has a wrong entry for its " (value ~last:2 option);
   (* A case in a case. Its number stands where another case has a number of its own. *)
-  let nested = [ { numbers = [ (0, 0L); (1, 0L) ]; there = [] }; { numbers = [ (0, 0L); (1, 1L) ]; there = [ 2 ] }; { numbers = [ (0, 1L) ]; there = [ 2 ] } ] in
+  let nested = [ { numbers = [ (0, 0L); (1, 0L) ]; there = []; opened = [] }; { numbers = [ (0, 0L); (1, 1L) ]; there = [ 2 ]; opened = [] }; { numbers = [ (0, 1L) ]; there = [ 2 ]; opened = [] } ] in
   let read inner = Block (1, If (is 0L 21, If (is 1L 22, over, Jump 1), Jump 1), Block (2, If (is 0L 21, If (is inner 22, over, Jump 2), Jump 2), Length (Var 40))) in
   let params shapes = { (table ()) with of_params = Hashtbl.of_seq (List.to_seq [ ("wants", [ value option ]); ("f", [ value ~last:2 shapes ]) ]) } in
   let one = [ lent 21; lent 22; lent 40 ] in
   good ~shapes:(params nested) "a case in a case, and the last arm without a test" (f one (read 0L));
   bad ~shapes:(params nested) "a case in a case that no arm takes" zero (f one (read 2L));
-  let own = List.map (fun shape -> if shape.numbers = [ (0, 1L) ] then { shape with there = [] } else shape) nested in
+  let own = List.map (fun shape -> if shape.numbers = [ (0, 1L) ] then { shape with there = []; opened = [] } else shape) nested in
   bad ~shapes:(params own) "the number of the inner case alone, which is just a number in another one" zero (f one (If (is 1L 22, Length (Var 40), over)));
   good ~shapes:(params own) "both numbers" (f one (If (is 0L 21, If (is 1L 22, Length (Var 40), over), over)));
   (* And a table that speaks of something else. *)
@@ -336,9 +336,25 @@ let tables () =
   let is_wrong name why value = bad ~shapes:(table ~many:[ (21, [ value ]) ] ()) name why (many 1L) in
   is_wrong "a table with more words than there are" entry (value ~last:2 option);
   is_wrong "a table without a shape" entry (value []);
-  is_wrong "a table that takes an object for a number" "takes a number for an object" (value [ { numbers = [ (1, 1L) ]; there = [] } ]);
-  is_wrong "a table that takes a number for an object" "takes a number for an object" (value [ { numbers = []; there = [ 0 ] } ]);
+  is_wrong "a table that takes an object for a number" "takes a number for an object" (value [ { numbers = [ (1, 1L) ]; there = []; opened = [] } ]);
+  is_wrong "a table that takes a number for an object" "takes a number for an object" (value [ { numbers = []; there = [ 0 ]; opened = [] } ]);
   bad "a function value with a case in words" "has a case in words" (f ~gives:[ Ref ] [] (Closure ("wants", [], nowhere)))
+
+(* Two cases with 70 numbers that go together, the first with the first and so on: more boxes than `most_boxes`. An object is there in all of them, or in all but one, and nobody tests for it.
+   So no box may be left out. Where two ways meet their order turns round, so whoever keeps only the first 64 loses each second one of 6 to 16: two neighbors of them are asked for. *)
+let too_many_boxes () =
+  let all = List.init 70 Fun.id in
+  let plan without =
+    let words i = Words [ Int (Int64.of_int i); Int (Int64.of_int i); (if i = without then over else make) ] in
+    let made = List.fold_right (fun i rest -> If (Op (IEqual, [ Var 20; Int (Int64.of_int i) ]), words i, rest)) (List.filter (( > ) 69) all) (words 69) in
+    func "f" [ lent 20 ] (Many ([ 21; 22; 40 ], made, let_ 23 (Length (Var 40)) (drop 40 over)))
+  in
+  let shapes without =
+    let one there i = shape (Int64.of_int i) (there i) in
+    table ~many:[ (21, [ value ~last:0 (List.map (one (fun _ -> [])) all); value ~first:1 (List.map (one (fun i -> if i = without then [] else [ 1 ])) all) ]) ] ()
+  in
+  good ~shapes:(shapes (-1)) "70 cases that go with 70 others" (plan (-1));
+  List.iter (fun without -> bad ~shapes:(shapes without) (Printf.sprintf "and number %d has no object" without) "v40 may be 0" (plan without)) [ 11; 12 ]
 
 (* Only what is so on all ways may say that something never happens. A 0 is an object nowhere but where somebody looks for it. *)
 let skipped () =
@@ -547,6 +563,10 @@ let on_one_way () =
   let put = Many ([ 23; 41; 42 ], Words [ Int 1L; Var 40; Str "a" ], over) in
   bad ~shapes:with_it "a word that one way has put into a value where it is there" zero (f (let_ 25 (If (is 1L 21, put, over)) (Length (Var 40))));
   good ~shapes:with_it "the same, behind the test" (f (let_ 25 (If (is 1L 21, put, over)) (If (is 1L 21, Length (Var 40), over))));
+  (* The same with a number that was there before: on the way that made the value it is 1, on the others it may be 0. *)
+  let put = Many ([ 23; 41 ], Words [ Var 21; Str "a" ], over) in
+  bad ~shapes:{ (table [ shape 1L [ 1 ] ] 1) with of_params = Hashtbl.of_seq (Seq.return ("wants", [ value option ])) } "a number that one way has put into a value where it is 1" no_hold
+    (func "f" [ lent 21; lent 1 ] (let_ 25 (If (is 1L 21, put, over)) (If (is 0L 21, drop 1 over, over))));
   (* Passed on as it is, without a test. From then on the new number says what the old one says. *)
   let copied body = func "f" [ lent 21; lent 40; lent 22 ] (Many ([ 23; 41 ], If (is 1L 22, Words [ Var 21; Var 40 ], If (is 1L 21, Words [ Int 1L; Var 40 ], Words [ over; over ])), body)) in
   let shapes = table option 1 in
@@ -559,6 +579,84 @@ let on_one_way () =
   good ~shapes:always "the same, and the third one does nothing wrong" (then_ over);
   bad ~shapes:with_it "a type without cases" "had 0 cases" (f (let_ 24 (Tag (Var 1, 0)) over));
   bad ~shapes:with_it "a test for a case that the type does not have" "none with that number" (f (let_ 24 (Tag (Var 1, 2)) (If (is 2L 24, over, over))))
+
+(* Two cases share a word, with an object of another type in each (bn-fez5). v1 is that word and v21 the number of the case. *)
+let as_what () =
+  let layout ?(case = -1) refs = { size = List.length refs; refs = Array.of_list refs; always = case < 0; case = max 0 case } in
+  let low = layout [ true; false ] and high = layout [ false; false; false ] in
+  let is n x = Op (IEqual, [ Var x; Int n ]) in
+  let cases some = List.mapi (fun n opened -> { (shape (Int64.of_int n) []) with opened = (match opened with Some all -> [ (1, all) ] | None -> []) }) some in
+  let of_params some = table ~params:[ ("f", cases some) ] () and of_results some = table ~results:[ ("f", cases some) ] () in
+  let f body = func "f" [ lent 21; lent 1 ] body and read = Part (Var 1, 1, low) in
+  let first yes = If (is 0L 21, yes, over) and other = "it is another object" in
+  let both = of_params [ Some [ low ]; Some [ high ] ] in
+  good ~shapes:both "a word is read behind the test of its case" (f (first read));
+  bad ~shapes:both "in front of the test" other (f read);
+  bad ~shapes:both "behind the test of the other case" other (f (If (is 0L 21, over, read)));
+  let opens e = func "f" [ lent 21; taken 1 ] e and open_ = Open (1, low, [], None, over) in
+  good ~shapes:both "it is taken apart behind the test" (opens (If (is 0L 21, open_, drop 1 over)));
+  bad ~shapes:both "it is taken apart in front of the test" other (opens open_);
+  bad ~shapes:(of_params [ Some [ low ]; Some [] ]) "in the other case nobody looks into it" other (f read);
+  good ~shapes:(of_params [ Some [ low ]; None ]) "of the other case nothing is known" (f read);
+  good ~shapes:(of_params [ Some [ low ]; Some [ high; low ] ]) "both cases have it" (f read);
+  let three = of_params [ Some [ low ]; Some [ low ]; Some [ high ] ] in
+  good ~shapes:three "two of three cases are left, and both have it" (f (If (is 2L 21, over, read)));
+  bad ~shapes:three "two of three are left, and one has another" other (f (If (is 0L 21, over, read)));
+  (* The same table, asked where a value is made. *)
+  let gives ?(params = [ lent 2 ]) body = func "f" params ~gives:[ Raw; Ref ] body in
+  let made = dup 2 (holding [ Var 2; over ]) in
+  let results = of_results [ Some [ low ]; Some [ high ]; Some [] ] in
+  let one n e = gives (Words [ Int n; e ]) in
+  good ~shapes:results "an object is made for its case" (one 0L made);
+  bad ~shapes:results "an object is made for another case" other (one 1L made);
+  good ~shapes:results "nobody looks into it" (one 2L made);
+  let tagged = of_results [ Some [ layout ~case:1 [ false; false ]; layout ~case:2 [ false; false ] ]; Some [ layout ~case:3 [ false; false ] ] ] in
+  let numbered n = Object (true, [ Int n; over ], nowhere) in
+  good ~shapes:tagged "a case of an object" (one 0L (numbered 2L));
+  bad ~shapes:tagged "another case of an object with as many words" other (one 0L (numbered 3L));
+  (* A value that is passed on. *)
+  let shapes = let all = cases [ Some [ low ]; Some [ high ] ] in table ~params:[ ("f", all) ] ~results:[ ("f", all) ] ~many:[ (23, [ value all ]) ] () in
+  let passes body = gives ~params:[ lent 21; lent 1 ] body in
+  good ~shapes "a value is passed on as it is" (passes (dup 1 (Words [ Var 21; Var 1 ])));
+  good ~shapes "the word goes on behind the test" (passes (If (is 1L 21, dup 1 (Words [ Int 1L; Var 1 ]), Stop "no")));
+  bad ~shapes "the word goes on as that of the other case" other (passes (If (is 1L 21, dup 1 (Words [ Int 0L; Var 1 ]), Stop "no")));
+  bad ~shapes "it goes on without a test" other (passes (dup 1 (Words [ Int 0L; Var 1 ])));
+  let again body = f (Many ([ 23; 2 ], dup 1 (Words [ Var 21; Var 1 ]), drop 2 body)) in
+  let shapes = let all = cases [ Some [ low ]; Some [ high ] ] in table ~params:[ ("f", all) ] ~many:[ (23, [ value all ]) ] () in
+  good ~shapes "it has another name, and the test asks for the new number" (again (If (is 0L 23, read, over)));
+  bad ~shapes "it has another name, and nobody has asked" other (again read);
+  (* What is known of a value on one way says nothing of an object that others can meet as well: a word of an object, one that was there before. It stays what it was. *)
+  let outer = layout [ true; false ] in
+  let into ?(many = [ Some [ low ]; Some [ low ]; Some [ high ] ]) first second = table ~params:[ ("f", cases [ Some [ low ]; None ]) ] ~many:[ (23, [ value (cases many) ]) ] (), Many ([ 23; 3 ], If (is 8L 22, first, second), drop 3 over) in
+  let put n v = dup v (Words [ Int n; Var v ]) in
+  let word n v = let_ v (Part (Var 1, 0, outer)) (put n v) in
+  let g params body = func "f" params body in
+  let reads = let_ 6 (Part (Var 1, 0, outer)) (Part (Var 6, 1, low)) in
+  let own_type, tied = into (word 0L 4) (word 1L 5) in
+  let on_two = [ lent 1; lent 22 ] in
+  let not_f = { own_type with of_params = (table ()).of_params } in
+  good ~shapes:not_f "a word of an object is read again behind a value that it went into" (g on_two (let_ 25 tied reads));
+  good ~shapes:not_f "the same, on the other way" (g on_two (If (is 7L 22, tied, reads)));
+  good ~shapes:not_f "the same, the other way first" (g on_two (If (is 7L 22, reads, tied)));
+  let _, tied = into (put 0L 1) (put 1L 1) in
+  good ~shapes:not_f "a parameter goes into a value, and is read behind it" (g on_two (let_ 25 tied (Part (Var 1, 1, low))));
+  good ~shapes:own_type "the same with a parameter that is a word of a value, behind its test" (g [ lent 21; lent 1; lent 22 ] (If (is 0L 21, let_ 25 tied (Part (Var 1, 1, low)), over)));
+  bad ~shapes:{ own_type with of_params = both.of_params } "it is not known better behind the other value" other (g [ lent 21; lent 1; lent 22 ] (If (is 0L 21, let_ 25 tied over, Part (Var 1, 1, low))));
+  let _, tied = into (put 0L 5) (put 1L 5) in
+  good ~shapes:{ not_f with of_many = (table ~many:[ (23, [ value (cases [ Some [ high ]; Some [ high ]; Some [ low ] ]) ]) ] ()).of_many } "an object that was made here goes into a value, and is read behind it"
+    (g on_two (let_ 5 (holding [ over; over; over ]) (let_ 25 tied (let_ 26 (Part (Var 5, 1, high)) (drop 5 over)))));
+  good ~shapes:not_f "what a call gave goes into a value, and is read behind it" (g on_two (Many ([ 5; 6 ], calls "two" [ Var 1 ], let_ 25 tied (let_ 26 (Part (Var 5, 1, low)) (drop 5 (drop 6 over))))));
+  (* The number is an older one, or stands there, and only the word is new. *)
+  let joined tag body = func "f" [ lent 21; lent 1; lent 2; lent 22 ] (Many ([ 23; 3 ], If (is 7L 22, dup 1 (Words [ tag; Var 1 ]), dup 2 (Words [ tag; Var 2 ])), body)) in
+  let shapes = table ~params:[ ("f", cases [ None; None ]) ] ~many:[ (23, [ value (cases [ Some [ low ]; Some [ high ] ]) ]) ] () in
+  let reads l = let_ 24 (Part (Var 3, 1, l)) (drop 3 over) and gone = drop 3 over in
+  bad ~shapes "an older number and a new word, in front of the test" other (joined (Var 21) (reads low));
+  good ~shapes "the same, behind the test" (joined (Var 21) (If (is 0L 23, reads low, gone)));
+  good ~shapes "the same, behind a test of the older name" (joined (Var 21) (If (is 0L 21, reads low, gone)));
+  bad ~shapes "a known number and a new word of another case" other (joined (Int 1L) (reads low));
+  good ~shapes "a known number and a new word of this case" (joined (Int 1L) (reads high));
+  let number = { (shape 0L []) with opened = [ (0, [ low ]) ] } in
+  bad ~shapes:(table ~params:[ ("f", [ number ]) ] ()) "a number that is opened" "takes a number for an object" (f over)
 
 (* The compiler itself asks both checkers, and no mark comes out: src/planned.ml. *)
 let in_compiler () =
@@ -651,6 +749,22 @@ let known_behind_a_read () =
   check "a case that is known behind a read, the other one has more words"
     ~got:(Option.value ~default:"" (Small_passes.why_not { functions = [ main; f ]; last = 50; inputs = [ 0 ] })) ~wanted:""
 
+(* The Err of one Result goes on as that of another one, whose Ok holds something else. *)
+let errors_handed_on () =
+  let text =
+    "type Why ← ⟨text: String, line: I64⟩\nnumber(n: I64) → Result I64 Why ← if n > 9 then number(n - 9) else if n > 3 then Err(⟨text: f\"{n}\", line: n⟩) else Ok(n)\n"
+    ^ "words(n: I64) → Result (Array String) Why ← if n > 99 then words(n - 99) else Ok([f\"{number(n)?}\"])\n"
+    ^ "test \"a\"\n  assert words(5) = Err(⟨text: \"5\", line: 5⟩)\n"
+  in
+  match mistakes "errors.tes" text with
+  | Error found -> check "an Err handed on" ~got:found ~wanted:"a good program"
+  | Ok program ->
+      let { Lower.code; last } = Lower.tests_lowered program in
+      let next = ref last and shapes = Planned.no_shapes () in
+      let plan = Memory.placed ~shapes code (fun () -> incr next; !next) in
+      check "an Err handed on: it is known as what each object is opened" ~got:(string_of_int (fst (Opened_as.unknown shapes))) ~wanted:"0";
+      check "the plan of an Err handed on" ~got:(match Plan_check.faults ~shapes plan with [] -> "" | first :: _ -> first) ~wanted:""
+
 (* The table that Flat gives for cases in cases, in a program with all kinds of them. Asked for here, since ./check planted runs without TESSERA_CHECK_PLAN. *)
 let cases_in_cases () =
   match mistakes "nested_cases.tes" (Build.read_file "good/nested_cases.tes") with
@@ -661,7 +775,46 @@ let cases_in_cases () =
       let plan = Memory.placed ~shapes code (fun () -> incr next; !next) in
       let nested = Hashtbl.fold (fun _ all n -> if List.exists (fun one -> List.exists (fun shape -> List.length shape.numbers > 1) one.shapes) all then n + 1 else n) in
       check "cases in cases travel as words" ~got:(string_of_bool (nested shapes.of_params (nested shapes.of_results 0) > 4)) ~wanted:"true";
+      check "it is known as what each object in them is opened" ~got:(string_of_int (fst (Opened_as.unknown shapes))) ~wanted:"0";
       check "the plan of cases in cases" ~got:(match Plan_check.faults ~shapes plan with [] -> "" | first :: _ -> first) ~wanted:""
+
+(* Good programs whose plans the checker has refused. Asked for here, since ./check does not look at plans by itself. *)
+let right_plans () =
+  let right file =
+    match mistakes file (Build.read_file ("good/" ^ file)) with
+    | Error found -> check file ~got:found ~wanted:"a good program"
+    | Ok program ->
+        let { Lower.code; last } = Lower.tests_lowered program in
+        let next = ref last and shapes = Planned.no_shapes () in
+        let plan = Memory.placed ~shapes code (fun () -> incr next; !next) in
+        check ("the plan of " ^ file) ~got:(match Plan_check.faults ~shapes plan with [] -> "" | first :: _ -> first) ~wanted:""
+  in
+  (* So much hangs together that the checker has to forget some of it (`few_boxes`): which words are there is the last that may go. *)
+  right "many_shapes.tes";
+  right "functions_in_a_case.tes";
+  right "function_in_place.tes"
+
+(* `held` gets the same case with an object of two types in it, as toArray does with the states of its streams. So the table must not say that there is only one
+   of them. *)
+let types_in_one_case () =
+  let layout ?(case = 0) refs = { size = Array.length refs; refs; always = case = 0; case } in
+  let some = layout ~case:1 [| false; true |] in
+  let held =
+    { name = "held"; params = [ (1, Ref) ]; results = [ Ref ];
+      body = let_ 20 (Tag (Var 1, 2)) (If (Op (IEqual, [ Var 20; Int 1L ]), let_ 2 (Part (Var 1, 1, some)) (Var 2), make)) }
+  in
+  let given v v_case es rest = let_ v (holding es) (let_ v_case (Object (true, [ Int 1L; Var v ], nowhere)) rest) in
+  let main =
+    { name = "main"; params = [ (21, Raw) ]; results = [ Ref; Ref ];
+      body =
+        let_ 3 make
+          (given 4 5 [ Var 3; Var 21 ]
+             (given 6 7 [ Var 21; Var 21; Var 21 ] (let_ 8 (Call ("held", [ Var 5 ], nowhere.pos)) (let_ 9 (Call ("held", [ Var 7 ], nowhere.pos)) (Words [ Var 8; Var 9 ]))))) }
+  in
+  let next = ref 100 and shapes = Planned.no_shapes () in
+  let plan = Memory.placed ~shapes [ held; main ] (fun () -> incr next; !next) in
+  check "one case with objects of two types: it is in words" ~got:(string_of_bool (Hashtbl.find_opt shapes.of_params "held" <> Some [])) ~wanted:"true";
+  check "one case with objects of two types" ~got:(String.concat "\n" (Plan_check.faults ~shapes plan)) ~wanted:""
 
 (* The place that a stop names travels as a number, also through the copy of a function that gets a lambda. Only loops that are not joined have one that hands it on. *)
 let place_in_a_copy () =
@@ -693,4 +846,45 @@ let two_types () =
   unchanged "as many words, of another kind" (f (Object (false, [ Var 5; Int 2L ], nowhere)) [| true; false |]);
   unchanged "more words" (f (Object (false, [ Var 5; Int 2L; Int 3L ], nowhere)) [| true; false; false |])
 
-let () = part __FILE__ ~side:"small ones" (fun () -> two_types (); on_one_way (); if planted <> None || not everything then small (); in_compiler (); holds (); values (); parts (); ways (); functions (); zeros (); cases_in_cases (); place_in_a_copy (); known_behind_a_value (); known_behind_a_read (); tables (); skipped (); reasons (); twice (); layouts (); marked (); runtime_table ())
+(* src/opened_as.ml by itself: each way on which a value flows, and what is no longer known if two types meet. *)
+let flows () =
+  let number = Var 21 and nowhere_ v = (v, Ref) in
+  let record es = Object (false, es, nowhere) and case n es = Object (true, Int (Int64.of_int n) :: es, nowhere) in
+  let either a b = If (number, a, b) in
+  let gives = { name = "gives"; params = [ (21, Raw) ]; results = [ Ref ]; body = If (number, Return (case 4 []), either (case 2 [ number ]) (either (case 3 [ number; number ]) (Block (0, Jump 0, Plain 0)))) } in
+  let only_2 = { size = 2; refs = [| false; false |]; always = false; case = 2 } in
+  let steps =
+    [
+      (3, Call ("gives", [ number ], nowhere.pos)); (4, Case (Var 3, only_2));
+      (* As many words, of another kind; the one with an object in it comes second, and then first. *)
+      (5, record [ number; number ]); (6, record [ Var 1; number ]); (7, either (Var 5) (Var 6));
+      (8, record [ number; number ]); (10, record [ Var 2; number ]); (11, either (Var 10) (Var 8));
+      (* A case that comes to a group of which nothing is known any more. *)
+      (9, record [ number ]); (12, either (Var 11) (case 1 [ Var 9 ]));
+      (13, record [ Var 14; number ]); (15, Part (Var 13, 0, { size = 2; refs = [| true; false |]; always = true; case = 0 })); (16, Part (Var 15, 0, of_size 1));
+    ]
+  in
+  let uses = { name = "uses"; params = (21, Raw) :: List.map nowhere_ [ 1; 2; 14 ]; results = [ Ref ]; body = List.fold_right (fun (v, e) rest -> Let (v, e, rest)) steps (Var 13) } in
+  let found = Opened_as.read kinds [ gives; uses ] in
+  let shown n =
+    let one layout =
+      let words = String.concat "" (List.map (fun is_object -> if is_object then "o" else "n") (Array.to_list layout.refs)) in
+      if layout.always then "record " ^ words else Printf.sprintf "case %d %s" layout.case words
+    in
+    match Opened_as.layouts n with None -> "unknown" | Some [] -> "nobody looks" | Some all -> String.concat ", " (List.sort compare (List.map one all))
+  in
+  let of_variable v = Option.get (Opened_as.of_variable found v) in
+  let is name n wanted = check ("as what it is opened: " ^ name) ~got:(shown n) ~wanted in
+  is "what a function gives, on all its ways" (Option.get (Opened_as.of_result found "gives")) "case 0 n, case 2 nn, case 3 nnn, case 4 n";
+  is "what a call gives" (of_variable 3) "case 0 n, case 2 nn, case 3 nnn, case 4 n";
+  is "one case of it goes on" (of_variable 4) "case 2 nn";
+  is "two types" (of_variable 7) "unknown";
+  is "what stands in the second of them" (of_variable 1) "unknown";
+  is "two types, the other way round" (of_variable 11) "unknown";
+  is "what stands in the first of them" (of_variable 2) "unknown";
+  is "a group with such a value in it" (of_variable 12) "unknown";
+  is "what stands in a case that came later" (of_variable 9) "unknown";
+  is "a word that is read is the one that was put in" (of_variable 14) "record o";
+  check "as what it is opened: no words of two types" ~got:(if Opened_as.words (Some (of_variable 11)) Opened_as.product = None then "none" else "some") ~wanted:"none"
+
+let () = part __FILE__ ~side:"small ones" (fun () -> two_types (); on_one_way (); as_what (); if planted <> None || not everything then small (); in_compiler (); holds (); values (); parts (); ways (); functions (); zeros (); cases_in_cases (); place_in_a_copy (); right_plans (); types_in_one_case (); errors_handed_on (); flows (); known_behind_a_value (); known_behind_a_read (); tables (); too_many_boxes (); skipped (); reasons (); twice (); layouts (); marked (); runtime_table ())
