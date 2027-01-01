@@ -58,4 +58,83 @@ let all () =
       main_in_evaluator checked inputs (compare "evaluator");
       native "items that are not made" checked main inputs (compare "native")
 
-let () = part __FILE__ all
+(* ---- what the library says of itself ---- *)
+
+let starts prefix line = String.starts_with ~prefix line
+
+(* Each function of the library: its name, what stands above it, and its text. *)
+let in_library () =
+  let rec go above found = function
+    | line :: rest when starts "#" line -> go (line :: above) found rest
+    | line :: rest when line <> "" && not (starts " " line) ->
+        let rec code all = function line :: rest when starts "  " line -> code (line :: all) rest | rest -> (String.concat "\n" (List.rev all), rest) in
+        let line = if starts "pub " line then String.sub line 4 (String.length line - 4) else line in
+        let text, rest = code [ line ] rest in
+        go [] ((List.hd (String.split_on_char '(' line), above, text) :: found) rest
+    | _ :: rest -> go [] found rest
+    | [] -> List.rev found
+  in
+  go [] [] (String.split_on_char '\n' Prelude_text.text)
+
+(* `# Never stops if 0 ≤ i < size.` above a function: joined.ml believes it. So those functions, and whoever calls one behind an `if`, stand here in a program with that `if` as a `requires`, and
+   tessera test's own trying looks for an input that stops them. *)
+let never_stops () =
+  let all = in_library () in
+  let need above =
+    let one line = if starts "# Never stops if " line then Some (String.sub line 17 (String.length line - 18)) else if starts "# Never stops" line || starts "# Its items never stop" line then Some "" else None in
+    List.find_map one above
+  in
+  let marked = List.filter_map (fun (name, above, _) -> Option.map (fun need -> (name, need)) (need above)) all in
+  let names all = String.concat " " (List.sort compare all) in
+  check "the compiler knows what never stops" ~got:(names (Never_stops.functions @ Never_stops.items)) ~wanted:(names (List.map fst marked));
+  (* What the runtime does, in Tessera. *)
+  let in_runtime = [ ("Array.at", "xs[i]"); ("Array.length", "length(xs)") ] in
+  (* Nearly all of the library calls `at`. *)
+  let with_need = List.filter (fun (name, need) -> need <> "" && name <> "Array.at") marked in
+  let one_of_them = Str.regexp (String.concat "\\|" (List.map (fun (name, _) -> Str.quote (name ^ "(")) with_need)) in
+  let calls_one code = match Str.search_forward one_of_them code 0 with _ -> true | exception Not_found -> false in
+  let callers = List.filter_map (fun (name, _, code) -> if (not (List.mem_assoc name marked)) && calls_one code then Some name else None) all in
+  check "who calls a function that stops in some places has to be tried here" ~got:(names callers) ~wanted:"Array.gridStencil Array.stencil";
+  (* Those of Never_stops.functions may be called at any place: nobody asks there what they require. *)
+  let asks = List.filter_map (fun (name, _, code) -> if List.mem name Never_stops.functions && Shown.contains code "\n  requires" then Some name else None) all in
+  check "its items never stop, but it asks something first" ~got:(names asks) ~wanted:"";
+  let helpers = [ "Edge.beyond"; "type Edge a ← Skip | Constant" ] in
+  let copied = List.filter (fun (name, _, _) -> List.mem_assoc name marked || List.mem name (callers @ helpers)) all in
+  let own name = String.uncapitalize_ascii (String.concat "" (String.split_on_char '.' name)) in
+  let copy (name, _, code) =
+    let code = List.fold_left (fun code (name, _, _) -> Str.global_replace (Str.regexp (Str.quote name ^ "(")) (own name ^ "(") code) code copied in
+    let code = match List.assoc_opt name in_runtime with Some body -> Str.global_replace (Str.regexp_string "← ?") ("← " ^ body) code | None -> code in
+    (* The one of the library may get more cases, so a program cannot name them all. *)
+    let code = Str.global_replace (Str.regexp_string "Edge a") "OwnEdge a" code in
+    match List.assoc_opt name marked with None | Some "" -> code | Some need -> Str.replace_first (Str.regexp " ←") (Printf.sprintf "\n  requires %s\n  ←" need) code
+  in
+  let through =
+    [ "neighbors(xs: Array I64, offsets: Array I64, edge: OwnEdge I64) → Array (Array I64) ← arraystencil(xs, offsets, edge, (_, near) ↦ near)";
+      "gridNeighbors(grid: Array (Array I64), offsets: Array (I64, I64), edge: OwnEdge I64) → Array (Array (Array I64))";
+      "  requires all(grid, row ↦ length(row) = length(grid[0]))";
+      "  ← arraygridStencil(grid, offsets, edge, (_, near) ↦ near)";
+      (* All arithmetic with places is in there, and what is wrong can be wrong for an array without items only. So not by chance: all small numbers and the largest ones, where the library
+         says that they are good. *)
+      "test \"places\"";
+      "  numbers ← [-1, 0, 1, 2, 3, 9223372036854775807, -9223372036854775807]";
+      "  all ← flatMap([OwnEdge.Skip, OwnEdge.Constant(7), OwnEdge.Nearest, OwnEdge.Wrap], edge ↦ flatMap(numbers, i ↦ flatMap(numbers, offset ↦ filterMap(numbers, size ↦";
+      Printf.sprintf "    if %s then Some(edgeplace(edge, i, offset, size) < size) else None))))" (Option.value ~default:"" (List.assoc_opt "Edge.place" marked));
+      "  assert all(all, is_in ↦ is_in)" ]
+  in
+  let text = String.concat "\n" (List.map copy copied @ through) ^ "\n" in
+  match mistakes "p.tes" text with
+  | Error found -> check "functions that never stop, in a program" ~got:(found ^ "\n" ^ text) ~wanted:"a good program"
+  | Ok program ->
+      let all_places = Eval.run_tests program in
+      check "never stops: Edge.place, with small numbers and with the largest ones" ~got:(if all_places.code = 0 then "" else all_places.out ^ all_places.err) ~wanted:"";
+      Tried.wanted := 40;
+      let one id =
+        let found = Tried.try_one program ~texts:[] id in
+        let stops = match found.stops with Some (_, lines) -> lines | None -> [] in
+        let few = if found.tried < !Tried.wanted then [ Printf.sprintf "only %d inputs" found.tried ] else [] in
+        check ("never stops: " ^ id) ~got:(String.concat "\n" (found.broken @ stops @ (if found.too_large then [ "a number gets too large" ] else []) @ few)) ~wanted:""
+      in
+      (* `places` has gone through what Edge.place can get, and the two of the runtime are what is written above. *)
+      List.iter one (List.filter_map (fun (name, _) -> if name = "Edge.place" || List.mem_assoc name in_runtime then None else Some (own name)) marked @ [ "neighbors"; "gridNeighbors" ])
+
+let () = part __FILE__ (fun () -> all (); never_stops ())

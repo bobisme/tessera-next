@@ -95,9 +95,33 @@ src/joined.ml
 ++ when is_local own one -> 1 + go i
 
 == windows cannot stop, whatever they are given
-src/joined.ml
--- let never_stops = function "Array.length"
-++ let never_stops = function "Array.windows" | "Array.length"
+lib/prelude.tes
+-- # Its items never stop.
+-- ## All pieces of this width,
+++ # Never stops.
+++ ## All pieces of this width,
+
+== a function of the library says that it never stops, and that is not true
+lib/prelude.tes
+-- ## What // leaves.
+++ # Never stops.
+++ ## What // leaves.
+
+== another one says so, and asks something first
+lib/prelude.tes
+-- ## The first n items, or
+++ # Never stops.
+++ ## The first n items, or
+
+== nor is it true in all places where the library says so
+lib/prelude.tes
+-- # Never stops if 0 ≤ i < size.
+++ # Never stops if 0 ≤ i ≤ size.
+
+== the last neighbor is one further than the array is long
+lib/prelude.tes
+--     Nearest → if offset < 0 then 0 else size - 1
+++     Nearest → if offset < 0 then 0 else size
 
 == what a function of the library asks is forgotten where it stands in the place of its call
 src/lower.ml

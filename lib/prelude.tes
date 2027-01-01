@@ -1,6 +1,10 @@
 # The library, in Tessera. A body that is a lone ? is in the runtime, or the compiler knows it.
 # Only what the programs in programs/ need so far. Programs see what is `pub`, and that is only what the guide names. The inside of a
 # record type of the library is hidden from them.
+#
+# `# Never stops.` above a function is no remark: the compiler makes its items only when somebody reads them, and does not ask whether a slice is in its array (src/joined.ml). So a wrong one
+# changes when a program stops, or reads beyond an array. Behind `if` stands what each caller in here looks after. `# Its items never stop.`: only what it requires can stop it, and that in
+# front of the first one. test/parts/items_not_made.ml tries each of them, but not all who call Array.at.
 
 ## A value, or none.
 pub type Option a ← None | Some(a)
@@ -746,6 +750,7 @@ F64.angle(y: F64, x: F64) → F64 ←
 
 # ---------------------------------------------------------------- arrays
 
+# Never stops.
 ## How many items there are.
 pub Array.length(xs: Array a) → I64 ← ?
 # length(["a", "b"]) ⇒ 2
@@ -762,6 +767,7 @@ pub Array.join(pieces: Array String, separator: String) → String ← ?
 # join(["a", "b"], ", ") ⇒ "a, b"
 
 # For places that are known to be good. The item there; that one and the array with another one; the array with another one.
+# Never stops if 0 ≤ i < length(xs).
 Array.at(xs: Array a, i: I64) → a ← ?
 Array.exchange(xs: Array a, i: I64, item: a) → (a, Array a) ← ?
 Array.put(xs: Array a, i: I64, item: a) → Array a ← ?
@@ -1303,6 +1309,7 @@ pub Array.zip(xs: Array a, ys: Array b) → Array (a, b)
   ← Array.zipFrom(xs, ys, length(xs), 0, Array.withRoom(length(xs)))
 # zip([1, 2], ["a", "b"]) ⇒ [(1, "a"), (2, "b")]
 
+# Never stops.
 ## Each item with the next one.
 pub Array.pairs(xs: Array a) → Array (a, a) ← map(1..<length(xs), i ↦ (Array.at(xs, i - 1), Array.at(xs, i)))
 # pairs([1]) ⇒ []
@@ -1335,6 +1342,7 @@ Array.chunkByFrom(xs: Array a, key: a → k, current: k, start: I64, i: I64, out
     if next = current then Array.chunkByFrom(xs, key, current, start, i + 1, out)
     else Array.chunkByFrom(xs, key, next, i, i + 1, push(out, (current, slice(xs, start, i))))
 
+# Its items never stop.
 ## Pieces of this width, the last one with what is left.
 pub Array.chunks(xs: Array a, width: I64) → Array (Array a)
   requires 1 ≤ width
@@ -1343,6 +1351,7 @@ pub Array.chunks(xs: Array a, width: I64) → Array (Array a)
     slice(xs, start, if width < length(xs) - start then start + width else length(xs)))
 # chunks([1, 2, 3], 2) ⇒ [[1, 2], [3]]
 
+# Its items never stop.
 ## All pieces of this width, one for each place where they start.
 pub Array.windows(xs: Array a, width: I64) → Array (Array a)
   requires 1 ≤ width
@@ -1410,6 +1419,7 @@ Array.unfoldFrom(state: s, step: s → Option (a, s), out: Array a) → Array a 
 pub type Edge a ← Skip | Constant(a) | Nearest | Wrap
 
 # The place in an array of this size that is `offset` away from i, or -1. Any offset is fine, so i + offset need not fit into 64 bits.
+# Never stops if 0 ≤ i < size.
 Edge.place(edge: Edge a, i: I64, offset: I64, size: I64) → I64 ←
   if -i ≤ offset < size - i then i + offset
   else match edge
@@ -1423,6 +1433,7 @@ pub Array.stencil(xs: Array a, offsets: Array I64, edge: Edge a, f: (a, Array a)
 # stencil([1, 5, 3], [-1, 1], Edge.Skip, (x, near) ↦ all(near, n ↦ n < x)) ⇒ [false, true, false]
 
 # The item that is `offset` away from place i, or what stands beyond the edge.
+# Never stops if 0 ≤ i < length(xs).
 Array.near(xs: Array a, edge: Edge a, i: I64, offset: I64) → Option a ←
   place ← Edge.place(edge, i, offset, length(xs))
   if place ≥ 0 then Some(Array.at(xs, place)) else Edge.beyond(edge)
@@ -1441,6 +1452,7 @@ pub Array.gridStencil(grid: Array (Array a), offsets: Array (I64, I64), edge: Ed
 # gridStencil([[1, 2], [3, 4]], [(-1, 0), (0, 1)], Edge.Constant(0), (x, near) ↦ x + sum(near)) ⇒ [[3, 2], [8, 6]]
 
 # The item in row i that is `right` away from column c. A row of -1 is beyond the edge.
+# Never stops if i = -1 ∨ 0 ≤ i < length(grid) ∧ 0 ≤ c < length(grid[i]).
 Array.gridNear(grid: Array (Array a), edge: Edge a, i: I64, c: I64, right: I64) → Option a ←
   j ← if i < 0 then -1 else Edge.place(edge, c, right, length(Array.at(grid, i)))
   if j ≥ 0 then Some(Array.at(Array.at(grid, i), j)) else Edge.beyond(edge)

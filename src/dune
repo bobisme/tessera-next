@@ -33,3 +33,14 @@
     (echo "let text = {holds|")
     (cat ../backend/runtime/holds.txt)
     (echo "|holds}\n")))))
+
+; Which functions of the library say above them that they never stop, for joined.ml.
+(rule
+ (targets never_stops.ml)
+ (deps
+  (:says never_stops.awk)
+  (:library ../lib/prelude.tes))
+ (action
+  (with-stdout-to
+   never_stops.ml
+   (run awk -f %{says} %{library}))))

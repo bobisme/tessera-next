@@ -143,6 +143,34 @@
        1  items in Array.foldFrom, joined
        1  text in the entry
 
+== few_items
+     154  new in all
+   77409  bytes
+      47  dup
+     106  drop
+       0  taken apart
+       6  arrays copied
+       0  arrays that moved to grow
+      30  tuple in Array.zipFrom
+      10  array in Array.zip
+      10  array in around
+      10  array in beside
+      10  array in handed
+      10  array in written
+      10  items in Array.zip
+      10  items in around
+      10  items in beside
+      10  items in handed
+      10  items in written
+       5  text in main
+       4  array in Array.update
+       4  items in Array.update
+       3  array in numbers
+       3  items in numbers
+       2  array in longer
+       2  items in longer
+       1  text in the entry
+
 == birds
    17344  new in all
   598025  bytes

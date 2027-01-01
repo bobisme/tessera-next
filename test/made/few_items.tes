@@ -1,0 +1,45 @@
+# A few items are made if a function reads them out of an array that the loop could change, here one of a thousand numbers: else it would copy all of it for each loop, 8 kB. So not in
+# `written`, `around`, `beside` and `handed`. Two thousand items stay unmade (`many`), and so many that nobody knows it (`longer`): there the copy is less. And nothing is made where the loop
+# has no array of that type (`looked`, `apart`), or the function takes only a number along (`stepped`).
+type State ← ⟨xs: Array I64, step: I64⟩
+
+written(all: Array I64) → Array I64 ←
+  fold(map([0, 1, 2], i ↦ all[i]), all, (out, p) ↦ update(out, 5, x ↦ modulo(x + p, 1000)))
+
+around(all: Array I64) → Array I64 ←
+  fold(map(-1..=1, i ↦ all[i + 5]), all, (out, p) ↦ update(out, 5, x ↦ modulo(x + p, 1000)))
+
+beside(all: Array I64, three: Array I64) → Array I64 ←
+  fold(zip(map(three, i ↦ all[i]), [1, 2, 3]), all, (out, (p, k)) ↦ update(out, 5, x ↦ modulo(x + p × k, 1000)))
+
+reader(all: Array I64) → (I64 → I64) ← i ↦ all[i]
+
+handed(all: Array I64) → Array I64 ←
+  fold(map([0, 1, 2], reader(all)), all, (out, p) ↦ update(out, 5, x ↦ modulo(x + p, 1000)))
+
+many(all: Array I64) → Array I64 ←
+  fold(map(0..<2000, i ↦ all[i // 2]), all, (out, p) ↦ update(out, 5, x ↦ modulo(x + p, 1000)))
+
+longer(all: Array I64) → Array I64 ←
+  fold(map([..all, 0], x ↦ x + all[1]), all, (out, p) ↦ update(out, 5, x ↦ modulo(x + p, 1000)))
+
+looked(table: Array I64, state: (I64, I64)) → (I64, I64) ←
+  fold(map([0, 1, 2], k ↦ table[k]), state, ((x, y), w) ↦ (modulo(x + w, 1000), y + 1))
+
+apart(table: Array F64, all: Array I64) → Array I64 ←
+  fold(map([0, 1, 2], k ↦ table[k]), all, (out, w) ↦ update(out, 5, x ↦ if w > 0.0 then x + 1 else x))
+
+stepped(state: State) → State ←
+  fold(map([0, 1, 2], i ↦ i × state.step), state, (now, x) ↦ ⟨..now, step: modulo(now.step + x, 7)⟩)
+
+numbers(n: I64) → Array I64 ← map(0..<n, i ↦ i)
+
+main(input: String) → String ←
+  n ← length(input)
+  three ← numbers(3 + n)
+  few ← iterate(iterate(numbers(1000 + n), 10, written), 10, around)
+  all ← iterate(iterate(few, 10, xs ↦ beside(xs, three)), 10, handed)
+  (x, y) ← iterate((0, 0), 10, pair ↦ looked(all, pair))
+  other ← iterate(iterate(iterate(all, 2, many), 2, longer), 10, xs ↦ apart([0.5, 0.0, 1.5], xs))
+  state ← iterate(State⟨xs: numbers(5), step: 1 + n⟩, 10, stepped)
+  f"{x} {y} {sum(other)} {state.step}"

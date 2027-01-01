@@ -1405,8 +1405,8 @@ and is_passed env own found e =
   let known name = if name = own then Some found else known_chain env name in
   let joined id first rest =
     match (id, first.ty) with
-    | "Array.sum", ty -> ( match concrete env.vars ty with Con (_, [ item ]) -> Option.fold ~none:false ~some:(fun id -> is_joined s ~known ~in_library:env.library id first rest) (sum_of_items env item) | _ -> false)
-    | _ -> is_copied s id && is_joined s ~known ~in_library:env.library id first rest
+    | "Array.sum", ty -> ( match concrete env.vars ty with Con (_, [ item ]) -> Option.fold ~none:false ~some:(fun id -> is_joined env ~known id first rest) (sum_of_items env item) | _ -> false)
+    | _ -> is_copied s id && is_joined env ~known id first rest
   in
   match Joined.passes ~joined found own e with Some n -> n <= 1 || found.is_there | None -> false
 
@@ -1596,9 +1596,45 @@ and known_chain env own =
   Option.map (fun source -> { Joined.made with is_still = is_still source; leaves_out = leaves_out source; is_quick = is_quick source; was_cut = was_cut source; is_there = (match source with View _ | Array_of _ -> true | _ -> false) }) (items_of env own)
 
 and chain_of env e = Joined.chain ~gives:env.s.gives ~known:(known_chain env) e
-and is_joined s ~known ~in_library id first rest = Joined.is_joined ~in_library ~gives:s.gives ~known ~goes:s.goes ~goes_through:s.goes_through s.program.functions id first rest
-and items_can_go env id first rest = !joins && is_joined env.s ~known:(known_chain env) ~in_library:env.library id first rest
+and is_joined env ~known id first rest =
+  let s = env.s in
+  Joined.is_joined ~in_library:env.library ~holds:(holds_what_changes env rest) ~gives:s.gives ~known ~goes:s.goes ~goes_through:s.goes_through s.program.functions id first rest
+and items_can_go env id first rest = !joins && is_joined env ~known:(known_chain env) id first rest
 and keeps env first rest = match chain_of env first with Some found -> Joined.keeps_from found rest | None -> false
+
+(* fold(map([0, 1, 2], i ↦ all[i]), all, (out, p) ↦ update(out, p, f)): a function of the chain holds `all` until the last item, so the loop would copy all of it. Then a few items are made
+   first, and not a million: an array of those may cost more than the copy, and nobody knows here whether the two are the same array. But it can only be the same if what the function takes
+   along and a later argument have arrays of one type in them, or functions are in there, which are not looked into (bn-ixi0). *)
+and holds_what_changes env rest (found : Joined.chain) =
+  found.is_short
+  &&
+  let arrays ty read = arrays_in env.s (concrete env.vars ty) read in
+  let changed = List.concat_map (fun (e : expr) -> if Joined.names_objects e then arrays e.ty All else []) rest in
+  let holds (f : expr) =
+    match (look f.ty, f.e) with
+    | Fun _, Lambda _ -> List.exists (fun (_, (ty, read)) -> List.exists (fun one -> List.mem one changed) (arrays ty read)) (free [] [] f)
+    | Fun _, Global _ -> false
+    (* Nobody knows what such a value holds: map([0, 1, 2], reader(all)). *)
+    | Fun _, _ -> true
+    | _ -> false
+  in
+  changed <> [] && List.exists holds found.work
+
+(* The types of the arrays in such a value, or in what is read of it. Not of those in functions: no loop changes one of these in place. *)
+and arrays_in s ty read =
+  let seen = Hashtbl.create 8 and within = limit () in
+  let rec go ty read =
+    let all types = List.iteri (fun i ty -> match read with All -> go ty All | Fields fields -> Option.iter (go ty) (List.assoc_opt i fields)) types in
+    if read <> All || not (Hashtbl.mem seen ty || not (within ty)) then
+      match parts_of s ty with
+      | `Array item -> Hashtbl.replace seen ty true; go item All
+      | `Dict (key, value) -> Hashtbl.replace seen ty true; go key All; go value All
+      | `Product types -> if read = All then Hashtbl.replace seen ty false; all (List.map snd types)
+      | `Cases (_, cases) -> Hashtbl.replace seen ty false; List.iter (fun (_, parts) -> List.iter (fun ty -> go ty All) parts) cases
+      | `Basic _ -> ()
+  in
+  go ty read;
+  Hashtbl.fold (fun ty is_array all -> if is_array then ty :: all else all) seen []
 
 (* The function for these arguments. One that does not call itself stands in the place of its call. *)
 and copy env pos id types arguments =

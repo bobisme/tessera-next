@@ -276,6 +276,56 @@ src/joined.ml
 -- let keeps_from found rest = found.has_slices && List.exists names_objects rest
 ++ let keeps_from found rest = found.has_slices && List.exists names_objects rest && 1 > 2
 
+== a loop reads a few items out of the array that it changes in place
+src/lower.ml
+--   changed <> [] && List.exists holds found.work
+++   changed = [] && List.exists holds found.work
+
+== a few items are made whatever their function takes along
+src/lower.ml
+--   changed <> [] && List.exists holds found.work
+++   List.exists holds found.work || List.length changed >= 0
+
+== a few items are made because the state has an array, though it is another one
+src/lower.ml
+-- List.exists (fun one -> List.mem one changed) (arrays ty read))
+++ List.exists (fun one -> changed <> [] && one = one) (arrays ty read))
+
+== a field that is read counts as the whole state
+src/lower.ml
+-- (arrays ty read)) (free [] [] f)
+++ (arrays ty (if read = All then read else All))) (free [] [] f)
+
+== a function that is a value holds nothing
+src/lower.ml
+--     | Fun _, _ -> true
+++     | Fun _, _ -> changed = []
+
+== two thousand items are few
+src/joined.ml
+-- high <= Int64.add low 64L
+++ high <= Int64.add low 6400L
+
+== a range from a number below 0 is long
+src/joined.ml
+-- Int low, Int high -> high <= Int64.add low 64L
+++ Int low, Int high -> low >= 0L && high <= Int64.add low 64L
+
+== a written array is long
+src/joined.ml
+-- (function One _ -> true | Spread _ -> false) items }
+++ (function One _ -> false | Spread _ -> false) items }
+
+== an array with another one in it is short
+src/joined.ml
+-- (function One _ -> true | Spread _ -> false) items }
+++ (function One _ -> true | Spread _ -> true) items }
+
+== only the first array of a zip says how many there are
+src/joined.ml
+-- is_short = a.is_short || b.is_short;
+++ is_short = a.is_short;
+
 == only a name can hold the array of a slice, and no record around it
 src/joined.ml
 -- | _ -> ( match e.e with Local _ -> true |

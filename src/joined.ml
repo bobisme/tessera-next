@@ -138,19 +138,20 @@ let calls_in_one_place functions =
 (* ---- which arrays need not be made ---- *)
 
 (* `is_still`: nothing can stop, end or print while its items are made. `leaves_out`: some items. `is_there`: its items lie in an array, so they can be read twice.
-   `is_quick`: working an item out twice costs next to nothing. `has_slices`: see `keeps_from`; `was_cut`: the same, but in a name that stands for such items, so it is too late to make the slice. *)
-type chain = { is_still : bool; leaves_out : bool; is_there : bool; is_quick : bool; has_slices : bool; was_cut : bool; work : expr list (* what is worked out behind the first array, and its functions *) }
+   `is_quick`: working an item out twice costs next to nothing. `is_short`: a few items, whatever the program is given. `has_slices`: see `keeps_from`;
+   `was_cut`: the same, but in a name that stands for such items, so it is too late to make the slice. *)
+type chain = { is_still : bool; leaves_out : bool; is_there : bool; is_quick : bool; is_short : bool; has_slices : bool; was_cut : bool; work : expr list (* what is worked out behind the first array, and its functions *) }
 
-let made = { is_still = true; leaves_out = false; is_there = true; is_quick = true; has_slices = false; was_cut = false; work = [] }
+let made = { is_still = true; leaves_out = false; is_there = true; is_quick = true; is_short = false; has_slices = false; was_cut = false; work = [] }
 
 let rec only_reads (e : expr) =
   match e.e with Local _ | Int _ | Float _ | Text _ | Rune _ | Bool _ | Unit -> true | Part _ | Product _ -> List.for_all only_reads (children e) | _ -> false
 
-(* Functions of the library that cannot stop, whatever they are given: their places are in the array, and their sums fit. *)
-let never_stops = function "Array.length" | "Array.at" | "Array.pairs" | "Array.near" | "Array.gridNear" | "Edge.place" -> true | _ -> false
+(* Functions of the library that cannot stop where it calls them: their places are in the array, and their sums fit. It says so itself, above each of them. *)
+let never_stops id = List.mem id Never_stops.functions
 
 (* And those that can stop only before their first item, if what they get does not fit what they require. *)
-let items_never_stop id = never_stops id || id = "Array.windows" || id = "Array.chunks"
+let items_never_stop id = never_stops id || List.mem id Never_stops.items
 
 (* Nothing in it can stop, and it has no effect. *)
 let rec is_calm (e : expr) =
@@ -163,6 +164,9 @@ let rec is_calm (e : expr) =
 
 and is_still_function (e : expr) = match e.e with Lambda (_, body) -> is_calm body | Global (id, _) -> never_stops id | _ -> false
 
+(* Two numbers that stand there, at most 64 apart. *)
+let is_few (low : expr) (high : expr) = match (low.e, high.e) with Int low, Int high -> high <= Int64.add low 64L | _ -> false
+
 let is_quick_function (e : expr) = match e.e with Lambda (_, body) -> only_reads body | _ -> false
 
 (* What `map`, `filter` and so on make, if it stands here itself; None for any other expression. `known`: a parameter of a function of the library that is
@@ -173,7 +177,7 @@ let rec chain ~gives ?(known = fun _ -> None) (e : expr) =
   | Let (_, _, rest) -> chain ~gives ~known rest
   | Call ({ e = Global (id, _); _ }, arguments) -> (
       match (id, arguments) with
-      | _ when Ranges.ends e <> None -> Some { made with is_there = false }
+      | _, [ low; high ] when Ranges.ends e <> None -> Some { made with is_there = false; is_short = is_few low high }
       | ("Array.map" | "Array.eachItem"), [ xs; f ] ->
           let below = under ~by_index:(id = "Array.eachItem") xs in
           Some { below with is_still = below.is_still && is_still_function f; is_there = false; is_quick = below.is_quick && is_quick_function f; work = f :: below.work }
@@ -184,9 +188,9 @@ let rec chain ~gives ?(known = fun _ -> None) (e : expr) =
       | "Array.zip", [ xs; ys ] ->
           let a = under ~by_index:true xs and b = under ~by_index:true ys in
           (* The arrays of ys are worked out behind those of xs. *)
-          Some { made with is_still = a.is_still && b.is_still; is_there = false; is_quick = a.is_quick && b.is_quick; has_slices = a.has_slices || b.has_slices; was_cut = a.was_cut || b.was_cut; work = ys :: (a.work @ b.work) }
+          Some { made with is_still = a.is_still && b.is_still; is_there = false; is_quick = a.is_quick && b.is_quick; is_short = a.is_short || b.is_short; has_slices = a.has_slices || b.has_slices; was_cut = a.was_cut || b.was_cut; work = ys :: (a.work @ b.work) }
       (* A view: nothing is made for its items, and where it ends is asked before the first one. *)
-      | "Array.slice", [ _; from; until ] -> Some { made with has_slices = true; work = [ from; until ] }
+      | "Array.slice", [ _; from; until ] -> Some { made with is_short = is_few from until; has_slices = true; work = [ from; until ] }
       | _ -> ( match gives id with Some found when found.is_still -> Some { found with work = List.tl arguments } | _ -> None))
   | _ -> None
 
@@ -195,6 +199,7 @@ and under ~gives ~known ?(by_index = false) e =
   match (chain ~gives ~known e, e.e) with
   | Some found, _ when not (by_index && found.leaves_out) -> found
   | None, Local own -> ( match known own with Some found when not (by_index && found.leaves_out) -> found | _ -> made)
+  | None, Array items -> { made with is_short = List.for_all (function One _ -> true | Spread _ -> false) items }
   | _ -> made
 
 (* What the functions of the library give whose body is nothing but such an expression: `pairs`, `windows`, `zipWith`, `gridStencil`. *)
@@ -245,12 +250,12 @@ let rec names_objects (e : expr) =
 
 let keeps_from found rest = found.has_slices && List.exists names_objects rest
 
-(* The first argument of a call of `id` need not be made. `in_library`: the question about what is kept was there at the call from the program. *)
-let is_joined ~in_library ~gives ?known ~goes ~goes_through functions id (first : expr) rest =
+(* The first argument of a call of `id` need not be made. `in_library`: the question about what is kept was there at the call from the program. `holds`: see `holds_what_changes` in lower.ml. *)
+let is_joined ~in_library ~holds ~gives ?known ~goes ~goes_through functions id (first : expr) rest =
   let found = match first.e with Local own -> Option.bind known (fun known -> known own) | _ -> chain ~gives ?known first in
   match found with
   | None -> false
-  | Some { was_cut = true; _ } when (not in_library) && List.exists names_objects rest -> false
+  | Some found when (not in_library) && ((found.was_cut && List.exists names_objects rest) || holds found) -> false
   | Some { is_still; leaves_out; is_quick; work; _ } ->
       if is_still then if leaves_out then (goes id).can_skip else (is_quick && goes_through id) || (goes id).all
       else

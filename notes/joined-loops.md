@@ -19,14 +19,22 @@ So they need no names in the compiler, but two rules:
 - **An item that is an array is not made if the function at the call only reads it** (`Joined.passes`): its length, `near[i]`, or straight into one that goes through it. Once on each way
   through that function, or more often if the items lie in an array already, as those of a window do. In the same way a tuple in a tuple is taken apart before it is made.
 
-Both only where nothing can stop while the items are made, so each stop comes in the same order as with arrays, with the same words. That `slice` in `windows` cannot stop is said by a list
-of functions of the library, `Joined.never_stops` and `items_never_stop`; the compiler does not find it out. In a program, `map(0..<n, i ↦ slice(xs, i, i + 8))` still makes its slices, and `sum(slice(xs, a, b))` makes none.
+Both only where nothing can stop while the items are made, so each stop comes in the same order as with arrays, with the same words. That `slice` in `windows` cannot stop, the library
+says itself, in a line above the function: `# Never stops.`, `# Never stops if 0 ≤ i < size.` or `# Its items never stop.` The compiler believes it (`src/never_stops.awk`), and in such a function it
+does not ask whether a slice is in its array. So a wrong line would change when a program stops, or read beyond an array, without a word. `test/parts/items_not_made.ml` holds the library to
+it: it makes a program of these functions and of the stencils that call them, with what stands behind `if` as a `requires`, and looks for an input that stops them; `Edge.place`, where the
+arithmetic is, gets all small numbers and the largest ones. That is no proof, and nobody asks the 26 other functions that call `Array.at` whether their places are good. In a program, `map(0..<n, i ↦ slice(xs, i, i + 8))` still makes its slices, and `sum(slice(xs, a, b))` makes none.
 
 **What is not made keeps what it is read from**, until the last item. `fold(take(all, 3), all, (out, p) ↦ update(out, 5, x ↦ x + p))` changes `all` in place if the three items are an array of
 their own. Read out of `all`, they keep it, and each such loop copied all of it (found in the review of bn-ihc0). So a slice is made if a later argument names an object, whatever its type
 (`Joined.keeps_from`): `b ← all`, a record with the array in it and a row of it all hold the same one, and a slice for a loop costs little. Nothing else is made because of that. The review
 found that out too: without `map(0..<1000000, i ↦ i × state.step)` as a chain, a loop over a state needed 8 MB for its numbers. A function that reads from the array itself, as in
-`map([0, 1, 2], i ↦ all[i])`, keeps it as it did since bn-1b5: bn-ixi0.
+`map([0, 1, 2], i ↦ all[i])`, keeps it too. Then the items are made first if they are few, and that stands at the call: a written array, or a range between two written numbers that are at most 64 apart, also
+below `filterMap`, `enumerate` and `zip` (bn-ixi0, `holds_what_changes` in `src/lower.ml`). And only if what the function takes along and a later argument have arrays of one type in them: a table of
+numbers beside a state `(I64, I64)` is none that the loop could change, and with an array in each round that loop took two to four times as long (found in the review).
+With an array of the same type in the state it does take twice as long, also if that is another one: nobody knows that here. A function that is a value may hold anything, so there the items are made too.
+Still one copy for each loop: more items, `0..<n`, and few ones that the compiler does not see as such, behind a name (`near ← [0, 1, 2]`), a constant, or `take`, `sort` and `pairs` of a written
+array; a written array that holds the other one itself, `map([all, b], xs ↦ xs[0])`; and a function that calls another one that it takes along, `i ↦ read(i)`. To get rid of it: give what `map` makes a name.
 
 And what costs something to make (an array, a tuple from a function of the library) is not worked out twice: functions that look at an item more than once, such as `partition`, get a chain only if
 its functions read and no more (`is_quick`).
