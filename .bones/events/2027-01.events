@@ -14,3 +14,4 @@
 1798765072917708	tessera-6rf/sub-jwd	itc:AQ		item.create	bn-g6sn	{"kind":"task","title":"18 small programs of different kinds against Rust: times, memory, and the causes that would help most"}	blake3:GMD668xCM1VvbdntzmoHMXsDgKxCoV8Q59HPkXO-n5s
 1798765072949551	tessera-6rf/sub-jwd	itc:AQ		item.move	bn-g6sn	{"state":"doing"}	blake3:SwCI704UC0dbQbsUea7e1Z0_6N8Rk5BLY5KELePCWXY
 1798765072956022	tessera-6rf/sub-jwd	itc:AQ		item.assign	bn-g6sn	{"action":"assign","agent":"tessera-6rf/sub-jwd"}	blake3:Es2qHYO4krAjREoP3UA6AyHxEX9vScx7uyDKnD3niJM
+1798765163681567	tessera-6rf/sub-jwd	itc:AQ		item.move	bn-g6sn	{"reason":"In main (53d6b42cf). 18 programs: 11 above 2 times Rust, 3 at 10 or more (average with windows 67, matrix 18, edit distance 10), none grows with the square. Causes and expected gains in notes/against-rust.md.","state":"done"}	blake3:5XchBGS5dc3qJwvMkGaFXEY9d8o2IyCKZTQTAirV4YI
