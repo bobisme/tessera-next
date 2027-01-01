@@ -1,0 +1,11 @@
+# How many numbers fall into each of a hundred bins, ten times.
+next(seed: I64) → I64 ← modulo(seed × 1103515245 + 12345, 2147483648)
+numbers(n: I64) → Array I64 ←
+  map(scan(0..<n, 42, (seed, _) ↦ next(seed)), x ↦ modulo(x // 65536, 1000))
+
+histogram(xs: Array I64, width: I64) → Array I64 ←
+  fold(xs, Array.repeat(1000 // width + 1, 0), (counts, x) ↦ update(counts, x // width, n ↦ n + 1))
+
+main(input: String) → String ←
+  xs ← numbers(2000000 + length(input))
+  f"{map(5..<15, width ↦ max(histogram(xs, width)))}"

@@ -1,0 +1,10 @@
+# A Dict with a million keys: built, asked for keys that are there and that are not, and added up.
+next(seed: I64) → I64 ← modulo(seed × 1103515245 + 12345, 2147483648)
+numbers(n: I64) → Array I64 ← scan(0..<n, 42, (seed, _) ↦ next(seed))
+
+main(input: String) → String ←
+  keys ← numbers(1000000 + length(input))
+  empty: Dict I64 I64 ← Dict.from([])
+  all ← fold(enumerate(keys), empty, (all, (i, key)) ↦ insert(all, key, i))
+  found ← sum(map(keys, key ↦ getOr(all[key], 0) + getOr(all[key + 1], 1)))
+  f"{length(all)} {found} {sum(values(all))}"

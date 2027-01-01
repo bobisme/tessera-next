@@ -1,0 +1,8 @@
+# A moving average over eight numbers, ten times.
+next(seed: I64) → I64 ← modulo(seed × 1103515245 + 12345, 2147483648)
+numbers(n: I64) → Array F64 ←
+  map(scan(0..<n, 42, (seed, _) ↦ next(seed)), x ↦ F64.from(modulo(x // 65536, 1000)))
+
+smooth(xs: Array F64) → Array F64 ← map(windows(xs, 8), near ↦ sum(near) ÷ 8.0)
+
+main(input: String) → String ← f"{sum(iterate(numbers(1000000 + length(input)), 10, smooth))}"

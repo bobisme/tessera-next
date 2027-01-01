@@ -1,0 +1,4 @@
+# A function that calls itself twice.
+fib(n: I64) → I64 ← if n < 2 then n else fib(n - 1) + fib(n - 2)
+
+main(input: String) → String ← f"{fib(36 + length(input))}"

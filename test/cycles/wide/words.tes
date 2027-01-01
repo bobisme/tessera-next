@@ -1,0 +1,5 @@
+# The twenty most frequent words of a text.
+main(input: String) → String ←
+  counts ← frequencies(words(lower(input)))
+  top ← take(sortBy(entries(counts), ((word, n)) ↦ (descending(n), word)), 20)
+  join(map(top, ((word, n)) ↦ f"{word} {n}\n"), "")

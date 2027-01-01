@@ -1,0 +1,25 @@
+# A table with a number, a city and an amount in each line, taken apart: the sum of each city in hundredths.
+type Row ← ⟨city: String, cents: I64⟩
+
+readRow(line: String) → Result Row String ←
+  match split(line, ",")
+    [_, city, amount] →
+      (whole, part) ← okOr(cut(amount, "."), f"no point in {amount}")?
+      Ok(⟨
+        city: trim(city),
+        cents: okOr(I64.parse(whole), "no number")? × 100 + okOr(I64.parse(part), "no number")?,
+      ⟩)
+    parts → Err(f"{length(parts)} parts instead of 3")
+
+report(input: String) → Result String String ←
+  rows ← tryMap(lines(input), readRow)?
+  sums ← mapValues(groupBy(rows, .city), group ↦ sum(group[].cents))
+  Ok(join(
+    map(sortBy(entries(sums), ((city, _)) ↦ city), ((city, cents)) ↦ f"{city} {cents}\n"),
+    "",
+  ))
+
+main(input: String) → String ←
+  match report(input)
+    Ok(text) → text
+    Err(why) → why

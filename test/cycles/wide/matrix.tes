@@ -1,0 +1,7 @@
+# The product of two matrices.
+grid(n: I64, a: I64, b: I64) → Array (Array F64) ←
+  map(0..<n, r ↦ map(0..<n, c ↦ F64.from(modulo(r × a + c × b, 10))))
+
+main(input: String) → String ←
+  n ← 400 + length(input)
+  f"{sum(flatten(grid(n, 7, 3) @ grid(n, 5, 11)))}"

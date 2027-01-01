@@ -1,0 +1,12 @@
+# A full tree of cases, built and folded ten times.
+type Tree ← Leaf | Node(Tree, I64, Tree)
+
+build(depth: I64, n: I64) → Tree ←
+  if depth = 0 then Leaf else Node(build(depth - 1, 2 × n), n, build(depth - 1, 2 × n + 1))
+
+total(tree: Tree) → I64 ←
+  match tree
+    Leaf → 0
+    Node(left, n, right) → total(left) + n + total(right)
+
+main(input: String) → String ← f"{sum(map(1..=10, n ↦ total(build(18 + length(input), n))))}"

@@ -1,0 +1,13 @@
+# Each letter of a text moved by three places, and back.
+shift(rune: Rune, by: I64) → Rune ←
+  if 'a' ≤ rune ≤ 'z' then turned(rune, codePoint('a'), by)
+  else if 'A' ≤ rune ≤ 'Z' then turned(rune, codePoint('A'), by) else rune
+
+turned(rune: Rune, first: I64, by: I64) → Rune ←
+  getOr(Rune.fromCodePoint(first + modulo(codePoint(rune) - first + by, 26)), rune)
+
+move(text: String, by: I64) → String ← String.from(map(toRunes(text), rune ↦ shift(rune, by)))
+
+main(input: String) → String ←
+  secret ← move(input, 3)
+  f"{length(secret)} {move(secret, -3) = input} {take(toRunes(secret), 30)}"

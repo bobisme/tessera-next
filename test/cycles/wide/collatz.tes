@@ -1,0 +1,10 @@
+# Loops over whole numbers: which number below a million needs the most steps to get to 1?
+steps(n: I64, count: I64) → I64 ←
+  if n = 1 then count
+  else if modulo(n, 2) = 0 then steps(n // 2, count + 1) else steps(3 × n + 1, count + 1)
+
+main(input: String) → String ←
+  (best, most) ← fold(1..<1000000 + length(input), (1, 0), ((best, most), n) ↦
+    count ← steps(n, 0)
+    if count > most then (n, count) else (best, most))
+  f"{best} {most}"

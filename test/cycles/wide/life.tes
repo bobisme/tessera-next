@@ -1,0 +1,15 @@
+# The game of life on a grid whose outside is dead.
+around ← [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
+
+next(seed: I64) → I64 ← modulo(seed × 1103515245 + 12345, 2147483648)
+start(n: I64[1..]) → Array (Array I64) ← chunks(
+  map(scan(0..<n × n, 42, (seed, _) ↦ next(seed)), x ↦ if modulo(x // 65536, 3) = 0 then 1 else 0),
+  n,
+)
+
+step(grid: Array (Array I64)) → Array (Array I64) ←
+  gridStencil(grid, around, Edge.Constant(0), (cell, near) ↦
+    alive ← sum(near)
+    if alive = 3 ∨ (alive = 2 ∧ cell = 1) then 1 else 0)
+
+main(input: String) → String ← f"{sum(flatten(iterate(start(256 + length(input)), 40, step)))}"

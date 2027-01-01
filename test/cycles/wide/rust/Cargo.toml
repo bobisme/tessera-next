@@ -1,0 +1,13 @@
+# The programs beside this folder, as somebody would write them who knows Rust well: only the standard library, no unsafe. See ../README.md
+[package]
+name = "wide"
+version = "0.1.0"
+edition = "2024"
+
+[profile.release]
+strip = true
+
+# The same, but a whole number that gets too large stops the program, as in Tessera.
+[profile.checked]
+inherits = "release"
+overflow-checks = true

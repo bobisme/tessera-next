@@ -1,0 +1,20 @@
+# How many letters have to be changed, put in or left out to make one text of another one?
+next(seed: I64) → I64 ← modulo(seed × 1103515245 + 12345, 2147483648)
+text(n: I64, seed: I64) → String ←
+  letters ← toRunes("acgt")
+  String.from(map(scan(0..<n, seed, (x, _) ↦ next(x)), x ↦ letters[modulo(x // 65536, 4)]))
+
+## The row below `row`: how far the text up to this letter is from each beginning of `other`.
+below(row: Array I64, letter: Rune, other: Array Rune) → Array I64 ←
+  first ← row[0] + 1
+  [
+    first,
+    ..scan(zip(pairs(row), other), first, (left, ((corner, above), rune)) ↦
+      min(min(left, above) + 1, corner + (if rune = letter then 0 else 1))),
+  ]
+
+distance(a: String, b: String) → I64 ←
+  other ← toRunes(b)
+  must(last(fold(toRunes(a), 0..=length(other), (row, letter) ↦ below(row, letter, other))))
+
+main(input: String) → String ← f"{distance(text(3000 + length(input), 1), text(3000, 2))}"

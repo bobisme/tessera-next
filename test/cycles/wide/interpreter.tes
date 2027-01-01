@@ -1,0 +1,61 @@
+# A small language with variables and loops, interpreted: how many steps do the numbers below a limit need to get to 1?
+type Operator ← Add | Multiply | Divide | Rest | Less | Equal
+type Expression ← Number(I64) | Name(String) | Both(Operator, Expression, Expression)
+type Statement ←
+  | Set(String, Expression)
+  | While(Expression, Array Statement)
+  | When(Expression, Array Statement, Array Statement)
+
+calculate(operator: Operator, a: I64, b: I64) → Result I64 String ←
+  match operator
+    Add → Ok(a + b)
+    Multiply → Ok(a × b)
+    Divide → if b = 0 then Err("division by zero") else Ok(quotient(a, b))
+    Rest → if b = 0 then Err("division by zero") else Ok(remainder(a, b))
+    Less → Ok(if a < b then 1 else 0)
+    Equal → Ok(if a = b then 1 else 0)
+
+value(expression: Expression, names: Dict String I64) → Result I64 String ←
+  match expression
+    Number(n) → Ok(n)
+    Name(name) → okOr(names[name], f"{name} has no value")
+    Both(operator, a, b) → calculate(operator, value(a, names)?, value(b, names)?)
+
+run(names: Dict String I64, statement: Statement) → Result (Dict String I64) String ←
+  match statement
+    Set(name, expression) → Ok(insert(names, name, value(expression, names)?))
+    When(condition, yes, no) → tryFold(if value(condition, names)? ≠ 0 then yes else no, names, run)
+    While(condition, body) →
+      if value(condition, names)? = 0 then Ok(names) else run(tryFold(body, names, run)?, statement)
+
+program(limit: I64) → Array Statement ←
+  n ← Expression.Name("n")
+  one ← Expression.Number(1)
+  two ← Expression.Number(2)
+  [
+    Statement.Set("start", one),
+    Statement.Set("steps", Number(0)),
+    Statement.While(
+      Both(Less, Name("start"), Number(limit)),
+      [
+        Set("n", Name("start")),
+        While(
+          Both(Less, one, n),
+          [
+            When(
+              Both(Equal, Both(Rest, n, two), Number(0)),
+              [Set("n", Both(Divide, n, two))],
+              [Set("n", Both(Add, Both(Multiply, n, Number(3)), one))],
+            ),
+            Set("steps", Both(Add, Name("steps"), one)),
+          ],
+        ),
+        Set("start", Both(Add, Name("start"), one)),
+      ],
+    ),
+  ]
+
+main(input: String) → String ←
+  match tryFold(program(10000 + length(input)), Dict.from([]), run)
+    Ok(names) → f"{getOr(names["steps"], 0)}"
+    Err(why) → why

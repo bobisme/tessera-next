@@ -1,0 +1,25 @@
+# A search tree: 200,000 numbers put in one by one, then its depth and its sum.
+type Tree ← Leaf | Node(Tree, I64, Tree)
+
+next(seed: I64) → I64 ← modulo(seed × 1103515245 + 12345, 2147483648)
+
+insert(tree: Tree, n: I64) → Tree ←
+  match tree
+    Leaf → Node(Leaf, n, Leaf)
+    Node(left, m, right) if n < m → Node(insert(left, n), m, right)
+    Node(left, m, right) if n > m → Node(left, m, insert(right, n))
+    _ → tree
+
+depth(tree: Tree) → I64 ←
+  match tree
+    Leaf → 0
+    Node(left, _, right) → 1 + max(depth(left), depth(right))
+
+total(tree: Tree) → I64 ←
+  match tree
+    Leaf → 0
+    Node(left, n, right) → total(left) + n + total(right)
+
+main(input: String) → String ←
+  tree ← fold(scan(0..<200000 + length(input), 42, (seed, _) ↦ next(seed)), Tree.Leaf, insert)
+  f"{depth(tree)} {total(tree)}"

@@ -24,4 +24,6 @@ A single build against another one says nothing below about 1.5 % for the checke
 - Other programs also take memory bandwidth and the shared cache away. Programs with much memory (birds, "rows scattered") vary most from that.
 - Compilers and programs are built in `~/.cache/tessera-measure`, on the disk, and deleted at the end; what a killed run left, at the next start.
   A commit is measured as it is, a folder with what is changed in it when the run begins.
+- `./check cycles A B wide` takes the 18 small programs of `test/cycles/wide`, which are not among the others without that word; `"wide fib"` is one of them. Each is there in Rust too:
+  [against-rust.md](against-rust.md).
 - A against itself is the test of the command: every line has to say "says nothing".

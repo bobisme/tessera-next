@@ -1,0 +1,12 @@
+# Two million numbers looked for in a sorted array of a million.
+next(seed: I64) → I64 ← modulo(seed × 1103515245 + 12345, 2147483648)
+
+place(sorted: Array I64, wanted: I64) → Option I64 ←
+  i ← partitionPoint(sorted, x ↦ x < wanted)
+  if get(sorted, i) = Some(wanted) then Some(i) else None
+
+main(input: String) → String ←
+  sorted ← map(0..<1000000 + length(input), i ↦ i × 3)
+  wanted ← map(scan(0..<2000000, 42, (seed, _) ↦ next(seed)), x ↦ modulo(x, 3000000))
+  found ← filterMap(wanted, x ↦ place(sorted, x))
+  f"{length(found)} {sum(found)}"

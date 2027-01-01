@@ -4,30 +4,30 @@
 
 Line: 54.0 G
 
-In all: 54.36 G
+In all: 54.40 G
 
 | Part | Millions of instructions |
 |---|---:|
-| good | 13031 |
-| command | 4380 |
-| compiler | 3073 |
+| good | 13030 |
+| command | 4372 |
+| compiler | 3072 |
 | stops | 2595 |
 | planted | 2228 |
 | programs that the command starts | 2040 |
 | comparing | 2030 |
 | refused | 1618 |
 | own_names | 1592 |
-| other_programs | 1452 |
+| other_programs | 1453 |
 | linkcheck | 1249 |
 | promising | 1145 |
-| tasks | 1088 |
+| tasks | 1140 |
 | site | 1027 |
 | outside | 1012 |
 | hinted | 934 |
 | foldiff | 858 |
 | several_files | 838 |
-| brackets | 790 |
-| kept_tests | 790 |
+| brackets | 794 |
+| kept_tests | 789 |
 | checker | 761 |
 | endless | 745 |
 | code_size | 713 |
@@ -47,12 +47,12 @@ In all: 54.36 G
 | numbers | 215 |
 | guide | 210 |
 | using_packages | 201 |
-| same_program | 166 |
+| same_program | 165 |
 | fixes | 161 |
 | other_words | 159 |
 | failing | 155 |
 | stock | 146 |
-| library again | 142 |
+| library again | 141 |
 | library_shown | 123 |
 | dice | 122 |
 | plans | 103 |
@@ -60,7 +60,7 @@ In all: 54.36 G
 | clock | 96 |
 | before the tests | 95 |
 | hash_tables | 95 |
-| birds | 86 |
+| birds | 85 |
 | collect | 78 |
 | kept_answers | 75 |
 | repairs | 57 |

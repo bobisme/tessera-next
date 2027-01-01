@@ -1,0 +1,14 @@
+# Records, sorted by their points, the most first, and then by their names.
+type Player ← ⟨name: String, points: I64, year: I64⟩
+
+next(seed: I64) → I64 ← modulo(seed × 1103515245 + 12345, 2147483648)
+player(x: I64) → Player ← ⟨
+  name: f"player{modulo(x // 1024, 100000)}",
+  points: modulo(x // 65536, 1000),
+  year: 1950 + modulo(x, 70),
+⟩
+
+main(input: String) → String ←
+  players ← map(scan(0..<300000 + length(input), 42, (seed, _) ↦ next(seed)), player)
+  sorted ← sortBy(players, p ↦ (descending(p.points), p.name))
+  join(map(take(sorted, 10), p ↦ f"{p.name} {p.points} {p.year}\n"), "")

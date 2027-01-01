@@ -1,0 +1,31 @@
+# The regions of a grid with walls: how many there are, and how large the largest one is.
+type Regions ← ⟨open: Array (Array Bool), count: I64, largest: I64⟩
+
+next(seed: I64) → I64 ← modulo(seed × 1103515245 + 12345, 2147483648)
+start(n: I64[1..]) → Array (Array Bool) ←
+  chunks(map(scan(0..<n × n, 42, (seed, _) ↦ next(seed)), x ↦ modulo(x // 65536, 100) ≥ 38), n)
+
+isOpen(grid: Array (Array Bool), (r, c): (I64, I64)) → Bool ←
+  0 ≤ r < length(grid) ∧ 0 ≤ c < length(grid[r]) ∧ grid[r][c]
+
+## Closes all that can be reached from the places in `todo`, and counts them.
+fill(grid: Array (Array Bool), todo: Array (I64, I64), size: I64) → (Array (Array Bool), I64) ←
+  match todo
+    [] → (grid, size)
+    [..rest, (r, c)] →
+      if isOpen(grid, (r, c)) then
+        closed ← update(grid, r, row ↦ update(row, c, _ ↦ false))
+        fill(closed, [..rest, (r - 1, c), (r + 1, c), (r, c - 1), (r, c + 1)], size + 1)
+      else fill(grid, rest, size)
+
+visit(regions: Regions, place: (I64, I64)) → Regions ←
+  if isOpen(regions.open, place) then
+    (open, size) ← fill(regions.open, [place], 0)
+    ⟨open, count: regions.count + 1, largest: max(regions.largest, size)⟩
+  else regions
+
+main(input: String) → String ←
+  n ← 1000 + length(input)
+  places ← flatMap(0..<n, r ↦ map(0..<n, c ↦ (r, c)))
+  found ← fold(places, Regions⟨open: start(n), count: 0, largest: 0⟩, visit)
+  f"{found.count} {found.largest}"

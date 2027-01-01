@@ -152,10 +152,25 @@ def inputs(folder):
         "loops": (f"{HERE}/test/cycles/loops.tes", None, []),
         "numbers": (f"{HERE}/test/cycles/numbers.tes", None, []),
     }
+    jobs.update(wide(written))
     with open(f"{HERE}/test/cycles/freeing.tes") as f:
         for case in re.findall(r'^  "([a-z ]+)" →', f.read(), re.M):
             jobs["free: " + case] = (f"{HERE}/test/cycles/freeing.tes", written(case.replace(" ", "-") + ".in", case), [])
     return jobs
+
+
+def wide(written):
+    """Small programs of many kinds, each also in Rust: test/cycles/wide.py compares them. Only the input of some is a text that they need."""
+    chance = random.Random(7)
+    names = ["".join(chance.choices("abcdefghijklmnopqrstuvwxyz", k=chance.randint(2, 10))) for _ in range(30_000)]
+    # As in any language: the second word comes half as often as the first one, the third a third as often.
+    found = chance.choices(names, [1 / (i + 1) for i in range(len(names))], k=800_000)
+    text = written("words.txt", "".join(" ".join([found[i].capitalize(), *found[i + 1 : i + 8]]) + "\n" for i in range(0, len(found), 8)))
+    cities = ["Oslo", "Lima", "Cairo", "Quito", "Hanoi"]
+    table = written("table.txt", "".join(f"{i},{chance.choice(cities)},{chance.randrange(10**7)}.{chance.randrange(100):02}\n" for i in range(300_000)))
+    given = {"words": text, "cipher": text, "split": table}
+    at = f"{HERE}/test/cycles/wide"
+    return {f"wide {f[:-4]}": (f"{at}/{f}", given.get(f[:-4]), []) for f in sorted(os.listdir(at)) if f.endswith(".tes")}
 
 
 def counted(events, words, given=None):
@@ -257,7 +272,9 @@ def main():
         print(f"A: {sys.argv[1]}, B: {sys.argv[2]}; {LAYOUTS} layouts of each program; load {os.getloadavg()[0]:.0f}")
         print(f"{'M cycles, mean of the layouts':29}{'A':>9}{'B':>9}{'B to A':>9}  95 % sure within    spread A, B   instructions   size, build work", flush=True)
         jobs = inputs(at)
-        wanted = sys.argv[3:] or list(jobs)
+        # Those of test/cycles/wide only by name, or "wide" for all of them: they are as many as the others together.
+        wanted = [name for word in sys.argv[3:] for name in ([j for j in jobs if j.startswith("wide ")] if word == "wide" else [word])]
+        wanted = wanted or [name for name in jobs if not name.startswith("wide ")]
         for name in wanted:
             if name not in jobs:
                 stop(f"there is no program {name}; there are {', '.join(jobs)}")
@@ -291,4 +308,5 @@ def main():
                 json.dump(kept, f)
 
 
-main()
+if __name__ == "__main__":
+    main()
